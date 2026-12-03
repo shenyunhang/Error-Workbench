@@ -203,6 +203,44 @@ interface ChoiceChipProps {
   isDarkMode: boolean;
 }
 
+interface CompactButtonProps {
+  label: string;
+  onPress: () => void;
+  isDarkMode: boolean;
+  disabled?: boolean;
+  isActive?: boolean;
+}
+
+/** 题界微调、会话切换等密集操作，避免占用整行的主按钮。 */
+export function CompactButton({
+  label,
+  onPress,
+  isDarkMode,
+  disabled = false,
+  isActive = false,
+}: CompactButtonProps) {
+  const palette = usePalette(isDarkMode);
+  return (
+    <TouchableOpacity
+      style={[
+        applicationStyles.compactButton,
+        {
+          borderColor: isActive ? palette.primary : palette.border,
+          backgroundColor: isActive ? palette.overlay : palette.surface,
+        },
+        disabled ? applicationStyles.compactButtonDisabled : null,
+      ]}
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button">
+      <Text
+        style={[applicationStyles.compactButtonText, { color: palette.text }]}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
 export function ChoiceChip({
   label,
   isSelected,

@@ -87,6 +87,41 @@ describe('备份归档格式', () => {
     ).toBeNull();
   });
 
+  test('schema 升级后仍可导入旧版本归档，checksum 按归档内记录的版本校验', () => {
+    const body = {
+      ...buildBackupArchiveBody(
+        [RECORD],
+        [ATTACHMENT],
+        1730000000000,
+        'device-a',
+      ),
+      schemaVersion: 1,
+    };
+    const oldArchive = buildBackupArchive(body);
+    expect(oldArchive.schemaVersion).toBe(1);
+    expect(parseBackupArchive(JSON.stringify(oldArchive))).toEqual(oldArchive);
+  });
+
+  test('schemaVersion 为 0 或非数字时拒绝导入', () => {
+    const archive = buildValidArchive();
+    const body = {
+      ...buildBackupArchiveBody(
+        [RECORD],
+        [ATTACHMENT],
+        1730000000000,
+        'device-a',
+      ),
+      schemaVersion: 0,
+    };
+    const withChecksum = buildBackupArchive(body);
+    expect(parseBackupArchive(JSON.stringify(withChecksum))).toBeNull();
+    expect(
+      parseBackupArchive(
+        JSON.stringify({ ...archive, schemaVersion: 'two' }),
+      ),
+    ).toBeNull();
+  });
+
   test('字段类型或数组缺失时拒绝导入', () => {
     const archive = buildValidArchive();
     expect(

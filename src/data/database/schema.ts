@@ -1,4 +1,9 @@
-export const SCHEMA_VERSION = 1;
+/**
+ * v2 新增 variation_attempt / ai_conversation / ai_conversation_message。
+ * 所有建表语句都是 IF NOT EXISTS，openDatabaseClient() 每次冷启动都会执行，
+ * 因此 v0.1.x 用户升级后会自动补齐新表，不需要导数据。
+ */
+export const SCHEMA_VERSION = 2;
 
 export const TABLE_NAMES = {
   subject: 'subject',
@@ -10,6 +15,9 @@ export const TABLE_NAMES = {
   reviewSchedule: 'review_schedule',
   reviewAttempt: 'review_attempt',
   generatedVariation: 'generated_variation',
+  variationAttempt: 'variation_attempt',
+  artificialIntelligenceConversation: 'ai_conversation',
+  artificialIntelligenceConversationMessage: 'ai_conversation_message',
   artificialIntelligenceProviderConfiguration: 'ai_provider_config',
   applicationSetting: 'app_setting',
   pairedDevice: 'paired_device',
@@ -28,6 +36,9 @@ export const SYNCHRONIZED_TABLE_NAMES: readonly TableName[] = [
   TABLE_NAMES.reviewSchedule,
   TABLE_NAMES.reviewAttempt,
   TABLE_NAMES.generatedVariation,
+  TABLE_NAMES.variationAttempt,
+  TABLE_NAMES.artificialIntelligenceConversation,
+  TABLE_NAMES.artificialIntelligenceConversationMessage,
   TABLE_NAMES.artificialIntelligenceProviderConfiguration,
   TABLE_NAMES.applicationSetting,
 ];
@@ -136,6 +147,39 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
     version INTEGER NOT NULL DEFAULT 1,
     deleted_at INTEGER
   )`,
+  `CREATE TABLE IF NOT EXISTS variation_attempt (
+    id TEXT PRIMARY KEY NOT NULL,
+    variation_id TEXT NOT NULL,
+    student_answer TEXT,
+    is_correct INTEGER,
+    answered_at INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_conversation (
+    id TEXT PRIMARY KEY NOT NULL,
+    problem_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_conversation_message (
+    id TEXT PRIMARY KEY NOT NULL,
+    conversation_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
   `CREATE TABLE IF NOT EXISTS ai_provider_config (
     id TEXT PRIMARY KEY NOT NULL,
     provider_name TEXT NOT NULL,
@@ -179,5 +223,9 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS index_problem_updated ON problem (updated_at)`,
   `CREATE INDEX IF NOT EXISTS index_review_schedule_due ON review_schedule (due_at)`,
   `CREATE INDEX IF NOT EXISTS index_review_attempt_problem ON review_attempt (problem_id)`,
+  `CREATE INDEX IF NOT EXISTS index_variation_source ON generated_variation (source_problem_id)`,
+  `CREATE INDEX IF NOT EXISTS index_variation_attempt_variation ON variation_attempt (variation_id)`,
+  `CREATE INDEX IF NOT EXISTS index_conversation_problem ON ai_conversation (problem_id)`,
+  `CREATE INDEX IF NOT EXISTS index_conversation_message_conversation ON ai_conversation_message (conversation_id)`,
   `CREATE INDEX IF NOT EXISTS index_sync_log_sequence ON sync_operation_log (sequence)`,
 ];

@@ -112,4 +112,21 @@ export const applicationStyles = StyleSheet.create({
   messageContainer: { paddingHorizontal: 16, paddingTop: 8 },
   fieldLabelSpacing: { marginBottom: 4 },
   absoluteFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  compactButtonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  compactButton: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  compactButtonText: { fontSize: 12 },
+  compactButtonDisabled: { opacity: 0.5 },
+  bubble: { borderRadius: 10, padding: 10, marginBottom: 8 },
+  accuracyTrack: {
+    width: '100%',
+    height: 8,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
+  accuracyBarFill: { height: 8 },
 });

@@ -2,12 +2,20 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Image, ScrollView, Text, View } from 'react-native';
 import {
   getProblemById,
+  insertGeneratedVariations,
+  listAiConversations,
+  listGeneratedVariations,
+  listVariationAttempts,
+  recordVariationAnswer,
   softDeleteProblem,
   updateProblemEditableFields,
   updateProblemErrorCause,
   updateProblemStepByStepSolution,
+  type AiConversationRecord,
   type EditableProblemFields,
+  type GeneratedVariationRecord,
   type ProblemDetail,
+  type VariationAttemptRecord,
 } from '../../data/database/repository';
 import { resolveAttachmentAbsolutePath } from '../../data/attachment_store';
 import { buildCloudRequestOptions } from '../../feature/artificial_intelligence/cloudConfiguration';
@@ -15,6 +23,7 @@ import { cloudClient } from '../../feature/artificial_intelligence/cloudClient';
 import {
   ActionButton,
   Card,
+  CompactButton,
   MessageText,
   SectionTitle,
   StatusLine,
@@ -29,6 +38,10 @@ interface ProblemDetailScreenProps {
   onBack: () => void;
   onDataChanged: () => void;
   onMessage: (message: string) => void;
+  onOpenAiChat: (
+    problemIdentifier: string,
+    conversationIdentifier: string | null,
+  ) => void;
 }
 
 interface BoundingBox {
@@ -78,6 +91,7 @@ export default function ProblemDetailScreen({
   onBack,
   onDataChanged,
   onMessage,
+  onOpenAiChat,
 }: ProblemDetailScreenProps) {
   const palette = usePalette(isDarkMode);
   const [detail, setDetail] = useState<ProblemDetail | null>(null);
@@ -85,6 +99,31 @@ export default function ProblemDetailScreen({
   const [knowledgePointsText, setKnowledgePointsText] = useState('');
   const [isBusy, setIsBusy] = useState(false);
   const [localMessage, setLocalMessage] = useState<string | null>(null);
+  const [variations, setVariations] = useState<GeneratedVariationRecord[]>([]);
+  const [variationAttempts, setVariationAttempts] = useState<
+    VariationAttemptRecord[]
+  >([]);
+  const [variationAnswers, setVariationAnswers] = useState<
+    Record<string, string>
+  >({});
+  const [isGeneratingVariations, setIsGeneratingVariations] = useState(false);
+  const [conversations, setConversations] = useState<AiConversationRecord[]>(
+    [],
+  );
+
+  const refreshExtra = useCallback(() => {
+    try {
+      setVariations(listGeneratedVariations(problemIdentifier));
+      setVariationAttempts(listVariationAttempts(problemIdentifier));
+      setConversations(listAiConversations(problemIdentifier));
+    } catch (error) {
+      onMessage(error instanceof Error ? error.message : '读取扩展数据失败');
+    }
+  }, [onMessage, problemIdentifier]);
+
+  useEffect(() => {
+    refreshExtra();
+  }, [refreshExtra]);
 
   useEffect(() => {
     try {
@@ -196,6 +235,54 @@ export default function ProblemDetailScreen({
       setIsBusy(false);
     }
   }, [detail, onDataChanged, problemIdentifier]);
+
+  const handleGenerateVariations = useCallback(async () => {
+    if (detail === null) {
+      return;
+    }
+    setIsGeneratingVariations(true);
+    setLocalMessage('正在调用云端模型生成变式题…');
+    try {
+      const options = await buildCloudRequestOptions();
+      const result = await cloudClient.generateVariations(options, {
+        stemText: detail.stemText,
+        answer: detail.answer,
+        analysis: detail.analysis,
+        knowledgePoints: detail.knowledgePoints,
+        count: 3,
+      });
+      insertGeneratedVariations(problemIdentifier, result.variations);
+      setLocalMessage(`已生成 ${result.variations.length} 道变式题并关联本题`);
+      refreshExtra();
+      onDataChanged();
+    } catch (error) {
+      setLocalMessage(
+        error instanceof Error ? error.message : '生成变式题失败',
+      );
+    } finally {
+      setIsGeneratingVariations(false);
+    }
+  }, [detail, onDataChanged, problemIdentifier, refreshExtra]);
+
+  const handleRecordVariationAnswer = useCallback(
+    (variationIdentifier: string, isCorrect: boolean | null) => {
+      try {
+        recordVariationAnswer(
+          variationIdentifier,
+          variationAnswers[variationIdentifier] ?? '',
+          isCorrect,
+        );
+        setLocalMessage('变式题作答已记录');
+        refreshExtra();
+        onDataChanged();
+      } catch (error) {
+        setLocalMessage(
+          error instanceof Error ? error.message : '记录作答失败',
+        );
+      }
+    },
+    [onDataChanged, refreshExtra, variationAnswers],
+  );
 
   const attachment = detail?.attachments.find(
     entry => entry.relativePath.length > 0,
@@ -355,6 +442,105 @@ export default function ProblemDetailScreen({
             disabled={isBusy}
             tone="secondary"
           />
+          <SectionTitle isDarkMode={isDarkMode}>举一反三变式题</SectionTitle>
+          <ActionButton
+            label={
+              isGeneratingVariations
+                ? '正在生成…'
+                : '生成 3 道变式题（云端模型）'
+            }
+            onPress={handleGenerateVariations}
+            disabled={isGeneratingVariations || isBusy}
+            tone="secondary"
+          />
+          {variations.length === 0 ? (
+            <MessageText isDarkMode={isDarkMode}>
+              还没有变式题。生成结果会关联本题并可在两端同步。
+            </MessageText>
+          ) : (
+            variations.map((variation, index) => {
+              const attemptCount = variationAttempts.filter(
+                attempt => attempt.variationIdentifier === variation.identifier,
+              ).length;
+              return (
+                <Card key={variation.identifier} isDarkMode={isDarkMode}>
+                  <Text style={[applicationStyles.label, { color: palette.text }]}>
+                    变式 {index + 1}
+                  </Text>
+                  <Text style={[applicationStyles.message, { color: palette.text }]}>
+                    {variation.stemText}
+                  </Text>
+                  <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+                    参考答案：{variation.answer || '未给出'}
+                  </Text>
+                  <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+                    解析：{variation.analysis || '未给出'}
+                  </Text>
+                  <TextField
+                    label="你的作答"
+                    value={variationAnswers[variation.identifier] ?? ''}
+                    onChangeText={value =>
+                      setVariationAnswers(current => ({
+                        ...current,
+                        [variation.identifier]: value,
+                      }))
+                    }
+                    multiline
+                    isDarkMode={isDarkMode}
+                  />
+                  <View style={applicationStyles.compactButtonRow}>
+                    <CompactButton
+                      label="答对"
+                      onPress={() =>
+                        handleRecordVariationAnswer(variation.identifier, true)
+                      }
+                      isDarkMode={isDarkMode}
+                    />
+                    <CompactButton
+                      label="答错"
+                      onPress={() =>
+                        handleRecordVariationAnswer(variation.identifier, false)
+                      }
+                      isDarkMode={isDarkMode}
+                    />
+                    <CompactButton
+                      label="仅记录"
+                      onPress={() =>
+                        handleRecordVariationAnswer(variation.identifier, null)
+                      }
+                      isDarkMode={isDarkMode}
+                    />
+                  </View>
+                  <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+                    已有 {attemptCount} 次作答记录
+                  </Text>
+                </Card>
+              );
+            })
+          )}
+
+          <SectionTitle isDarkMode={isDarkMode}>AI 流式讲解对话</SectionTitle>
+          <ActionButton
+            label="新建讲解会话"
+            onPress={() => onOpenAiChat(problemIdentifier, null)}
+            tone="secondary"
+          />
+          <View style={applicationStyles.compactButtonRow}>
+            {conversations.map(conversation => (
+              <CompactButton
+                key={conversation.identifier}
+                label={`继续：${conversation.title}`}
+                onPress={() =>
+                  onOpenAiChat(problemIdentifier, conversation.identifier)
+                }
+                isDarkMode={isDarkMode}
+              />
+            ))}
+          </View>
+          <MessageText isDarkMode={isDarkMode}>
+            会话按题目上下文绑定，SSE 流式返回；中断后已生成文字会保留在历史会话里。
+          </MessageText>
+
           <ActionButton label="删除本题" onPress={handleDelete} tone="danger" />
         </>
       )}

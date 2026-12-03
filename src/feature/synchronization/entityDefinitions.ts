@@ -96,6 +96,34 @@ export const SYNCHRONIZED_ENTITY_DEFINITIONS: readonly SynchronizedEntityDefinit
       ],
     },
     {
+      entityName: TABLE_NAMES.variationAttempt,
+      identifierColumns: ['id'],
+      fieldColumns: [
+        'id',
+        'variation_id',
+        'student_answer',
+        'is_correct',
+        'answered_at',
+        'device_id',
+      ],
+    },
+    {
+      entityName: TABLE_NAMES.artificialIntelligenceConversation,
+      identifierColumns: ['id'],
+      fieldColumns: ['id', 'problem_id', 'title', 'created_at'],
+    },
+    {
+      entityName: TABLE_NAMES.artificialIntelligenceConversationMessage,
+      identifierColumns: ['id'],
+      fieldColumns: [
+        'id',
+        'conversation_id',
+        'role',
+        'content',
+        'created_at',
+      ],
+    },
+    {
       entityName: TABLE_NAMES.artificialIntelligenceProviderConfiguration,
       identifierColumns: ['id'],
       fieldColumns: [

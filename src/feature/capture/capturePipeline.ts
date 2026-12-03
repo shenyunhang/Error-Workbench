@@ -2,9 +2,12 @@ import {
   launchCamera,
   launchImageLibrary,
 } from 'react-native-image-picker';
-import { createHash, randomUUIDv7 } from 'react-native-quick-crypto';
+import { createHash } from 'react-native-quick-crypto';
 import { writeAttachment } from '../../data/attachment_store';
-import { insertProblem } from '../../data/database/repository';
+import {
+  generateIdentifier,
+  insertProblem,
+} from '../../data/database/repository';
 import { buildPermissionGuidance } from '../../platform/permissions';
 import { buildCloudRequestOptions } from '../artificial_intelligence/cloudConfiguration';
 import { cloudClient } from '../artificial_intelligence/cloudClient';
@@ -17,6 +20,9 @@ import type {
 } from '../artificial_intelligence/types';
 
 export type CaptureSource = 'camera' | 'library';
+
+/** cloud = 云端识别后校对；manual = 未配置或云端失败时保留照片手工录入。 */
+export type CaptureMode = 'cloud' | 'manual';
 
 export type CaptureFailureReason =
   | 'cancelled'
@@ -64,6 +70,14 @@ export interface CaptureCandidateBatch {
   candidates: EditableProblemCandidate[];
   modelName: string;
   promptVersion: string;
+  mode: CaptureMode;
+  /** 手动录入的原因，界面上直接展示，避免「拍照后没反应」的错觉。 */
+  notice: string | null;
+}
+
+export interface CaptureOptions {
+  /** 云端识别失败时是否保留照片并退回手动录入。快速入库入口应关闭。 */
+  allowManualFallback?: boolean;
 }
 
 export interface CommitResult {
@@ -83,7 +97,7 @@ function createEditableCandidate(
   result: ProblemCandidateResult,
 ): EditableProblemCandidate {
   return {
-    localIdentifier: randomUUIDv7(),
+    localIdentifier: generateIdentifier(),
     boundingBox: result.boundingBox,
     stemText: result.stemText,
     stemLatex: result.stemLatex,
@@ -106,7 +120,7 @@ export function createManualCandidate(
   boundingBox: NormalizedBoundingBox,
 ): EditableProblemCandidate {
   return {
-    localIdentifier: randomUUIDv7(),
+    localIdentifier: generateIdentifier(),
     boundingBox,
     stemText: '',
     stemLatex: '',
@@ -117,6 +131,21 @@ export function createManualCandidate(
     errorCause: '',
     isSelected: true,
     isManuallyAdded: true,
+  };
+}
+
+/** 不调用云端模型也能把照片变成可编辑、可入库的一批候选。 */
+export function buildManualBatch(
+  asset: CapturedImageAsset,
+  notice: string,
+): CaptureCandidateBatch {
+  return {
+    asset,
+    candidates: [createManualCandidate(createFullPageBoundingBox())],
+    modelName: 'manual',
+    promptVersion: PROMPT_VERSION,
+    mode: 'manual',
+    notice,
   };
 }
 
@@ -157,24 +186,41 @@ export async function pickProblemImage(
   };
 }
 
+/** 明确不走云端模型的录入入口：拍照后一定进入校对页，不会只留一行灰字。 */
+export async function captureManualProblemCandidates(
+  source: CaptureSource,
+): Promise<CaptureCandidateBatch> {
+  const asset = await pickProblemImage(source);
+  return buildManualBatch(
+    asset,
+    '手动录入模式：照片已保留，不调用云端模型。填好题干后即可勾选入库；配置模型后可使用自动识别。',
+  );
+}
+
 /**
  * 拍照/相册 → 云端多模态模型分割并结构化，返回「可编辑候选」而不是直接入库。
- * 人工校对、框选增删、勾选要保存的题目都在界面上完成，只有 commit 才落库。
+ *
+ * 两个保证：
+ * 1. 云端配置在「打开相机之前」检查，避免拍完照才发现没配置；
+ * 2. 云端识别失败时默认保留照片并退回手动录入，不会把已拍的照片丢掉。
  */
 export async function captureProblemCandidates(
   source: CaptureSource,
   supplementaryText?: string,
+  captureOptions: CaptureOptions = {},
 ): Promise<CaptureCandidateBatch> {
-  const asset = await pickProblemImage(source);
+  const allowManualFallback = captureOptions.allowManualFallback ?? true;
   let options: CloudRequestOptions;
   try {
     options = await buildCloudRequestOptions();
   } catch (error) {
     throw new CaptureError(
       'provider-not-configured',
-      error instanceof Error ? error.message : '云端模型配置不完整',
+      `${error instanceof Error ? error.message : '云端模型配置不完整'}。请到「设置 → 云端模型」配置并测试连通性；也可以改用「手动录入」。`,
     );
   }
+
+  const asset = await pickProblemImage(source);
 
   const imageInput = {
     base64Data: asset.base64Data,
@@ -202,17 +248,30 @@ export async function captureProblemCandidates(
       results = [
         { ...single, boundingBox: createFullPageBoundingBox() },
       ];
-    } catch {
-      throw new CaptureError(
-        'cloud-failed',
+    } catch (singleError) {
+      const reason =
         multipleError instanceof Error
           ? multipleError.message
-          : '云端识别失败',
-      );
+          : singleError instanceof Error
+            ? singleError.message
+            : '云端识别失败';
+      if (allowManualFallback) {
+        return buildManualBatch(
+          asset,
+          `云端识别失败（${reason}）。照片已保留，可手动填写题干后入库；也可到「设置 → 云端模型」测试连通性。`,
+        );
+      }
+      throw new CaptureError('cloud-failed', reason);
     }
   }
 
   if (results.length === 0) {
+    if (allowManualFallback) {
+      return buildManualBatch(
+        asset,
+        '云端未识别出题目，照片已保留，请手动框选或填写题干。',
+      );
+    }
     throw new CaptureError('cloud-failed', '云端未识别出任何题目');
   }
 
@@ -221,6 +280,8 @@ export async function captureProblemCandidates(
     candidates: results.map(createEditableCandidate),
     modelName: options.modelName,
     promptVersion: PROMPT_VERSION,
+    mode: 'cloud',
+    notice: null,
   };
 }
 
@@ -271,10 +332,12 @@ export async function commitProblemCandidates(
   return { problemIdentifiers, attachmentRelativePath };
 }
 
-/** 不做人工校对时的快速录入入口：整页识别结果全部入库。 */
+/** 不做人工校对时的快速录入入口：整页识别结果全部入库，不允许退回手动模式。 */
 export async function captureAndStoreAllProblems(
   source: CaptureSource,
 ): Promise<CommitResult> {
-  const batch = await captureProblemCandidates(source);
+  const batch = await captureProblemCandidates(source, undefined, {
+    allowManualFallback: false,
+  });
   return commitProblemCandidates(batch, batch.candidates);
 }

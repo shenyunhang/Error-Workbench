@@ -9,7 +9,11 @@ import {
   scheduleNextReview,
   type ReviewScheduleState,
 } from '../../feature/review/reviewScheduler';
-import type { ProviderConfiguration } from '../../feature/artificial_intelligence/types';
+import type {
+  GeneratedVariationResult,
+  ProviderConfiguration,
+} from '../../feature/artificial_intelligence/types';
+import type { DashboardAttemptRow } from '../../feature/statistics/dashboard';
 
 /**
  * 设备标识不是密钥，只用于同步的 LWW 归属和配对指纹。
@@ -799,4 +803,307 @@ export function markLocalChange(
   operation: LocalOperation = 'update',
 ): void {
   logLocalChange(entityName, identifier, operation);
+}
+
+/* -------------------------------------------------------------------------- */
+/* P1：举一反三变式题                                                          */
+/* -------------------------------------------------------------------------- */
+
+export interface GeneratedVariationRecord {
+  identifier: string;
+  sourceProblemIdentifier: string;
+  stemText: string;
+  answer: string;
+  analysis: string;
+  updatedAt: number;
+}
+
+export interface VariationAttemptRecord {
+  identifier: string;
+  variationIdentifier: string;
+  studentAnswer: string;
+  isCorrect: boolean | null;
+  answeredAt: number;
+}
+
+/** 生成结果写 generated_variation，一批变式题在同一个事务里落库并登记同步日志。 */
+export function insertGeneratedVariations(
+  sourceProblemIdentifier: string,
+  variations: readonly GeneratedVariationResult[],
+): string[] {
+  if (variations.length === 0) {
+    return [];
+  }
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  const statements: Array<{
+    statement: string;
+    parameters: readonly SqlParameter[];
+  }> = [];
+  const identifiers: string[] = [];
+
+  for (const variation of variations) {
+    const identifier = generateIdentifier();
+    identifiers.push(identifier);
+    statements.push({
+      statement: `INSERT INTO ${TABLE_NAMES.generatedVariation}
+        (id, source_problem_id, stem_text, answer, analysis,
+         updated_at, modified_by_device_id, version, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
+      parameters: [
+        identifier,
+        sourceProblemIdentifier,
+        variation.stemText,
+        variation.answer,
+        variation.analysis,
+        now,
+        deviceIdentifier,
+      ],
+    });
+  }
+
+  openDatabaseClient().runInTransaction(statements);
+  for (const identifier of identifiers) {
+    logLocalChange(TABLE_NAMES.generatedVariation, identifier, 'insert');
+  }
+  return identifiers;
+}
+
+export function listGeneratedVariations(
+  sourceProblemIdentifier: string,
+): GeneratedVariationRecord[] {
+  return openDatabaseClient()
+    .query<DatabaseRow>(
+      `SELECT * FROM ${TABLE_NAMES.generatedVariation}
+       WHERE source_problem_id = ? AND deleted_at IS NULL
+       ORDER BY updated_at ASC, id ASC`,
+      [sourceProblemIdentifier],
+    )
+    .map(row => ({
+      identifier: String(row.id),
+      sourceProblemIdentifier: String(row.source_problem_id),
+      stemText: String(row.stem_text ?? ''),
+      answer: String(row.answer ?? ''),
+      analysis: String(row.analysis ?? ''),
+      updatedAt: Number(row.updated_at ?? 0),
+    }));
+}
+
+/** 变式题作答是 append-only 记录，不回写变式题本身，便于两端同步。 */
+export function recordVariationAnswer(
+  variationIdentifier: string,
+  studentAnswer: string,
+  isCorrect: boolean | null,
+): string {
+  const identifier = generateIdentifier();
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  openDatabaseClient().execute(
+    `INSERT INTO ${TABLE_NAMES.variationAttempt}
+      (id, variation_id, student_answer, is_correct, answered_at, device_id,
+       updated_at, modified_by_device_id, version, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
+    [
+      identifier,
+      variationIdentifier,
+      studentAnswer,
+      isCorrect === null ? null : isCorrect ? 1 : 0,
+      now,
+      deviceIdentifier,
+      now,
+      deviceIdentifier,
+    ],
+  );
+  logLocalChange(TABLE_NAMES.variationAttempt, identifier, 'insert');
+  return identifier;
+}
+
+export function listVariationAttempts(
+  sourceProblemIdentifier: string,
+): VariationAttemptRecord[] {
+  return openDatabaseClient()
+    .query<DatabaseRow>(
+      `SELECT va.* FROM ${TABLE_NAMES.variationAttempt} va
+       JOIN ${TABLE_NAMES.generatedVariation} gv ON gv.id = va.variation_id
+       WHERE gv.source_problem_id = ? AND va.deleted_at IS NULL
+       ORDER BY va.answered_at ASC`,
+      [sourceProblemIdentifier],
+    )
+    .map(row => ({
+      identifier: String(row.id),
+      variationIdentifier: String(row.variation_id),
+      studentAnswer: String(row.student_answer ?? ''),
+      isCorrect: row.is_correct === null ? null : Number(row.is_correct) === 1,
+      answeredAt: Number(row.answered_at ?? 0),
+    }));
+}
+
+/* -------------------------------------------------------------------------- */
+/* P1：AI 流式讲解会话持久化                                                    */
+/* -------------------------------------------------------------------------- */
+
+export interface AiConversationRecord {
+  identifier: string;
+  problemIdentifier: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messageCount: number;
+}
+
+export type AiConversationRole = 'user' | 'assistant';
+
+export interface AiConversationMessageRecord {
+  identifier: string;
+  conversationIdentifier: string;
+  role: AiConversationRole;
+  content: string;
+  createdAt: number;
+}
+
+export function createAiConversation(
+  problemIdentifier: string,
+  title: string,
+): string {
+  const identifier = generateIdentifier();
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  openDatabaseClient().execute(
+    `INSERT INTO ${TABLE_NAMES.artificialIntelligenceConversation}
+      (id, problem_id, title, created_at, updated_at,
+       modified_by_device_id, version, deleted_at)
+     VALUES (?, ?, ?, ?, ?, ?, 1, NULL)`,
+    [identifier, problemIdentifier, title, now, now, deviceIdentifier],
+  );
+  logLocalChange(
+    TABLE_NAMES.artificialIntelligenceConversation,
+    identifier,
+    'insert',
+  );
+  return identifier;
+}
+
+export function listAiConversations(
+  problemIdentifier: string,
+): AiConversationRecord[] {
+  return openDatabaseClient()
+    .query<DatabaseRow>(
+      `SELECT c.*,
+        (SELECT COUNT(*) FROM ${TABLE_NAMES.artificialIntelligenceConversationMessage} m
+          WHERE m.conversation_id = c.id AND m.deleted_at IS NULL) AS message_count
+       FROM ${TABLE_NAMES.artificialIntelligenceConversation} c
+       WHERE c.problem_id = ? AND c.deleted_at IS NULL
+       ORDER BY c.updated_at DESC`,
+      [problemIdentifier],
+    )
+    .map(row => ({
+      identifier: String(row.id),
+      problemIdentifier: String(row.problem_id),
+      title: String(row.title ?? ''),
+      createdAt: Number(row.created_at ?? 0),
+      updatedAt: Number(row.updated_at ?? 0),
+      messageCount: Number(row.message_count ?? 0),
+    }));
+}
+
+export function appendAiConversationMessage(
+  conversationIdentifier: string,
+  role: AiConversationRole,
+  content: string,
+): string {
+  const identifier = generateIdentifier();
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  openDatabaseClient().runInTransaction([
+    {
+      statement: `INSERT INTO ${TABLE_NAMES.artificialIntelligenceConversationMessage}
+        (id, conversation_id, role, content, created_at, updated_at,
+         modified_by_device_id, version, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
+      parameters: [
+        identifier,
+        conversationIdentifier,
+        role,
+        content,
+        now,
+        now,
+        deviceIdentifier,
+      ],
+    },
+    {
+      statement: `UPDATE ${TABLE_NAMES.artificialIntelligenceConversation} SET
+         updated_at = ?, modified_by_device_id = ?, version = version + 1
+        WHERE id = ?`,
+      parameters: [now, deviceIdentifier, conversationIdentifier],
+    },
+  ]);
+  logLocalChange(
+    TABLE_NAMES.artificialIntelligenceConversationMessage,
+    identifier,
+    'insert',
+  );
+  logLocalChange(
+    TABLE_NAMES.artificialIntelligenceConversation,
+    conversationIdentifier,
+  );
+  return identifier;
+}
+
+export function listAiConversationMessages(
+  conversationIdentifier: string,
+): AiConversationMessageRecord[] {
+  return openDatabaseClient()
+    .query<DatabaseRow>(
+      `SELECT * FROM ${TABLE_NAMES.artificialIntelligenceConversationMessage}
+       WHERE conversation_id = ? AND deleted_at IS NULL
+       ORDER BY created_at ASC, id ASC`,
+      [conversationIdentifier],
+    )
+    .map(row => ({
+      identifier: String(row.id),
+      conversationIdentifier: String(row.conversation_id),
+      role: String(row.role) === 'assistant' ? 'assistant' : 'user',
+      content: String(row.content ?? ''),
+      createdAt: Number(row.created_at ?? 0),
+    }));
+}
+
+export function softDeleteAiConversation(conversationIdentifier: string): void {
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  openDatabaseClient().execute(
+    `UPDATE ${TABLE_NAMES.artificialIntelligenceConversation} SET
+       deleted_at = ?, updated_at = ?, modified_by_device_id = ?,
+       version = version + 1
+     WHERE id = ?`,
+    [now, now, deviceIdentifier, conversationIdentifier],
+  );
+  logLocalChange(
+    TABLE_NAMES.artificialIntelligenceConversation,
+    conversationIdentifier,
+    'delete',
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/* P1：统计 Dashboard 明细                                                     */
+/* -------------------------------------------------------------------------- */
+
+export function listReviewAttemptDetails(): DashboardAttemptRow[] {
+  return openDatabaseClient()
+    .query<DatabaseRow>(
+      `SELECT ra.problem_id, ra.is_correct, ra.answered_at,
+              p.knowledge_point_ids, p.difficulty
+       FROM ${TABLE_NAMES.reviewAttempt} ra
+       JOIN ${TABLE_NAMES.problem} p ON p.id = ra.problem_id
+       WHERE ra.deleted_at IS NULL AND p.deleted_at IS NULL
+       ORDER BY ra.answered_at ASC`,
+    )
+    .map(row => ({
+      problemIdentifier: String(row.problem_id),
+      isCorrect: Number(row.is_correct) === 1,
+      answeredAt: Number(row.answered_at ?? 0),
+      knowledgePoints: parseStringArray(row.knowledge_point_ids),
+      difficulty: Number(row.difficulty ?? 0),
+    }));
 }

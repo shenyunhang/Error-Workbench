@@ -6,6 +6,12 @@ import {
   getSetting,
 } from '../../data/database/repository';
 import { hasApiKey } from '../../data/secure_storage';
+import {
+  inspectCloudConfiguration,
+  testConfiguredCloudModel,
+  type CloudConfigurationStatus,
+} from '../../feature/artificial_intelligence/cloudConfiguration';
+import type { ConnectivityTestResult } from '../../feature/artificial_intelligence/connectivityTest';
 import { STRUCTURE_PROBLEM_SYSTEM_PROMPT } from '../../feature/artificial_intelligence/prompts';
 import {
   DEFAULT_GITHUB_REPOSITORY,
@@ -72,6 +78,11 @@ export default function SettingsScreen({
   );
   const [isExporting, setIsExporting] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [isTestingConnectivity, setIsTestingConnectivity] = useState(false);
+  const [connectivityResult, setConnectivityResult] =
+    useState<ConnectivityTestResult | null>(null);
+  const [cloudStatus, setCloudStatus] =
+    useState<CloudConfigurationStatus | null>(null);
   const [localMessage, setLocalMessage] = useState<string | null>(null);
   const [hasCredential, setHasCredential] = useState(false);
   const [backupStatus, setBackupStatus] = useState<ReturnType<
@@ -115,6 +126,9 @@ export default function SettingsScreen({
     hasApiKey(provider?.identifier ?? DEFAULT_PROVIDER_IDENTIFIER)
       .then(setHasCredential)
       .catch(() => setHasCredential(false));
+    inspectCloudConfiguration()
+      .then(setCloudStatus)
+      .catch(() => setCloudStatus(null));
     listBackupFiles()
       .then(setBackupFiles)
       .catch(() => setBackupFiles([]));
@@ -133,12 +147,34 @@ export default function SettingsScreen({
       });
       setLocalMessage('模型配置已保存，API Key 存入系统钥匙串');
       setProviderForm(current => ({ ...current, apiKey: '' }));
+      setConnectivityResult(null);
       refresh();
       onMessage('云端模型配置已更新');
     } catch (error) {
       setLocalMessage(error instanceof Error ? error.message : '配置保存失败');
     }
   }, [onMessage, providerForm, refresh]);
+
+  const handleTestConnectivity = useCallback(async () => {
+    setIsTestingConnectivity(true);
+    setConnectivityResult(null);
+    try {
+      const result = await testConfiguredCloudModel();
+      setConnectivityResult(result);
+      setLocalMessage(
+        result.isSuccess
+          ? '连通性测试通过，云端模型可以正常调用'
+          : `连通性测试失败：${result.message}`,
+      );
+    } catch (error) {
+      setLocalMessage(
+        error instanceof Error ? error.message : '连通性测试执行失败',
+      );
+    } finally {
+      setIsTestingConnectivity(false);
+      refresh();
+    }
+  }, [refresh]);
 
   const handleSaveRepository = useCallback(() => {
     saveRepositorySettings(repositoryForm.owner, repositoryForm.repository);
@@ -258,6 +294,98 @@ export default function SettingsScreen({
         </Text>
       </Card>
       <ActionButton label="保存模型配置" onPress={handleSaveProvider} />
+
+      <SectionTitle isDarkMode={isDarkMode}>大模型连通性测试</SectionTitle>
+      <Card isDarkMode={isDarkMode}>
+        <StatusLine
+          label="配置状态"
+          value={
+            cloudStatus === null
+              ? '检查中'
+              : cloudStatus.isReady
+                ? `已就绪 · ${cloudStatus.modelName ?? ''}`
+                : '未就绪'
+          }
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="钥匙串凭据"
+          value={
+            cloudStatus === null
+              ? '检查中'
+              : cloudStatus.hasCredential
+                ? '已保存'
+                : '未保存'
+          }
+          isDarkMode={isDarkMode}
+        />
+        {cloudStatus?.isReady === false ? (
+          <MessageText isDarkMode={isDarkMode} tone="error">
+            {cloudStatus.message}
+          </MessageText>
+        ) : null}
+        <MessageText isDarkMode={isDarkMode}>
+          只发一条极短文本请求，不上传任何题目图片、不写业务数据、不产生复习记录，15 秒超时。
+        </MessageText>
+      </Card>
+      <ActionButton
+        label={isTestingConnectivity ? '正在测试…' : '测试模型连通性'}
+        onPress={handleTestConnectivity}
+        disabled={isTestingConnectivity}
+      />
+      {connectivityResult !== null ? (
+        <Card isDarkMode={isDarkMode}>
+          <StatusLine
+            label="结果"
+            value={connectivityResult.isSuccess ? '连接成功' : '连接失败'}
+            isDarkMode={isDarkMode}
+          />
+          <StatusLine
+            label="耗时"
+            value={`${(connectivityResult.durationMilliseconds / 1000).toFixed(2)} 秒`}
+            isDarkMode={isDarkMode}
+          />
+          <StatusLine
+            label="HTTP 状态"
+            value={
+              connectivityResult.httpStatus === null
+                ? '未发出请求'
+                : String(connectivityResult.httpStatus)
+            }
+            isDarkMode={isDarkMode}
+          />
+          <StatusLine
+            label="请求模型"
+            value={connectivityResult.requestedModelName || '未配置'}
+            isDarkMode={isDarkMode}
+          />
+          <StatusLine
+            label="返回模型"
+            value={connectivityResult.respondedModelName ?? '未返回'}
+            isDarkMode={isDarkMode}
+          />
+          <StatusLine
+            label="失败分类"
+            value={connectivityResult.reason ?? '无'}
+            isDarkMode={isDarkMode}
+          />
+          <StatusLine
+            label="接口地址"
+            value={connectivityResult.endpoint || '未配置'}
+            isDarkMode={isDarkMode}
+          />
+          {connectivityResult.responsePreview !== null ? (
+            <MessageText isDarkMode={isDarkMode}>
+              返回内容：{connectivityResult.responsePreview}
+            </MessageText>
+          ) : null}
+          <MessageText
+            isDarkMode={isDarkMode}
+            tone={connectivityResult.isSuccess ? 'success' : 'error'}>
+            {connectivityResult.message}
+          </MessageText>
+        </Card>
+      ) : null}
 
       <SectionTitle isDarkMode={isDarkMode}>GitHub 自更新</SectionTitle>
       <TextField

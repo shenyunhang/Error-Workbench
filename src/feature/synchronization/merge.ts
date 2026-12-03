@@ -6,6 +6,8 @@ import type {
 export const APPEND_ONLY_ENTITY_NAMES: readonly SynchronizedEntityName[] = [
   'review_attempt',
   'generated_variation',
+  'variation_attempt',
+  'ai_conversation_message',
 ];
 
 /**

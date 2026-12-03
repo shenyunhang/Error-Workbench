@@ -1,6 +1,10 @@
 import {
   DIAGNOSE_MISTAKE_SYSTEM_PROMPT,
   EXPLAIN_SOLUTION_SYSTEM_PROMPT,
+  GENERATE_VARIATIONS_SYSTEM_PROMPT,
+  GENERATE_VARIATIONS_USER_PROMPT,
+  SUMMARIZE_WEAK_POINTS_SYSTEM_PROMPT,
+  SUMMARIZE_WEAK_POINTS_USER_PROMPT,
   STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT,
   STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT,
   STRUCTURE_PROBLEM_SYSTEM_PROMPT,
@@ -10,6 +14,7 @@ import {
   CloudRequestError,
   type CloudClient,
   type CloudRequestOptions,
+  type GeneratedVariationResult,
   type MistakeDiagnosisResult,
   type MultipleProblemsResult,
   type NormalizedBoundingBox,
@@ -17,6 +22,10 @@ import {
   type ProblemImageInput,
   type SolutionExplanationResult,
   type StructuredProblemResult,
+  type VariationGenerationInput,
+  type VariationGenerationResult,
+  type WeakPointSummaryInput,
+  type WeakPointSummaryResult,
 } from './types';
 
 interface ChatCompletionResponse {
@@ -282,5 +291,76 @@ export const cloudClient: CloudClient = {
       stepByStepSolution: requireString(result.stepByStepSolution),
       keyIdea: requireString(result.keyIdea),
     };
+  },
+
+  async generateVariations(
+    options: CloudRequestOptions,
+    input: VariationGenerationInput,
+  ): Promise<VariationGenerationResult> {
+    const requestedCount = Math.max(1, Math.min(5, Math.round(input.count)));
+    const result = (await requestChatCompletion(
+      options,
+      GENERATE_VARIATIONS_SYSTEM_PROMPT,
+      [
+        GENERATE_VARIATIONS_USER_PROMPT,
+        `生成数量：${requestedCount}`,
+        `原题题干：${input.stemText}`,
+        `参考答案：${input.answer}`,
+        `解析：${input.analysis}`,
+        `知识点：${input.knowledgePoints.join('、')}`,
+      ].join('\n'),
+    )) as Record<string, unknown>;
+
+    const rawVariations = Array.isArray(result.variations)
+      ? result.variations
+      : [];
+    const variations: GeneratedVariationResult[] = rawVariations
+      .filter(
+        (item): item is Record<string, unknown> =>
+          item !== null && typeof item === 'object' && !Array.isArray(item),
+      )
+      .filter(item => requireString(item.stemText).trim().length > 0)
+      .map(item => ({
+        stemText: requireString(item.stemText),
+        answer: requireString(item.answer),
+        analysis: requireString(item.analysis),
+        knowledgePoints: requireStringArray(item.knowledgePoints),
+        difficulty: Math.max(
+          1,
+          Math.min(
+            5,
+            typeof item.difficulty === 'number'
+              ? Math.round(item.difficulty)
+              : 1,
+          ),
+        ),
+      }));
+
+    if (variations.length === 0) {
+      throw new CloudRequestError(
+        'response-shape-invalid',
+        '云端未返回任何可用的变式题',
+      );
+    }
+    return { variations };
+  },
+
+  async summarizeWeakPoints(
+    options: CloudRequestOptions,
+    input: WeakPointSummaryInput,
+  ): Promise<WeakPointSummaryResult> {
+    const result = (await requestChatCompletion(
+      options,
+      SUMMARIZE_WEAK_POINTS_SYSTEM_PROMPT,
+      `${SUMMARIZE_WEAK_POINTS_USER_PROMPT}\n${input.statisticsText}`,
+    )) as Record<string, unknown>;
+    const summary = requireString(result.summary);
+    if (summary.trim().length === 0) {
+      throw new CloudRequestError(
+        'response-shape-invalid',
+        '云端未返回薄弱点总结',
+      );
+    }
+    return { summary };
   },
 };

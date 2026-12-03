@@ -68,7 +68,9 @@ export function parseBackupArchive(raw: string): BackupArchive | null {
   if (
     candidate.format !== BACKUP_FORMAT_NAME ||
     candidate.formatVersion !== BACKUP_FORMAT_VERSION ||
-    candidate.schemaVersion !== SCHEMA_VERSION ||
+    typeof candidate.schemaVersion !== 'number' ||
+    candidate.schemaVersion < 1 ||
+    candidate.schemaVersion > SCHEMA_VERSION ||
     typeof candidate.exportedAt !== 'number' ||
     typeof candidate.deviceIdentifier !== 'string' ||
     typeof candidate.checksum !== 'string' ||
@@ -77,10 +79,12 @@ export function parseBackupArchive(raw: string): BackupArchive | null {
   ) {
     return null;
   }
+  // checksum 以归档里记录的 schemaVersion 计算，旧版本导出的包在
+  // schema 升级后仍能通过校验；新包写入当前 SCHEMA_VERSION。
   const body: ArchiveBody = {
     format: BACKUP_FORMAT_NAME,
     formatVersion: BACKUP_FORMAT_VERSION,
-    schemaVersion: SCHEMA_VERSION,
+    schemaVersion: candidate.schemaVersion,
     exportedAt: candidate.exportedAt,
     deviceIdentifier: candidate.deviceIdentifier,
     records: candidate.records as SynchronizedRecord[],

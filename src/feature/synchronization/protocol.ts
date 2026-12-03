@@ -23,6 +23,9 @@ export type SynchronizedEntityName = Extract<
   | typeof TABLE_NAMES.reviewSchedule
   | typeof TABLE_NAMES.reviewAttempt
   | typeof TABLE_NAMES.generatedVariation
+  | typeof TABLE_NAMES.variationAttempt
+  | typeof TABLE_NAMES.artificialIntelligenceConversation
+  | typeof TABLE_NAMES.artificialIntelligenceConversationMessage
   | typeof TABLE_NAMES.artificialIntelligenceProviderConfiguration
   | typeof TABLE_NAMES.applicationSetting
 >;

@@ -228,21 +228,24 @@ error-workbench/
 | 单次成本 | 较高（图片 token） | 中等 | 无 |
 | 设备端依赖 | 相机 + 网络 | 相机 + OCR SDK + 网络 | 相机 + 推理运行时 |
 
-边界与代价必须写在设置页：**数据存储在本地，但每道题的原图与文字都会发往用户配置的第三方模型服务**。断网时不能录入新题，只能查阅与复习已入库内容。图片上传前压缩到可配置的长边上限（默认 1600px）并按 Provider 限制控制体积；请求失败保留原图与重试入口，不产生半条脏记录。
+边界与代价必须写在设置页：**数据存储在本地，但每道题的原图与文字都会发往用户配置的第三方模型服务**。断网时可查阅与复习已入库内容，也可用手动录入保存新题（不调用模型）。图片上传前压缩到长边上限 1600px，质量 0.8。
+
+录入入口在打开相机之前先只读检查服务地址、模型名称与钥匙串凭据：未配置时直接走手动录入，不让用户白拍一张；已配置但云端识别失败时，照片会保留并作为手动候选进入校对页，顶部写明失败原因。只有「快速录入（跳过人工校对）」要求云端可用，否则给出明确提示并跳转设置页。识别结果一律先进入校对页，勾选后才写库，不产生半条脏记录。
 
 ### 6.3 AI 能力矩阵
 
 统一走 OpenAI 兼容接口，可配置 `base_url / model_name / api_key / temperature`，覆盖 DeepSeek、通义、OpenAI、Gemini（兼容层）以及自建的云端推理服务。所有调用都出设备。Prompt 模板作为可同步配置，带 `prompt_version` 便于追溯。
 
-| 能力 | 触发 | 输入 | 输出 | 落库 | 分期 |
+| 能力 | 触发 | 输入 | 输出 | 落库 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| 题目结构化 | 拍照后 | 图片（可附人工补充文字） | 题干/答案/解析/知识点 JSON | `problem` + `ai_result` | Android 首期 |
-| 错因诊断 | 题目详情 | 题干 + 学生作答 | 错因分类 + 关键出错步骤 | `ai_result` | Android 首期 |
-| 分步解析 | 题目详情 | 题干 | 逐步推导 | `ai_result` | Android 首期 |
-| 知识点标注 | 结构化时 | 题干 + 知识点树 | 知识点 id 列表 | `problem_knowledge_point` | Android 首期 |
-| 讲解对话（流式） | 题目详情「继续问」 | 题目上下文 + 历史消息 | SSE 流式回答 | `ai_message` | P1 |
-| 举一反三 | 复习后 | 原题 + 错因 | 变式题 + 答案 | `generated_variation` | P1 |
-| 薄弱点总结 | 统计页 | 近 N 次复习记录 | 文本小结 | 不落库 | P1 |
+| 题目结构化 | 拍照/相册后 | 图片（可附人工补充文字） | 题干/答案/解析/知识点 JSON，多题时附归一化题界 | `problem` + `ai_result` + `problem_attachment` | 已实现 |
+| 错因诊断 | 题目详情 | 题干 + 学生作答 + 参考答案 | 错因分类 + 关键出错步骤 + 建议 | `ai_result` | 已实现 |
+| 分步解析 | 题目详情 | 题干 + 错因 | 逐步推导 + 关键思路 | `ai_result` | 已实现 |
+| 知识点标注 | 结构化时 | 题干 | 知识点名称数组 | `problem.knowledge_point_ids`（JSON 字符串） | 已实现 |
+| 讲解对话（流式） | 题目详情「AI 流式讲解对话」 | 题目上下文 + 历史消息 | SSE 流式回答 | `ai_conversation` + `ai_conversation_message` | 已实现 |
+| 举一反三 | 题目详情 | 原题 + 答案 + 解析 + 知识点 | 变式题 + 答案 + 解析 | `generated_variation` + `variation_attempt` | 已实现 |
+| 薄弱点总结 | 统计页 | 按知识点/难度/日期聚合的文本 | 文本小结 | 不落库 | 已实现 |
+| 连通性测试 | 设置页 | 一条极短文本 | 状态、耗时、HTTP 状态、失败分类 | 不落库 | 已实现 |
 
 ### 6.4 局域网同步（对等临时服务）
 
@@ -349,29 +352,46 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **base64 依赖边界**：`react-native-quick-crypto@1.1.10` 把 `react-native-quick-base64` 列为 peerDependency，RN autolinking 只遍历 `dependencies`，该 C++ TurboModule 不会进入 APK，运行时 `TurboModuleRegistry.getEnforcing('QuickBase64')` 抛致命异常。`metro.config.js` 把该模块名重定向到 `src/platform/base64.ts` 的纯 JS 实现（对齐 `byteLength` / `toByteArray` / `fromByteArray` / `trimBase64Padding`），`jest.config.js` 用同样的 `moduleNameMapper` 保持一致；加密能力仍由已正确注册的 Nitro 模块提供。`generateIdentifier()` 保留纯 JS 兜底，避免设备标识生成失败影响首屏。
 
+### 6.9 云端诊断、P1 能力与 schema 2
+
+**连通性测试**：`connectivityTest.ts` 是不依赖 React Native 的纯逻辑层，向 OpenAI 兼容 `/chat/completions` 发一条 `max_tokens=16` 的纯文本请求，不上传图片、不写业务数据、不要求模型返回业务 JSON。配置缺失不发网络请求；15 秒超时用 `AbortController` 主动取消。失败按配置缺失、网络不可达、超时、401、403、404、429、5xx、响应格式异常分类，设置页展示耗时、HTTP 状态、请求与返回模型、接口地址、返回内容摘要。`cloudConfiguration.ts` 的 `inspectCloudConfiguration()` 只读检查 SQLite 配置与钥匙串凭据，供录入入口在打开相机前调用；`testConfiguredCloudModel()` 负责编排。
+
+**schema 2**：新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张带同步元数据与墓碑的表，登记进 `SYNCHRONIZED_TABLE_NAMES` 与 `entityDefinitions.ts`；`variation_attempt`、`ai_conversation_message` 归入 append-only。建表语句带 `IF NOT EXISTS`，`openDatabaseClient()` 每次冷启动执行，升级安装自动补齐，不需要数据迁移。`parseBackupArchive()` 允许 `schemaVersion <= 当前版本`，并按归档里记录的版本计算 checksum，因此 schema 1 的备份仍可导入。同步协议要求两端 `schemaVersion` 一致，混用版本会被拒绝同步。
+
+**统计与薄弱点总结**：`statistics/dashboard.ts` 把 `review_attempt` 明细按知识点、难度、最近 14 天聚合成正确率，一道题标了多个知识点时每个知识点各记一次，空知识点归入「未标注知识点」。薄弱点总结只把聚合后的数字与标签发往云端，不上传题干、答案、图片或设备标识，结果不落库。
+
+**流式对话**：RN 的 `fetch` 不暴露 `ReadableStream`，`streamingClient.ts` 改用 `XMLHttpRequest`；设置 `onreadystatechange` 会让 RN 启用 `didReceiveNetworkIncrementalData`，`readyState === 3` 时 `responseText` 持续累加。`streamingChat.ts` 负责切 SSE 事件、抽 `delta.content`，并兼容服务端忽略 `stream:true` 时直接返回完整 JSON 的降级。会话按题目上下文绑定并持久化，可恢复历史、停止生成，中断时已生成文字作为一条助手消息保留。
+
+**导出与题界**：`export/markdown.ts` 按知识点/难度/来源分组输出 LaTeX 公式块与原图引用，`markdownExporter.ts` 把引用到的附件复制到同级 `attachments/` 目录。`capture/boundingBox.ts` 把题界坐标统一夹在 0..1 并保证框不越出图片，校对页提供 0.01 步长微调、整页重置与清除。
+
 ## 7. 功能清单与分期
 
-| 分期 | 功能 | 说明 | 验收标准 |
-| --- | --- | --- | --- |
-| Android 首期 | 官方 RN 项目骨架与 CI | 裸 RN 0.88.1 + TypeScript + Gradle 签名配置 | `npm ci`、`tsc --noEmit`、`assembleRelease` 通过 |
-| Android 首期 | 拍照/相册录入、多题框选校对 | 云端模型返回归一化题界 + 图片上拖拽手动补框 + 逐题编辑与勾选 | 拍照 → 云端识别 → 校对 → 入库闭环 |
-| Android 首期 | 云端识别与人工校对 | 题干、答案可编辑，公式 LaTeX | 修改后入库内容与编辑一致 |
-| Android 首期 | 错题库与筛选 | 学科、知识点、掌握度、待复习 | 千条量级列表滚动无明显掉帧 |
-| Android 首期 | 题目详情 | 题干、答案、分步解析、知识点、原图 | 手机窄屏可用 |
-| Android 首期 | 复习队列 | SM-2 简化排程、重做判定 | 到期题目准时进入今日队列 |
-| Android 首期 | 局域网同步（临时服务） | 发现、配对、数据 + AI 配置同步、冲突合并 | 两端前台同步后记录数与附件哈希一致 |
-| Android 首期 | Provider 配置 | base_url、模型、温度、Prompt 模板、Key 存钥匙串 | 配置可同步，Key 默认不同步 |
-| Android 首期 | Android 自更新 | 检查、下载、校验、安装、降级 | 真机完成一次低版本→高版本覆盖升级且数据保留 |
-| Android 首期 | 本地备份导出/导入 | 单文件 JSON 归档：可同步记录 + 附件 base64 + 整包 SHA-256 校验；导入按 LWW 合并 | 无账号体系下，导出包可在新设备完整恢复 |
-| iPad 阶段 | 大屏分栏、Apple Pencil、Bonjour、TestFlight 构建 | 同一份 TS 代码 + iOS 原生能力 | 测试者能在 TestFlight 收到并安装，两端可同步 |
-| P1 | 举一反三变式题 | 云端生成 + 作答记录 | 生成结果可关联原题 |
-| P1 | 统计 Dashboard | 学科/知识点/时间维度正确率 | 数据与 `review_attempt` 聚合结果一致 |
-| P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 |
-| P1 | 题界精度调优与真机验证 | 云端模型判题界已在首期落地，需真机校准 | 多题试卷一次录入且框位置准确 |
-| P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX |
-| P2 | PDF 导入、手写擦除 | 需云端模型 | — |
-| P2 | Apple Pencil 手写批注 | 原图叠加笔迹 | — |
-| P2 | 桌面端（可选） | 同一份 TypeScript 数据层 | — |
+| 分期 | 功能 | 说明 | 验收标准 | 状态 |
+| --- | --- | --- | --- | --- |
+| Android 首期 | 官方 RN 项目骨架与 CI | 裸 RN 0.88.1 + TypeScript + Gradle 签名配置 | `npm ci`、`tsc --noEmit`、`assembleRelease` 通过 | 已实现 |
+| Android 首期 | 拍照/相册录入、多题框选校对 | 云端模型返回归一化题界 + 图片上拖拽手动补框 + 逐题编辑与勾选 | 拍照 → 云端识别 → 校对 → 入库闭环 | 已实现 |
+| Android 首期 | 云端识别与人工校对 | 题干、答案可编辑，公式 LaTeX | 修改后入库内容与编辑一致 | 已实现 |
+| Android 首期 | 错题库与筛选 | 关键词、掌握度、待复习、知识点 | 千条量级列表滚动无明显掉帧 | 已实现 |
+| Android 首期 | 题目详情 | 题干、答案、分步解析、知识点、原图 | 手机窄屏可用 | 已实现 |
+| Android 首期 | 复习队列 | SM-2 简化排程、重做判定 | 到期题目准时进入今日队列 | 已实现 |
+| Android 首期 | 局域网同步（临时服务） | 发现、配对、数据 + AI 配置同步、冲突合并 | 两端前台同步后记录数与附件哈希一致 | 已实现 |
+| Android 首期 | Provider 配置 | base_url、模型、温度、Prompt 模板、Key 存钥匙串 | 配置可同步，Key 默认不同步 | 已实现 |
+| Android 首期 | Android 自更新 | 检查、下载、校验、安装、降级 | 真机完成一次低版本→高版本覆盖升级且数据保留 | 已实现（模拟器验证） |
+| Android 首期 | 本地备份导出/导入 | 单文件 JSON 归档：可同步记录 + 附件 base64 + 整包 SHA-256 校验；导入按 LWW 合并 | 无账号体系下，导出包可在新设备完整恢复 | 已实现 |
+| Android 首期 | 云端模型连通性测试与录入前置检查 | 极短文本探测 + 失败分类；打开相机前只读检查配置，失败保留照片转手动录入 | 未配置时拍照后仍进入校对页 | 已实现 |
+| P1 | 举一反三变式题 | 云端生成 + 作答记录 | 生成结果可关联原题 | 已实现 |
+| P1 | 统计 Dashboard | 知识点/难度/时间维度正确率 + 云端薄弱点总结 | 数据与 `review_attempt` 聚合结果一致 | 已实现 |
+| P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 | 已实现 |
+| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除 | 坐标始终在 0..1 且不越界 | 已实现；真机多题试卷校准仍待实拍验证 |
+| P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX | 已实现 |
+| P1 | 同步前 SQLite 自动快照 | 每次同步前本机快照 | 同步异常可回滚 | 未实现；改用设置页手动导出备份 |
+| P1 | 二维码配对、手动 IP 降级 | 发现失败时的备用路径 | 隔离网络下也能配对 | 未实现；见 6.4.1 |
+| P2 | PDF 导入、手写擦除 | 需云端模型 | — | 未实现；需要原生 PDF 页渲染与图片编辑能力 |
+| P2 | Apple Pencil 手写批注 | 原图叠加笔迹 | — | 未实现；仅 iPad 硬件阶段 |
+| P2 | 桌面端（可选） | 同一份 TypeScript 数据层 | — | 未实现 |
+| iPad 阶段 | 大屏分栏、Apple Pencil、Bonjour、TestFlight 构建 | 同一份 TS 代码 + iOS 原生能力 | 测试者能在 TestFlight 收到并安装，两端可同步 | 未实现；需要 macOS/Xcode、Apple Developer 账号与 iOS 真机验证 |
+
+Android 首期与 P1 的主要能力均已落地；未实现项集中在需要额外原生渲染能力、iOS/macOS 工具链或真机实拍校准的部分。
 
 ## 8. 风险与硬约束
 
@@ -394,7 +414,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 1. **标识与设备**：仓库名、`applicationId` / Bundle ID（需自有域名，当前占位 `cn.example.errorworkbench`）、最低 Android 版本与目标机型；iPad 阶段的目标 iPadOS 版本与型号。
 2. **许可证**：建议 MIT 或 Apache-2.0；若希望与参考项目一致则用 AGPL-3.0，需接受其开源义务。
-3. **首发功能范围**：已按「完成所有功能」把第 7 节 Android 首期全部实现。两处偏离原稿：备份改为单文件 JSON 归档而非 zip（见 6.4.1、第 7 节），同步前的 SQLite 自动快照改为设置页手动导出。
+3. **首发功能范围**：第 7 节 Android 首期与 P1 主要能力已实现。三处偏离原稿：备份改为单文件 JSON 归档而非 zip（见 6.4.1、第 7 节），同步前的 SQLite 自动快照与二维码/手动 IP 降级未实现，题界精度仍需真机实拍校准。P2 与 iPad 阶段需要额外原生能力与 iOS 工具链，尚未启动。
 4. **云端模型**：默认 Provider 与模型（影响 Prompt 模板与图片体积上限）、是否多 Provider 同时启用。
 5. **冲突策略**：接受 LWW「较新写入覆盖较旧写入」，还是要求保留双方编辑（需改 CRDT，成本显著上升）。
 

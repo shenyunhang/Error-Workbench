@@ -9,31 +9,47 @@ import {
 import { initializeDatabase } from '../data/database/migrations';
 import {
   captureAndStoreAllProblems,
+  captureManualProblemCandidates,
   captureProblemCandidates,
   type CaptureCandidateBatch,
   type CaptureSource,
 } from '../feature/capture/capturePipeline';
+import { inspectCloudConfiguration } from '../feature/artificial_intelligence/cloudConfiguration';
 import { refreshInstalledVersionCode } from '../feature/update/updateFlow';
 import { useAutomaticUpdate } from './useAutomaticUpdate';
 import { MessageText, usePalette } from './components';
+import AiChatScreen from './screens/AiChatScreen';
 import CaptureReviewScreen from './screens/CaptureReviewScreen';
 import HomeScreen from './screens/HomeScreen';
 import LibraryScreen from './screens/LibraryScreen';
 import ProblemDetailScreen from './screens/ProblemDetailScreen';
 import ReviewScreen from './screens/ReviewScreen';
 import SettingsScreen from './screens/SettingsScreen';
+import StatisticsScreen from './screens/StatisticsScreen';
 import SynchronizationScreen from './screens/SynchronizationScreen';
 import { applicationStyles } from './styles';
 
-type TabKey = 'home' | 'library' | 'review' | 'synchronization' | 'settings';
+type TabKey =
+  | 'home'
+  | 'library'
+  | 'review'
+  | 'statistics'
+  | 'synchronization'
+  | 'settings';
 
 const TAB_DEFINITIONS: Array<{ key: TabKey; icon: string; label: string }> = [
   { key: 'home', icon: '⌂', label: '首页' },
   { key: 'library', icon: '▤', label: '错题库' },
   { key: 'review', icon: '↻', label: '复习' },
+  { key: 'statistics', icon: '▦', label: '统计' },
   { key: 'synchronization', icon: '⇄', label: '同步' },
   { key: 'settings', icon: '⚙', label: '设置' },
 ];
+
+interface ActiveConversation {
+  problemIdentifier: string;
+  conversationIdentifier: string | null;
+}
 
 export default function WorkbenchApp() {
   const isDarkMode = useColorScheme() === 'dark';
@@ -42,6 +58,8 @@ export default function WorkbenchApp() {
   const [detailIdentifier, setDetailIdentifier] = useState<string | null>(null);
   const [captureBatch, setCaptureBatch] =
     useState<CaptureCandidateBatch | null>(null);
+  const [activeConversation, setActiveConversation] =
+    useState<ActiveConversation | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isCapturing, setIsCapturing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -79,17 +97,32 @@ export default function WorkbenchApp() {
   const handleCapture = useCallback(
     async (source: CaptureSource, skipReview: boolean) => {
       setIsCapturing(true);
-      setMessage(skipReview ? '正在识别并直接入库…' : '正在调用云端模型分割并识别题目…');
       try {
+        // 配置检查放在打开相机之前：没配置时不再让用户白拍一张。
+        const cloudStatus = await inspectCloudConfiguration();
         if (skipReview) {
+          if (!cloudStatus.isReady) {
+            setMessage(`快速录入需要云端模型：${cloudStatus.message}`);
+            setActiveTab('settings');
+            return;
+          }
+          setMessage('正在识别并直接入库…');
           const result = await captureAndStoreAllProblems(source);
           setMessage(`已直接录入 ${result.problemIdentifiers.length} 道题`);
           notifyDataChanged();
-        } else {
-          const batch = await captureProblemCandidates(source);
+          return;
+        }
+        if (!cloudStatus.isReady) {
+          setMessage('正在打开相机…将进入手动录入（照片会保留）');
+          const batch = await captureManualProblemCandidates(source);
           setCaptureBatch(batch);
           setMessage(null);
+          return;
         }
+        setMessage('正在调用云端模型分割并识别题目…');
+        const batch = await captureProblemCandidates(source);
+        setCaptureBatch(batch);
+        setMessage(null);
       } catch (error) {
         setMessage(error instanceof Error ? error.message : '录入失败');
       } finally {
@@ -97,6 +130,30 @@ export default function WorkbenchApp() {
       }
     },
     [notifyDataChanged],
+  );
+
+  const handleManualCapture = useCallback(
+    async (source: CaptureSource) => {
+      setIsCapturing(true);
+      setMessage('正在打开相机…手动录入不会调用云端模型');
+      try {
+        const batch = await captureManualProblemCandidates(source);
+        setCaptureBatch(batch);
+        setMessage(null);
+      } catch (error) {
+        setMessage(error instanceof Error ? error.message : '录入失败');
+      } finally {
+        setIsCapturing(false);
+      }
+    },
+    [],
+  );
+
+  const handleOpenAiChat = useCallback(
+    (problemIdentifier: string, conversationIdentifier: string | null) => {
+      setActiveConversation({ problemIdentifier, conversationIdentifier });
+    },
+    [],
   );
 
   const handleCaptureCommitted = useCallback(
@@ -114,6 +171,17 @@ export default function WorkbenchApp() {
   }, []);
 
   const renderActiveScreen = () => {
+    if (activeConversation !== null) {
+      return (
+        <AiChatScreen
+          isDarkMode={isDarkMode}
+          problemIdentifier={activeConversation.problemIdentifier}
+          conversationIdentifier={activeConversation.conversationIdentifier}
+          onBack={() => setActiveConversation(null)}
+          onMessage={setMessage}
+        />
+      );
+    }
     if (captureBatch !== null) {
       return (
         <CaptureReviewScreen
@@ -132,6 +200,7 @@ export default function WorkbenchApp() {
           onBack={() => setDetailIdentifier(null)}
           onDataChanged={notifyDataChanged}
           onMessage={setMessage}
+          onOpenAiChat={handleOpenAiChat}
         />
       );
     }
@@ -154,6 +223,14 @@ export default function WorkbenchApp() {
             onDataChanged={notifyDataChanged}
             onMessage={setMessage}
             onOpenDetail={handleOpenDetail}
+          />
+        );
+      case 'statistics':
+        return (
+          <StatisticsScreen
+            isDarkMode={isDarkMode}
+            refreshVersion={refreshVersion}
+            onMessage={setMessage}
           />
         );
       case 'synchronization':
@@ -179,8 +256,10 @@ export default function WorkbenchApp() {
             isCapturing={isCapturing}
             refreshVersion={refreshVersion}
             onCapture={handleCapture}
+            onManualCapture={handleManualCapture}
             onMessage={setMessage}
             onOpenPermissionGuide={() => setActiveTab('settings')}
+            onOpenProviderSettings={() => setActiveTab('settings')}
             automaticUpdate={automaticUpdate}
           />
         );
@@ -188,7 +267,9 @@ export default function WorkbenchApp() {
   };
 
   const isOverlayVisible =
-    captureBatch !== null || detailIdentifier !== null;
+    captureBatch !== null ||
+    detailIdentifier !== null ||
+    activeConversation !== null;
 
   return (
     <SafeAreaView

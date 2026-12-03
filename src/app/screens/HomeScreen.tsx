@@ -8,6 +8,10 @@ import {
 import { SCHEMA_VERSION } from '../../data/database/schema';
 import type { CaptureSource } from '../../feature/capture/capturePipeline';
 import {
+  inspectCloudConfiguration,
+  type CloudConfigurationStatus,
+} from '../../feature/artificial_intelligence/cloudConfiguration';
+import {
   countPermissionsNeedingAction,
   readPermissionReport,
   type PermissionReport,
@@ -30,6 +34,8 @@ interface HomeScreenProps {
   onCapture: (source: CaptureSource, skipReview: boolean) => void;
   onMessage: (message: string) => void;
   onOpenPermissionGuide: () => void;
+  onOpenProviderSettings: () => void;
+  onManualCapture: (source: CaptureSource) => void;
   automaticUpdate: AutomaticUpdateViewState;
 }
 
@@ -70,6 +76,8 @@ export default function HomeScreen({
   onCapture,
   onMessage,
   onOpenPermissionGuide,
+  onOpenProviderSettings,
+  onManualCapture,
   automaticUpdate,
 }: HomeScreenProps) {
   const palette = usePalette(isDarkMode);
@@ -78,6 +86,8 @@ export default function HomeScreen({
   const [installedVersionCode, setInstalledVersionCode] = useState('1');
   const [permissionReport, setPermissionReport] =
     useState<PermissionReport | null>(null);
+  const [cloudStatus, setCloudStatus] =
+    useState<CloudConfigurationStatus | null>(null);
 
   const refresh = useCallback(() => {
     try {
@@ -103,13 +113,21 @@ export default function HomeScreen({
         }
       })
       .catch(() => undefined);
+    inspectCloudConfiguration()
+      .then(status => {
+        if (isMounted) {
+          setCloudStatus(status);
+        }
+      })
+      .catch(() => undefined);
     return () => {
       isMounted = false;
     };
-  }, []);
+  }, [refreshVersion]);
 
   const isUpdateAvailable = automaticUpdate.release !== null;
   const permissionActionCount = countPermissionsNeedingAction(permissionReport);
+  const isCloudConfigured = cloudStatus?.isReady !== false;
 
   return (
     <ScrollView
@@ -139,8 +157,37 @@ export default function HomeScreen({
         </Card>
       ) : null}
 
+      {cloudStatus?.isReady === false ? (
+        <Card isDarkMode={isDarkMode}>
+          <Text style={[applicationStyles.label, { color: palette.text }]}>
+            云端模型未配置，自动识别暂不可用
+          </Text>
+          <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+            {cloudStatus.message}
+          </Text>
+          <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+            现在也能拍照：照片会保留并进入手动录入校对页，填好题干就能入库，不会出现「拍照后没反应」。
+          </Text>
+          <ActionButton
+            label="去设置配置模型并测试连通性"
+            onPress={onOpenProviderSettings}
+          />
+        </Card>
+      ) : null}
+
       <Card isDarkMode={isDarkMode}>
         <StatusLine label="本地数据库" value={`schema ${SCHEMA_VERSION}`} isDarkMode={isDarkMode} />
+        <StatusLine
+          label="云端模型"
+          value={
+            cloudStatus === null
+              ? '检查中'
+              : cloudStatus.isReady
+                ? cloudStatus.modelName ?? '已就绪'
+                : '未配置'
+          }
+          isDarkMode={isDarkMode}
+        />
         <StatusLine
           label="错题总数"
           value={statistics === null ? '读取中' : String(statistics.totalProblems)}
@@ -211,11 +258,29 @@ export default function HomeScreen({
         tone="secondary"
       />
       <ActionButton
-        label="快速录入（跳过人工校对）"
+        label="快速录入（跳过人工校对，需云端模型）"
         onPress={() => onCapture('camera', true)}
         disabled={isCapturing}
         tone="secondary"
       />
+      <SectionTitle isDarkMode={isDarkMode}>手动录入（不调用云端模型）</SectionTitle>
+      <ActionButton
+        label={isCapturing ? '正在打开…' : '拍照后手动填写题目'}
+        onPress={() => onManualCapture('camera')}
+        disabled={isCapturing}
+        tone="secondary"
+      />
+      <ActionButton
+        label="从相册选图后手动填写题目"
+        onPress={() => onManualCapture('library')}
+        disabled={isCapturing}
+        tone="secondary"
+      />
+      <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+        {isCloudConfigured
+          ? '手动录入不发送任何图片到云端，适合只想留底、或云端识别结果不理想时使用。'
+          : '云端模型未配置时，点上面的「拍照录入」也会自动进入手动模式，照片不会丢失。'}
+      </Text>
 
       <SectionTitle isDarkMode={isDarkMode}>版本更新</SectionTitle>
       <ActionButton

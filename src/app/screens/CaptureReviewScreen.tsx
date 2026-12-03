@@ -9,15 +9,23 @@ import {
 } from 'react-native';
 import {
   commitProblemCandidates,
+  createFullPageBoundingBox,
   createManualCandidate,
   type CaptureCandidateBatch,
   type EditableProblemCandidate,
 } from '../../feature/capture/capturePipeline';
+import {
+  BOUNDING_BOX_NUDGE_STEP,
+  formatBoundingBox,
+  nudgeBoundingBox,
+  type BoundingBoxDimension,
+} from '../../feature/capture/boundingBox';
 import type { NormalizedBoundingBox } from '../../feature/artificial_intelligence/types';
 import {
   ActionButton,
   Card,
   ChoiceChip,
+  CompactButton,
   MessageText,
   SectionTitle,
   TextField,
@@ -135,6 +143,34 @@ export default function CaptureReviewScreen({
     [],
   );
 
+  const nudgeCandidateBox = useCallback(
+    (
+      identifier: string,
+      dimension: BoundingBoxDimension,
+      direction: 1 | -1,
+    ) => {
+      setCandidates(current =>
+        current.map(candidate => {
+          if (
+            candidate.localIdentifier !== identifier ||
+            candidate.boundingBox === null
+          ) {
+            return candidate;
+          }
+          return {
+            ...candidate,
+            boundingBox: nudgeBoundingBox(
+              candidate.boundingBox,
+              dimension,
+              direction * BOUNDING_BOX_NUDGE_STEP,
+            ),
+          };
+        }),
+      );
+    },
+    [],
+  );
+
   const handleCommit = useCallback(async () => {
     setIsCommitting(true);
     setMessage('正在写入本地数据库…');
@@ -178,10 +214,20 @@ export default function CaptureReviewScreen({
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
       <Text style={[applicationStyles.title, { color: palette.text }]}>
-        识别结果校对
+        {batch.mode === 'manual' ? '手动录入校对' : '识别结果校对'}
       </Text>
+      {batch.notice !== null ? (
+        <Card isDarkMode={isDarkMode}>
+          <MessageText isDarkMode={isDarkMode} tone="error">
+            {batch.notice}
+          </MessageText>
+        </Card>
+      ) : null}
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-        模型返回了 {batch.candidates.length} 个题目区域。在图片上拖动画矩形可手动补框；勾选并填好题干后才会入库。图片按拉伸方式铺满，框位置为归一化坐标。
+        {batch.mode === 'manual'
+          ? '照片已保留。填好题干后勾选入库，也可以在图片上拖动画矩形补充题界。'
+          : `模型返回了 ${batch.candidates.length} 个题目区域。`}
+        勾选并填好题干后才会入库。图片按拉伸方式铺满，框位置为归一化坐标，可用下面的按钮做 0.01 精度微调。
       </Text>
 
       <View
@@ -278,6 +324,71 @@ export default function CaptureReviewScreen({
             keyboardType="numeric"
             isDarkMode={isDarkMode}
           />
+          {candidate.boundingBox === null ? (
+            <CompactButton
+              label="添加整页题界"
+              onPress={() =>
+                updateCandidate(candidate.localIdentifier, {
+                  boundingBox: createFullPageBoundingBox(),
+                })
+              }
+              isDarkMode={isDarkMode}
+            />
+          ) : (
+            <>
+              <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+                题界微调：{formatBoundingBox(candidate.boundingBox)}
+              </Text>
+              <View style={applicationStyles.compactButtonRow}>
+                {(['x', 'y', 'width', 'height'] as BoundingBoxDimension[]).map(
+                  dimension => (
+                    <React.Fragment key={dimension}>
+                      <CompactButton
+                        label={`${dimension} −`}
+                        onPress={() =>
+                          nudgeCandidateBox(
+                            candidate.localIdentifier,
+                            dimension,
+                            -1,
+                          )
+                        }
+                        isDarkMode={isDarkMode}
+                      />
+                      <CompactButton
+                        label={`${dimension} +`}
+                        onPress={() =>
+                          nudgeCandidateBox(
+                            candidate.localIdentifier,
+                            dimension,
+                            1,
+                          )
+                        }
+                        isDarkMode={isDarkMode}
+                      />
+                    </React.Fragment>
+                  ),
+                )}
+                <CompactButton
+                  label="重置整页"
+                  onPress={() =>
+                    updateCandidate(candidate.localIdentifier, {
+                      boundingBox: createFullPageBoundingBox(),
+                    })
+                  }
+                  isDarkMode={isDarkMode}
+                />
+                <CompactButton
+                  label="清除题界"
+                  onPress={() =>
+                    updateCandidate(candidate.localIdentifier, {
+                      boundingBox: null,
+                    })
+                  }
+                  isDarkMode={isDarkMode}
+                />
+              </View>
+            </>
+          )}
           <ActionButton
             label="移除这个框"
             tone="danger"

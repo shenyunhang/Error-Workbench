@@ -63,6 +63,36 @@ export interface SolutionExplanationResult {
   keyIdea: string;
 }
 
+/** 举一反三：基于原题生成的变式题，写入 generated_variation 并关联原题。 */
+export interface GeneratedVariationResult {
+  stemText: string;
+  answer: string;
+  analysis: string;
+  knowledgePoints: string[];
+  difficulty: number;
+}
+
+export interface VariationGenerationResult {
+  variations: GeneratedVariationResult[];
+}
+
+export interface VariationGenerationInput {
+  stemText: string;
+  answer: string;
+  analysis: string;
+  knowledgePoints: string[];
+  count: number;
+}
+
+/** 统计页薄弱点总结：只把聚合后的数字发往云端，不上传原题或图片。 */
+export interface WeakPointSummaryInput {
+  statisticsText: string;
+}
+
+export interface WeakPointSummaryResult {
+  summary: string;
+}
+
 export type CloudFailureReason =
   | 'network-unavailable'
   | 'configuration-missing'
@@ -112,4 +142,14 @@ export interface CloudClient {
     options: CloudRequestOptions,
     input: { stemText: string; errorCause: string },
   ): Promise<SolutionExplanationResult>;
+
+  generateVariations(
+    options: CloudRequestOptions,
+    input: VariationGenerationInput,
+  ): Promise<VariationGenerationResult>;
+
+  summarizeWeakPoints(
+    options: CloudRequestOptions,
+    input: WeakPointSummaryInput,
+  ): Promise<WeakPointSummaryResult>;
 }
