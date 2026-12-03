@@ -16,13 +16,19 @@ import type {
   CloudRequestOptions,
   NormalizedBoundingBox,
   ProblemCandidateResult,
+  ProblemCaptureScope,
   StructuredProblemResult,
 } from '../artificial_intelligence/types';
+import {
+  splitCombinedResults,
+  splitEditableCandidateText,
+} from './problemSplitting';
 
 export type CaptureSource = 'camera' | 'library';
-
 /** cloud = 云端识别后校对；manual = 未配置或云端失败时保留照片手工录入。 */
 export type CaptureMode = 'cloud' | 'manual';
+/** 只收答错的项目，或整页所有可独立判分的项目。 */
+export type CaptureScope = ProblemCaptureScope;
 
 export type CaptureFailureReason =
   | 'cancelled'
@@ -63,6 +69,14 @@ export interface EditableProblemCandidate {
   isSelected: boolean;
   /** 手动框选出来的题目没有云端识别结果，需要用户自己填题干。 */
   isManuallyAdded: boolean;
+  /** 云端判断是否答错；无法判断时为 null。 */
+  isIncorrect: boolean | null;
+  /** 题界来自自动拆分估算，校对页会提示重框。 */
+  boundingBoxIsEstimated: boolean;
+  /** 大题只作分组容器，不进入复习排程。 */
+  isGroup: boolean;
+  /** 同一批次里所属大题的 localIdentifier。 */
+  parentLocalIdentifier: string | null;
 }
 
 export interface CaptureCandidateBatch {
@@ -71,6 +85,9 @@ export interface CaptureCandidateBatch {
   modelName: string;
   promptVersion: string;
   mode: CaptureMode;
+  scope: CaptureScope;
+  /** 云端给出的整页/大题标题，用于自动建立分组。 */
+  groupTitle: string | null;
   /** 手动录入的原因，界面上直接展示，避免「拍照后没反应」的错觉。 */
   notice: string | null;
 }
@@ -78,10 +95,12 @@ export interface CaptureCandidateBatch {
 export interface CaptureOptions {
   /** 云端识别失败时是否保留照片并退回手动录入。快速入库入口应关闭。 */
   allowManualFallback?: boolean;
+  scope?: CaptureScope;
 }
 
 export interface CommitResult {
   problemIdentifiers: string[];
+  groupProblemIdentifiers: string[];
   attachmentRelativePath: string;
 }
 
@@ -108,6 +127,10 @@ function createEditableCandidate(
     errorCause: result.errorCause,
     isSelected: result.stemText.trim().length > 0,
     isManuallyAdded: false,
+    isIncorrect: result.isIncorrect,
+    boundingBoxIsEstimated: result.boundingBoxIsEstimated,
+    isGroup: false,
+    parentLocalIdentifier: null,
   };
 }
 
@@ -131,6 +154,10 @@ export function createManualCandidate(
     errorCause: '',
     isSelected: true,
     isManuallyAdded: true,
+    isIncorrect: null,
+    boundingBoxIsEstimated: false,
+    isGroup: false,
+    parentLocalIdentifier: null,
   };
 }
 
@@ -138,6 +165,7 @@ export function createManualCandidate(
 export function buildManualBatch(
   asset: CapturedImageAsset,
   notice: string,
+  scope: CaptureScope = 'incorrect-only',
 ): CaptureCandidateBatch {
   return {
     asset,
@@ -145,8 +173,45 @@ export function buildManualBatch(
     modelName: 'manual',
     promptVersion: PROMPT_VERSION,
     mode: 'manual',
+    scope,
+    groupTitle: null,
     notice,
   };
+}
+
+/**
+ * 校对页「拆分此候选」：把合并了多个词语/小问的候选拆成多个独立候选。
+ * 拆不出来时返回只含原候选的数组，调用方可以直接替换。
+ */
+export function splitEditableCandidate(
+  candidate: EditableProblemCandidate,
+): EditableProblemCandidate[] {
+  // 用户主动点击拆分，允许按顿号切；自动兜底路径不允许，避免误拆选择题选项。
+  const split = splitEditableCandidateText(
+    {
+      stemText: candidate.stemText,
+      answer: candidate.answer,
+      analysis: candidate.analysis,
+      boundingBox: candidate.boundingBox,
+    },
+    true,
+  );
+  if (split.length < 2) {
+    return [candidate];
+  }
+  return split.map((item, index) => ({
+    ...candidate,
+    // 带来源后缀，即使设备标识生成器返回重复值也不会撞 key。
+    localIdentifier: `${candidate.localIdentifier}-split-${index + 1}`,
+    // 拆分出来的都是可独立判分的小题，不能继承原候选的大题身份。
+    isGroup: false,
+    stemText: item.stemText,
+    answer: item.answer,
+    analysis: item.analysis,
+    boundingBox: item.boundingBox,
+    boundingBoxIsEstimated: true,
+    isSelected: true,
+  }));
 }
 
 export async function pickProblemImage(
@@ -189,20 +254,42 @@ export async function pickProblemImage(
 /** 明确不走云端模型的录入入口：拍照后一定进入校对页，不会只留一行灰字。 */
 export async function captureManualProblemCandidates(
   source: CaptureSource,
+  scope: CaptureScope = 'incorrect-only',
 ): Promise<CaptureCandidateBatch> {
   const asset = await pickProblemImage(source);
   return buildManualBatch(
     asset,
     '手动录入模式：照片已保留，不调用云端模型。填好题干后即可勾选入库；配置模型后可使用自动识别。',
+    scope,
   );
+}
+
+function buildCloudBatch(
+  asset: CapturedImageAsset,
+  results: readonly ProblemCandidateResult[],
+  modelName: string,
+  scope: CaptureScope,
+  groupTitle: string | null,
+): CaptureCandidateBatch {
+  return {
+    asset,
+    candidates: results.map(createEditableCandidate),
+    modelName,
+    promptVersion: PROMPT_VERSION,
+    mode: 'cloud',
+    scope,
+    groupTitle,
+    notice: null,
+  };
 }
 
 /**
  * 拍照/相册 → 云端多模态模型分割并结构化，返回「可编辑候选」而不是直接入库。
  *
- * 两个保证：
+ * 三个保证：
  * 1. 云端配置在「打开相机之前」检查，避免拍完照才发现没配置；
- * 2. 云端识别失败时默认保留照片并退回手动录入，不会把已拍的照片丢掉。
+ * 2. 云端识别失败时默认保留照片并退回手动录入，不会把已拍的照片丢掉；
+ * 3. 模型仍把多个词语合并成一道题时，解析层自动拆开并给出估算题界。
  */
 export async function captureProblemCandidates(
   source: CaptureSource,
@@ -210,6 +297,7 @@ export async function captureProblemCandidates(
   captureOptions: CaptureOptions = {},
 ): Promise<CaptureCandidateBatch> {
   const allowManualFallback = captureOptions.allowManualFallback ?? true;
+  const scope = captureOptions.scope ?? 'incorrect-only';
   let options: CloudRequestOptions;
   try {
     options = await buildCloudRequestOptions();
@@ -229,13 +317,16 @@ export async function captureProblemCandidates(
   };
 
   let results: ProblemCandidateResult[];
+  let groupTitle: string | null = null;
   try {
     const multiple = await cloudClient.structureMultipleProblems(
       options,
       imageInput,
       supplementaryText,
+      scope,
     );
-    results = multiple.problems;
+    results = splitCombinedResults(multiple.problems, scope);
+    groupTitle = multiple.groupTitle;
   } catch (multipleError) {
     // 部分兼容层不支持数组输出，退回单题提示词，保证录入链路不中断。
     try {
@@ -246,7 +337,12 @@ export async function captureProblemCandidates(
           supplementaryText,
         );
       results = [
-        { ...single, boundingBox: createFullPageBoundingBox() },
+        {
+          ...single,
+          boundingBox: createFullPageBoundingBox(),
+          boundingBoxIsEstimated: false,
+          isIncorrect: null,
+        },
       ];
     } catch (singleError) {
       const reason =
@@ -259,6 +355,7 @@ export async function captureProblemCandidates(
         return buildManualBatch(
           asset,
           `云端识别失败（${reason}）。照片已保留，可手动填写题干后入库；也可到「设置 → 云端模型」测试连通性。`,
+          scope,
         );
       }
       throw new CaptureError('cloud-failed', reason);
@@ -270,22 +367,53 @@ export async function captureProblemCandidates(
       return buildManualBatch(
         asset,
         '云端未识别出题目，照片已保留，请手动框选或填写题干。',
+        scope,
       );
     }
     throw new CaptureError('cloud-failed', '云端未识别出任何题目');
   }
 
-  return {
-    asset,
-    candidates: results.map(createEditableCandidate),
-    modelName: options.modelName,
-    promptVersion: PROMPT_VERSION,
-    mode: 'cloud',
-    notice: null,
-  };
+  return buildCloudBatch(asset, results, options.modelName, scope, groupTitle);
 }
 
-/** 校对完成后一次性写入：附件文件 + 题目 + 解析 + 复习排程在同一批事务里完成。 */
+function insertSelectedProblem(
+  candidate: EditableProblemCandidate,
+  batch: CaptureCandidateBatch,
+  parentProblemIdentifier: string | null,
+): string {
+  return insertProblem({
+    stemText: candidate.stemText.trim(),
+    stemLatex: candidate.stemLatex,
+    answer: candidate.answer,
+    analysis: candidate.analysis,
+    errorCause: candidate.errorCause,
+    knowledgePoints: candidate.knowledgePoints,
+    difficulty: candidate.difficulty,
+    source: batch.asset.source,
+    modelName: batch.modelName,
+    promptVersion: batch.promptVersion,
+    parentProblemIdentifier,
+    isGroup: candidate.isGroup,
+    attachment: {
+      sha256: batch.asset.sha256,
+      mimeType: batch.asset.mimeType,
+      byteLength: batch.asset.byteLength,
+      sourceType: batch.asset.source,
+      boundingBox:
+        candidate.boundingBox === null
+          ? null
+          : JSON.stringify(candidate.boundingBox),
+      pageIndex: null,
+    },
+  });
+}
+
+/**
+ * 校对完成后一次性写入：附件文件 + 大题 + 小题 + 复习排程。
+ *
+ * 大题先入库，拿到真实 id 后再写子题的 parent_problem_id；
+ * 云端给了整页标题且有多道小题时，自动创建一个大题分组。
+ */
 export async function commitProblemCandidates(
   batch: CaptureCandidateBatch,
   candidates: readonly EditableProblemCandidate[],
@@ -303,41 +431,58 @@ export async function commitProblemCandidates(
     batch.asset.base64Data,
   );
 
-  const problemIdentifiers = selected.map(candidate =>
-    insertProblem({
-      stemText: candidate.stemText.trim(),
-      stemLatex: candidate.stemLatex,
-      answer: candidate.answer,
-      analysis: candidate.analysis,
-      errorCause: candidate.errorCause,
-      knowledgePoints: candidate.knowledgePoints,
-      difficulty: candidate.difficulty,
-      source: batch.asset.source,
-      modelName: batch.modelName,
-      promptVersion: batch.promptVersion,
-      attachment: {
-        sha256: batch.asset.sha256,
-        mimeType: batch.asset.mimeType,
-        byteLength: batch.asset.byteLength,
-        sourceType: batch.asset.source,
-        boundingBox:
-          candidate.boundingBox === null
-            ? null
-            : JSON.stringify(candidate.boundingBox),
-        pageIndex: null,
-      },
-    }),
-  );
+  const groupCandidates = selected.filter(candidate => candidate.isGroup);
+  const leafCandidates = selected.filter(candidate => !candidate.isGroup);
+  const groupIdentifiers = new Map<string, string>();
+  const groupProblemIdentifiers: string[] = [];
 
-  return { problemIdentifiers, attachmentRelativePath };
+  for (const groupCandidate of groupCandidates) {
+    const identifier = insertSelectedProblem(groupCandidate, batch, null);
+    groupIdentifiers.set(groupCandidate.localIdentifier, identifier);
+    groupProblemIdentifiers.push(identifier);
+  }
+
+  let automaticGroupIdentifier: string | null = null;
+  if (
+    groupCandidates.length === 0 &&
+    batch.groupTitle !== null &&
+    leafCandidates.length >= 2
+  ) {
+    automaticGroupIdentifier = insertSelectedProblem(
+      {
+        ...createManualCandidate(createFullPageBoundingBox()),
+        stemText: batch.groupTitle,
+        isGroup: true,
+      },
+      batch,
+      null,
+    );
+    groupProblemIdentifiers.push(automaticGroupIdentifier);
+  }
+
+  const problemIdentifiers = leafCandidates.map(candidate => {
+    const explicitParent =
+      candidate.parentLocalIdentifier === null
+        ? null
+        : (groupIdentifiers.get(candidate.parentLocalIdentifier) ?? null);
+    return insertSelectedProblem(
+      candidate,
+      batch,
+      explicitParent ?? automaticGroupIdentifier,
+    );
+  });
+
+  return { problemIdentifiers, groupProblemIdentifiers, attachmentRelativePath };
 }
 
 /** 不做人工校对时的快速录入入口：整页识别结果全部入库，不允许退回手动模式。 */
 export async function captureAndStoreAllProblems(
   source: CaptureSource,
+  scope: CaptureScope = 'incorrect-only',
 ): Promise<CommitResult> {
   const batch = await captureProblemCandidates(source, undefined, {
     allowManualFallback: false,
+    scope,
   });
   return commitProblemCandidates(batch, batch.candidates);
 }

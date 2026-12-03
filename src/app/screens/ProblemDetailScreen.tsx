@@ -331,6 +331,46 @@ export default function ProblemDetailScreen({
             />
           </Card>
 
+          {detail.isGroup ||
+          detail.parentProblemIdentifier !== null ||
+          detail.childProblems.length > 0 ? (
+            <Card isDarkMode={isDarkMode}>
+              <StatusLine
+                label="题目层级"
+                value={detail.isGroup ? '大题（不参与复习排程）' : '小题'}
+                isDarkMode={isDarkMode}
+              />
+              {detail.parentGroupTitle !== null ? (
+                <StatusLine
+                  label="所属大题"
+                  value={detail.parentGroupTitle}
+                  isDarkMode={isDarkMode}
+                />
+              ) : null}
+              {detail.childProblems.length > 0 ? (
+                <>
+                  <Text
+                    style={[
+                      applicationStyles.note,
+                      { color: palette.mutedText },
+                    ]}>
+                    {`包含 ${detail.childProblems.length} 道小题：`}
+                  </Text>
+                  {detail.childProblems.map(child => (
+                    <Text
+                      key={child.identifier}
+                      style={[
+                        applicationStyles.note,
+                        { color: palette.mutedText },
+                      ]}>
+                      {`· ${child.stemText.slice(0, 60)}`}
+                    </Text>
+                  ))}
+                </>
+              ) : null}
+            </Card>
+          ) : null}
+
           {attachment !== undefined ? (
             <View style={applicationStyles.cropSurface}>
               <Image

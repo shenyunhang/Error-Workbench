@@ -1,5 +1,9 @@
 import { open, type DB, type Scalar } from '@op-engineering/op-sqlite';
-import { CREATE_TABLE_STATEMENTS } from './schema';
+import {
+  COLUMN_MIGRATIONS,
+  CREATE_TABLE_STATEMENTS,
+  POST_MIGRATION_STATEMENTS,
+} from './schema';
 
 export type SqlParameter = string | number | boolean | null;
 
@@ -38,6 +42,25 @@ export function openDatabaseClient(
   // 不能把建表只放在 initializeDatabase() 里，否则冷启动时会读不存在的表。
   // 所有语句都是 IF NOT EXISTS，重复执行是幂等的。
   for (const statement of CREATE_TABLE_STATEMENTS) {
+    database.executeSync(statement, []);
+  }
+
+  // CREATE TABLE IF NOT EXISTS 不会给已存在的表补列。v0.2.x 升级上来的库
+  // 需要用 PRAGMA 判断后 ALTER，再建依赖新列的索引。
+  for (const migration of COLUMN_MIGRATIONS) {
+    const result = database.executeSync(
+      `PRAGMA table_info(${migration.tableName})`,
+      [],
+    );
+    const columns = (result.rows ?? []) as Array<{ name?: unknown }>;
+    const alreadyExists = columns.some(
+      column => String(column.name) === migration.columnName,
+    );
+    if (!alreadyExists) {
+      database.executeSync(migration.addColumnStatement, []);
+    }
+  }
+  for (const statement of POST_MIGRATION_STATEMENTS) {
     database.executeSync(statement, []);
   }
 

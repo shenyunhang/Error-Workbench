@@ -1,9 +1,11 @@
 /**
  * v2 新增 variation_attempt / ai_conversation / ai_conversation_message。
- * 所有建表语句都是 IF NOT EXISTS，openDatabaseClient() 每次冷启动都会执行，
- * 因此 v0.1.x 用户升级后会自动补齐新表，不需要导数据。
+ * v3 给 problem 增加 parent_problem_id / is_group，支持「大题 → 小题」两级结构。
+ *
+ * 新建表靠 CREATE TABLE IF NOT EXISTS；给已存在的表加列必须走 ALTER，
+ * 由 openDatabaseClient() 在每次冷启动时按 PRAGMA table_info 判断后执行。
  */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const TABLE_NAMES = {
   subject: 'subject',
@@ -43,6 +45,35 @@ export const SYNCHRONIZED_TABLE_NAMES: readonly TableName[] = [
   TABLE_NAMES.applicationSetting,
 ];
 
+export interface ColumnMigration {
+  tableName: TableName;
+  columnName: string;
+  addColumnStatement: string;
+}
+
+/** v3 起的新列；旧库靠这组语句补齐，新库已由 CREATE TABLE 直接带上。 */
+export const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
+  {
+    tableName: TABLE_NAMES.problem,
+    columnName: 'parent_problem_id',
+    addColumnStatement: 'ALTER TABLE problem ADD COLUMN parent_problem_id TEXT',
+  },
+  {
+    tableName: TABLE_NAMES.problem,
+    columnName: 'is_group',
+    addColumnStatement:
+      'ALTER TABLE problem ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0',
+  },
+];
+
+/**
+ * 必须在 COLUMN_MIGRATIONS 之后执行：旧库在没有 parent_problem_id 列时
+ * 建这个索引会直接报错，导致冷启动失败。
+ */
+export const POST_MIGRATION_STATEMENTS: readonly string[] = [
+  `CREATE INDEX IF NOT EXISTS index_problem_parent ON problem (parent_problem_id)`,
+];
+
 export const CREATE_TABLE_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS subject (
     id TEXT PRIMARY KEY NOT NULL,
@@ -75,6 +106,8 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
     difficulty INTEGER NOT NULL DEFAULT 0,
     mastery_level INTEGER NOT NULL DEFAULT 0,
     knowledge_point_ids TEXT NOT NULL DEFAULT '[]',
+    parent_problem_id TEXT,
+    is_group INTEGER NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL,
     modified_by_device_id TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,

@@ -3,8 +3,12 @@ import {
   logLocalChange,
   type LocalOperation,
 } from './changeLog';
-import { openDatabaseClient, type SqlParameter } from './client';
-import { TABLE_NAMES } from './schema';
+import {
+  openDatabaseClient,
+  type DatabaseStatement,
+  type SqlParameter,
+} from './client';
+import { TABLE_NAMES, type TableName } from './schema';
 import {
   scheduleNextReview,
   type ReviewScheduleState,
@@ -116,6 +120,10 @@ export interface NewProblemInput {
   source: string;
   modelName: string;
   promptVersion: string;
+  /** 小题指向所属大题；顶层独立题为 null。 */
+  parentProblemIdentifier?: string | null;
+  /** 大题只作分组容器，不进入复习排程，也不计入错题总数。 */
+  isGroup?: boolean;
   attachment?: ProblemAttachmentInput;
 }
 
@@ -129,6 +137,8 @@ export interface ProblemRecord extends DatabaseRow {
   knowledge_point_ids: string;
   updated_at: number;
   due_at?: number;
+  parent_problem_id?: string | null;
+  is_group?: number;
 }
 
 export interface ProblemDetail {
@@ -150,6 +160,15 @@ export interface ProblemDetail {
   intervalDays: number;
   attachments: ProblemAttachmentRecord[];
   updatedAt: number;
+  parentProblemIdentifier: string | null;
+  parentGroupTitle: string | null;
+  isGroup: boolean;
+  childProblems: ProblemGroupChild[];
+}
+
+export interface ProblemGroupChild {
+  identifier: string;
+  stemText: string;
 }
 
 export interface ProblemAttachmentRecord {
@@ -178,13 +197,16 @@ export function insertProblem(input: NewProblemInput): string {
   const now = Date.now();
   const dueAt = now + 24 * 60 * 60 * 1000;
   const commonParameters: SqlParameter[] = [now, deviceIdentifier];
+  const isGroup = input.isGroup === true;
+  const parentProblemIdentifier = input.parentProblemIdentifier ?? null;
 
-  const statements = [
+  const statements: DatabaseStatement[] = [
     {
       statement: `INSERT INTO ${TABLE_NAMES.problem}
         (id, stem_text, stem_latex, answer, analysis, source, difficulty,
-         mastery_level, knowledge_point_ids, updated_at, modified_by_device_id, version, deleted_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, 1, NULL)`,
+         mastery_level, knowledge_point_ids, parent_problem_id, is_group,
+         updated_at, modified_by_device_id, version, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 1, NULL)`,
       parameters: [
         problemIdentifier,
         input.stemText,
@@ -194,6 +216,8 @@ export function insertProblem(input: NewProblemInput): string {
         input.source,
         input.difficulty,
         JSON.stringify(input.knowledgePoints),
+        parentProblemIdentifier,
+        isGroup ? 1 : 0,
         ...commonParameters,
       ],
     },
@@ -212,14 +236,19 @@ export function insertProblem(input: NewProblemInput): string {
         ...commonParameters,
       ],
     },
-    {
+  ];
+
+  // 大题只是分组容器，不参与 SM-2 排程；这样待复习数、复习队列和统计
+  // 都只包含能独立判分的小题。
+  if (!isGroup) {
+    statements.push({
       statement: `INSERT INTO ${TABLE_NAMES.reviewSchedule}
         (problem_id, due_at, interval_days, repetition_count, ease_factor,
          last_reviewed_at, updated_at, modified_by_device_id, version, deleted_at)
         VALUES (?, ?, 1, 0, 2.5, NULL, ?, ?, 1, NULL)`,
       parameters: [problemIdentifier, dueAt, ...commonParameters],
-    },
-  ];
+    });
+  }
 
   if (input.attachment !== undefined) {
     const attachment = input.attachment;
@@ -252,11 +281,14 @@ export function insertProblem(input: NewProblemInput): string {
   }
 
   database.runInTransaction(statements);
-  for (const entityName of [
+  const changedEntityNames: TableName[] = [
     TABLE_NAMES.problem,
     TABLE_NAMES.artificialIntelligenceResult,
-    TABLE_NAMES.reviewSchedule,
-  ]) {
+  ];
+  if (!isGroup) {
+    changedEntityNames.push(TABLE_NAMES.reviewSchedule);
+  }
+  for (const entityName of changedEntityNames) {
     logLocalChange(entityName, problemIdentifier, 'insert');
   }
   if (input.attachment !== undefined) {
@@ -272,7 +304,8 @@ export function insertProblem(input: NewProblemInput): string {
 
 export function countProblems(): number {
   const rows = openDatabaseClient().query<CountRow>(
-    `SELECT COUNT(*) AS count FROM ${TABLE_NAMES.problem} WHERE deleted_at IS NULL`,
+    `SELECT COUNT(*) AS count FROM ${TABLE_NAMES.problem}
+     WHERE deleted_at IS NULL AND is_group = 0`,
   );
   return rows[0]?.count ?? 0;
 }
@@ -296,7 +329,9 @@ export function getWorkbenchStatistics(): {
   const database = openDatabaseClient();
   const masteryRows = database.query<DatabaseRow>(
     `SELECT mastery_level AS mastery_level, COUNT(*) AS count
-     FROM ${TABLE_NAMES.problem} WHERE deleted_at IS NULL GROUP BY mastery_level`,
+     FROM ${TABLE_NAMES.problem}
+     WHERE deleted_at IS NULL AND is_group = 0
+     GROUP BY mastery_level`,
   );
   const masteryDistribution = Array.from({ length: 6 }, () => 0);
   for (const row of masteryRows) {
@@ -323,6 +358,8 @@ export interface ProblemSearchFilters {
   masteryLevel?: number | null;
   dueOnly?: boolean;
   knowledgePoint?: string;
+  /** 默认只列可独立复习的小题；传 true 时把大题分组也列入结果。 */
+  includeGroups?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -332,6 +369,9 @@ export function searchProblems(
 ): ProblemRecord[] {
   const conditions = ['p.deleted_at IS NULL'];
   const parameters: SqlParameter[] = [];
+  if (filters.includeGroups !== true) {
+    conditions.push('p.is_group = 0');
+  }
   if (filters.query !== undefined && filters.query.trim().length > 0) {
     conditions.push('(p.stem_text LIKE ? OR p.answer LIKE ? OR p.analysis LIKE ?)');
     const pattern = `%${filters.query.trim()}%`;
@@ -353,7 +393,8 @@ export function searchProblems(
 
   return openDatabaseClient().query<ProblemRecord>(
     `SELECT p.id, p.stem_text, p.answer, p.analysis, p.mastery_level,
-            p.difficulty, p.knowledge_point_ids, p.updated_at, r.due_at
+            p.difficulty, p.knowledge_point_ids, p.parent_problem_id,
+            p.is_group, p.updated_at, r.due_at
      FROM ${TABLE_NAMES.problem} p
      LEFT JOIN ${TABLE_NAMES.reviewSchedule} r ON r.problem_id = p.id
      WHERE ${conditions.join(' AND ')}
@@ -372,7 +413,8 @@ export function listDueReviewProblems(
             p.difficulty, p.knowledge_point_ids, p.updated_at, r.due_at
      FROM ${TABLE_NAMES.reviewSchedule} r
      JOIN ${TABLE_NAMES.problem} p ON p.id = r.problem_id
-     WHERE r.deleted_at IS NULL AND p.deleted_at IS NULL AND r.due_at <= ?
+     WHERE r.deleted_at IS NULL AND p.deleted_at IS NULL AND p.is_group = 0
+       AND r.due_at <= ?
      ORDER BY r.due_at ASC LIMIT ?`,
     [now, limit],
   );
@@ -404,6 +446,25 @@ export function getProblemById(identifier: string): ProblemDetail | null {
     [identifier],
   );
 
+  const parentProblemIdentifier =
+    problem.parent_problem_id === null ||
+    problem.parent_problem_id === undefined
+      ? null
+      : String(problem.parent_problem_id);
+  const parentRows =
+    parentProblemIdentifier === null
+      ? []
+      : database.query<DatabaseRow>(
+          `SELECT stem_text FROM ${TABLE_NAMES.problem}
+           WHERE id = ? AND deleted_at IS NULL`,
+          [parentProblemIdentifier],
+        );
+  const childRows = database.query<DatabaseRow>(
+    `SELECT id, stem_text FROM ${TABLE_NAMES.problem}
+     WHERE parent_problem_id = ? AND deleted_at IS NULL
+     ORDER BY updated_at ASC`,
+    [identifier],
+  );
   const result = resultRows[0];
   const schedule = scheduleRows[0];
   return {
@@ -433,6 +494,16 @@ export function getProblemById(identifier: string): ProblemDetail | null {
         row.bounding_box === null ? null : String(row.bounding_box),
     })),
     updatedAt: Number(problem.updated_at ?? 0),
+    parentProblemIdentifier,
+    parentGroupTitle:
+      parentRows[0] === undefined
+        ? null
+        : String(parentRows[0].stem_text ?? ''),
+    isGroup: Number(problem.is_group ?? 0) === 1,
+    childProblems: childRows.map(row => ({
+      identifier: String(row.id),
+      stemText: String(row.stem_text ?? ''),
+    })),
   };
 }
 

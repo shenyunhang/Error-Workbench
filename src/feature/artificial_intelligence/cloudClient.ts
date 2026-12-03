@@ -13,9 +13,9 @@ import {
   SUMMARIZE_WEAK_POINTS_SYSTEM_PROMPT,
   SUMMARIZE_WEAK_POINTS_USER_PROMPT,
   STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT,
-  STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT,
   STRUCTURE_PROBLEM_SYSTEM_PROMPT,
   STRUCTURE_PROBLEM_USER_PROMPT,
+  buildMultipleProblemsUserPrompt,
 } from './prompts';
 import {
   CloudRequestError,
@@ -26,6 +26,7 @@ import {
   type MultipleProblemsResult,
   type NormalizedBoundingBox,
   type ProblemCandidateResult,
+  type ProblemCaptureScope,
   type ProblemImageInput,
   type SolutionExplanationResult,
   type StructuredProblemResult,
@@ -229,6 +230,7 @@ export const cloudClient: CloudClient = {
     options: CloudRequestOptions,
     image: ProblemImageInput,
     supplementaryText?: string,
+    scope: ProblemCaptureScope = 'incorrect-only',
   ): Promise<MultipleProblemsResult> {
     const content: Array<Record<string, unknown>> = [
       {
@@ -237,9 +239,7 @@ export const cloudClient: CloudClient = {
       },
       {
         type: 'text',
-        text: supplementaryText
-          ? `${STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT}\n补充信息：${supplementaryText}`
-          : STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT,
+        text: buildMultipleProblemsUserPrompt(scope, supplementaryText),
       },
     ];
     const result = (await requestChatCompletion(
@@ -256,6 +256,9 @@ export const cloudClient: CloudClient = {
       .map(item => ({
         ...mapStructuredProblemResult(item),
         boundingBox: requireBoundingBox(item.boundingBox),
+        boundingBoxIsEstimated: false,
+        isIncorrect:
+          typeof item.isIncorrect === 'boolean' ? item.isIncorrect : null,
       }));
     if (problems.length === 0) {
       throw new CloudRequestError(
@@ -263,7 +266,12 @@ export const cloudClient: CloudClient = {
         '云端未返回任何可识别的题目',
       );
     }
-    return { problems };
+    const groupTitle =
+      typeof result.groupTitle === 'string' &&
+      result.groupTitle.trim().length > 0
+        ? result.groupTitle.trim().slice(0, 120)
+        : null;
+    return { problems, groupTitle };
   },
 
   async diagnoseMistake(

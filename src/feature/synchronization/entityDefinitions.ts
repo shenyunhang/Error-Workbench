@@ -42,6 +42,8 @@ export const SYNCHRONIZED_ENTITY_DEFINITIONS: readonly SynchronizedEntityDefinit
         'difficulty',
         'mastery_level',
         'knowledge_point_ids',
+        'parent_problem_id',
+        'is_group',
       ],
     },
     {

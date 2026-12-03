@@ -20,6 +20,7 @@ import {
   BACKUP_FORMAT_VERSION,
   buildBackupArchive,
   buildBackupArchiveBody,
+  normalizeLegacyBackupRecords,
   parseBackupArchive,
 } from '../src/feature/backup/archiveFormat';
 import { SCHEMA_VERSION } from '../src/data/database/schema';
@@ -137,5 +138,42 @@ describe('备份归档格式', () => {
     expect(parseBackupArchive('null')).toBeNull();
     expect(parseBackupArchive('[]')).toBeNull();
     expect(parseBackupArchive('42')).toBeNull();
+  });
+});
+
+describe('旧 schema 归档的 v3 字段补齐', () => {
+  test('schema 2 的 problem 记录补上两列，且不修改原记录', () => {
+    const [normalized] = normalizeLegacyBackupRecords([RECORD], 2);
+    expect(normalized.fields.parent_problem_id).toBeNull();
+    expect(normalized.fields.is_group).toBe(0);
+    expect(RECORD.fields.parent_problem_id).toBeUndefined();
+    expect(RECORD.fields.is_group).toBeUndefined();
+  });
+
+  test('schema 3 记录原样返回，其它实体不受影响', () => {
+    expect(normalizeLegacyBackupRecords([RECORD], 3)).toEqual([RECORD]);
+    const other: SynchronizedRecord = {
+      ...RECORD,
+      entityName: 'review_attempt',
+      identifier: 'attempt-001',
+    };
+    expect(normalizeLegacyBackupRecords([other], 2)).toEqual([other]);
+    expect(
+      (other.fields as Record<string, unknown>).is_group,
+    ).toBeUndefined();
+  });
+
+  test('已经带新字段的旧归档不覆盖已有值', () => {
+    const withColumns: SynchronizedRecord = {
+      ...RECORD,
+      fields: {
+        ...RECORD.fields,
+        parent_problem_id: 'group-001',
+        is_group: 0,
+      },
+    };
+    expect(normalizeLegacyBackupRecords([withColumns], 2)).toEqual([
+      withColumns,
+    ]);
   });
 });

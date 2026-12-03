@@ -1,5 +1,5 @@
 import { createHash } from 'react-native-quick-crypto';
-import { SCHEMA_VERSION } from '../../data/database/schema';
+import { SCHEMA_VERSION, TABLE_NAMES } from '../../data/database/schema';
 import type { SynchronizedRecord } from '../synchronization/protocol';
 
 export const BACKUP_FORMAT_NAME = 'error-workbench-backup';
@@ -94,4 +94,31 @@ export function parseBackupArchive(raw: string): BackupArchive | null {
     return null;
   }
   return { ...body, checksum: candidate.checksum };
+}
+
+/**
+ * schema 2 及更早的归档里 problem 记录没有 v3 两列，直接交给
+ * applyIncomingRecords() 会因字段缺失被拒绝。这里在校验和通过之后补齐默认值；
+ * 返回的记录副本不写回归档，原始 checksum 仍然有效。
+ */
+export function normalizeLegacyBackupRecords(
+  records: readonly SynchronizedRecord[],
+  schemaVersion: number,
+): SynchronizedRecord[] {
+  if (schemaVersion >= 3) {
+    return [...records];
+  }
+  return records.map(record => {
+    if (record.entityName !== TABLE_NAMES.problem) {
+      return record;
+    }
+    const fields = { ...record.fields };
+    if (fields.parent_problem_id === undefined) {
+      fields.parent_problem_id = null;
+    }
+    if (fields.is_group === undefined) {
+      fields.is_group = 0;
+    }
+    return { ...record, fields };
+  });
 }

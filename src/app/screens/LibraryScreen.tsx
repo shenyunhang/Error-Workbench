@@ -46,6 +46,7 @@ export default function LibraryScreen({
   const palette = usePalette(isDarkMode);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<LibraryFilter>('all');
+  const [includeGroups, setIncludeGroups] = useState(false);
   const [problems, setProblems] = useState<ProblemRecord[]>([]);
 
   const refresh = useCallback(() => {
@@ -53,6 +54,7 @@ export default function LibraryScreen({
       query,
       dueOnly: filter === 'due',
       limit: 200,
+      includeGroups,
     };
     if (filter === 'weak') {
       searchFilters.masteryLevel = 0;
@@ -65,7 +67,7 @@ export default function LibraryScreen({
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取错题库失败');
     }
-  }, [filter, onMessage, query]);
+  }, [filter, includeGroups, onMessage, query]);
 
   useEffect(() => {
     refresh();
@@ -94,6 +96,12 @@ export default function LibraryScreen({
             isDarkMode={isDarkMode}
           />
         ))}
+        <ChoiceChip
+          label="显示大题分组"
+          isSelected={includeGroups}
+          onPress={() => setIncludeGroups(current => !current)}
+          isDarkMode={isDarkMode}
+        />
       </View>
 
       <SectionTitle isDarkMode={isDarkMode}>
@@ -116,11 +124,13 @@ export default function LibraryScreen({
             <Text
               style={[applicationStyles.listItemTitle, { color: palette.text }]}
               numberOfLines={2}>
-              {problem.stem_text || '（题干为空）'}
+              {`${Number(problem.is_group ?? 0) === 1 ? '［大题］' : ''}${problem.stem_text || '（题干为空）'}`}
             </Text>
             <Text
               style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
-              {`难度 ${problem.difficulty} · 掌握度 ${problem.mastery_level} · 更新 ${formatTimestamp(problem.updated_at)}`}
+              {Number(problem.is_group ?? 0) === 1
+                ? '分组容器 · 不参与复习排程 · 点开可查看子题'
+                : `难度 ${problem.difficulty} · 掌握度 ${problem.mastery_level} · 更新 ${formatTimestamp(problem.updated_at)}`}
             </Text>
             {problem.due_at !== undefined &&
             problem.due_at !== null &&

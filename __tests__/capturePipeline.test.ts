@@ -45,6 +45,9 @@ import {
   captureManualProblemCandidates,
   captureProblemCandidates,
   commitProblemCandidates,
+  createManualCandidate,
+  createFullPageBoundingBox,
+  splitEditableCandidate,
 } from '../src/feature/capture/capturePipeline';
 import type { CloudRequestOptions } from '../src/feature/artificial_intelligence/types';
 
@@ -68,6 +71,7 @@ const IMAGE_RESPONSE = {
 };
 
 const MULTIPLE_RESULT = {
+  groupTitle: null,
   problems: [
     {
       stemText: '第一题',
@@ -78,6 +82,26 @@ const MULTIPLE_RESULT = {
       difficulty: 1,
       errorCause: '',
       boundingBox: { x: 0, y: 0, width: 1, height: 0.2 },
+      boundingBoxIsEstimated: false,
+      isIncorrect: true,
+    },
+  ],
+};
+
+const COMBINED_RESULT = {
+  groupTitle: null,
+  problems: [
+    {
+      stemText: '看词语，写拼音（错题）：站立；木头；组词',
+      stemLatex: '',
+      answer: '站立：zhàn lì；木头：mù tou；组词：zǔ cí',
+      analysis: '1. 站立读 zhàn。\n2. 木头读 mù tou。\n3. 组词读 zǔ cí。',
+      knowledgePoints: ['拼音'],
+      difficulty: 2,
+      errorCause: '',
+      boundingBox: { x: 0, y: 0, width: 1, height: 0.9 },
+      boundingBoxIsEstimated: false,
+      isIncorrect: true,
     },
   ],
 };
@@ -163,5 +187,113 @@ describe('拍照录入：配置前置检查与手动回退', () => {
     await expect(
       commitProblemCandidates(batch, batch.candidates),
     ).rejects.toBeInstanceOf(CaptureError);
+  });
+});
+
+describe('整页录入的拆分口径与两级结构', () => {
+  it('云端把三个错词合并成一道题时自动拆成三道候选', async () => {
+    structureMultiple.mockResolvedValue(COMBINED_RESULT);
+    const batch = await captureProblemCandidates('camera');
+    expect(batch.candidates).toHaveLength(3);
+    expect(batch.candidates.map(item => item.stemText)).toEqual([
+      '看词语，写拼音（错题）：站立',
+      '看词语，写拼音（错题）：木头',
+      '看词语，写拼音（错题）：组词',
+    ]);
+    expect(batch.candidates[0].answer).toBe('zhàn lì');
+    expect(batch.candidates.every(item => item.boundingBoxIsEstimated)).toBe(
+      true,
+    );
+  });
+
+  it('录入口径原样传给云端识别', async () => {
+    await captureProblemCandidates('camera', undefined, {
+      scope: 'entire-page',
+    });
+    expect(structureMultiple).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      undefined,
+      'entire-page',
+    );
+  });
+
+  it('手动批次也带上所选口径，不默认丢掉整页录入设置', async () => {
+    const batch = await captureManualProblemCandidates('camera', 'entire-page');
+    expect(batch.scope).toBe('entire-page');
+  });
+
+  it('云端给出大题标题且有两道以上小题时自动建立大题并挂接子题', async () => {
+    structureMultiple.mockResolvedValue({
+      groupTitle: '看词语，写拼音',
+      problems: [
+        MULTIPLE_RESULT.problems[0],
+        {
+          ...MULTIPLE_RESULT.problems[0],
+          stemText: '第二题',
+        },
+      ],
+    });
+    (insertProblem as jest.Mock)
+      .mockReturnValueOnce('group-identifier')
+      .mockReturnValueOnce('leaf-one')
+      .mockReturnValueOnce('leaf-two');
+    const batch = await captureProblemCandidates('camera');
+    expect(batch.groupTitle).toBe('看词语，写拼音');
+    const result = await commitProblemCandidates(batch, batch.candidates);
+    expect(result.groupProblemIdentifiers).toEqual(['group-identifier']);
+    expect(result.problemIdentifiers).toEqual(['leaf-one', 'leaf-two']);
+    const calls = (insertProblem as jest.Mock).mock.calls;
+    expect(calls[0][0].isGroup).toBe(true);
+    expect(calls[0][0].parentProblemIdentifier).toBeNull();
+    expect(calls[1][0].parentProblemIdentifier).toBe('group-identifier');
+    expect(calls[2][0].parentProblemIdentifier).toBe('group-identifier');
+  });
+
+  it('校对页手动指定的大题优先于自动分组', async () => {
+    const batch = await captureManualProblemCandidates('camera');
+    const groupCandidate = {
+      ...createManualCandidate(createFullPageBoundingBox()),
+      localIdentifier: 'group-local',
+      stemText: '第四大题',
+      isGroup: true,
+    };
+    const leafCandidate = {
+      ...createManualCandidate({ x: 0, y: 0, width: 0.5, height: 0.2 }),
+      localIdentifier: 'leaf-local',
+      stemText: '第 1 小题',
+      parentLocalIdentifier: 'group-local',
+    };
+    (insertProblem as jest.Mock)
+      .mockReturnValueOnce('manual-group')
+      .mockReturnValueOnce('manual-leaf');
+    const result = await commitProblemCandidates(batch, [
+      groupCandidate,
+      leafCandidate,
+    ]);
+    expect(result.groupProblemIdentifiers).toEqual(['manual-group']);
+    const calls = (insertProblem as jest.Mock).mock.calls;
+    expect(calls[0][0].isGroup).toBe(true);
+    expect(calls[1][0].parentProblemIdentifier).toBe('manual-group');
+  });
+
+  it('校对页手动拆分允许按顿号切，并为每项生成新标识', () => {
+    const candidate = {
+      ...createManualCandidate(createFullPageBoundingBox()),
+      stemText: '题目：站立、木头、组词',
+      answer: 'a、b、c',
+    };
+    const split = splitEditableCandidate(candidate);
+    expect(split).toHaveLength(3);
+    expect(new Set(split.map(item => item.localIdentifier)).size).toBe(3);
+    expect(split.every(item => item.boundingBoxIsEstimated)).toBe(true);
+  });
+
+  it('拆不出并列项时返回原候选，不改变标识', () => {
+    const candidate = {
+      ...createManualCandidate(createFullPageBoundingBox()),
+      stemText: '只有一道题',
+    };
+    expect(splitEditableCandidate(candidate)).toEqual([candidate]);
   });
 });

@@ -6,7 +6,10 @@ import {
   getDeviceIdentifier,
 } from '../../data/database/repository';
 import { SCHEMA_VERSION } from '../../data/database/schema';
-import type { CaptureSource } from '../../feature/capture/capturePipeline';
+import type {
+  CaptureScope,
+  CaptureSource,
+} from '../../feature/capture/capturePipeline';
 import {
   inspectCloudConfiguration,
   type CloudConfigurationStatus,
@@ -20,6 +23,7 @@ import type { AutomaticUpdateViewState } from '../useAutomaticUpdate';
 import {
   ActionButton,
   Card,
+  ChoiceChip,
   MessageText,
   SectionTitle,
   StatusLine,
@@ -31,11 +35,15 @@ interface HomeScreenProps {
   isDarkMode: boolean;
   isCapturing: boolean;
   refreshVersion: number;
-  onCapture: (source: CaptureSource, skipReview: boolean) => void;
+  onCapture: (
+    source: CaptureSource,
+    skipReview: boolean,
+    scope: CaptureScope,
+  ) => void;
   onMessage: (message: string) => void;
   onOpenPermissionGuide: () => void;
   onOpenProviderSettings: () => void;
-  onManualCapture: (source: CaptureSource) => void;
+  onManualCapture: (source: CaptureSource, scope: CaptureScope) => void;
   automaticUpdate: AutomaticUpdateViewState;
 }
 
@@ -81,6 +89,8 @@ export default function HomeScreen({
   automaticUpdate,
 }: HomeScreenProps) {
   const palette = usePalette(isDarkMode);
+  const [captureScope, setCaptureScope] =
+    useState<CaptureScope>('incorrect-only');
   const [statistics, setStatistics] = useState<Statistics | null>(null);
   const [deviceIdentifier, setDeviceIdentifier] = useState('');
   const [installedVersionCode, setInstalledVersionCode] = useState('1');
@@ -246,33 +256,57 @@ export default function HomeScreen({
       ) : null}
 
       <SectionTitle isDarkMode={isDarkMode}>录入错题</SectionTitle>
+      <Card isDarkMode={isDarkMode}>
+        <Text style={[applicationStyles.label, { color: palette.text }]}>
+          识别范围
+        </Text>
+        <View style={applicationStyles.chipRow}>
+          <ChoiceChip
+            label="只收错题"
+            isSelected={captureScope === 'incorrect-only'}
+            onPress={() => setCaptureScope('incorrect-only')}
+            isDarkMode={isDarkMode}
+          />
+          <ChoiceChip
+            label="整页全部"
+            isSelected={captureScope === 'entire-page'}
+            onPress={() => setCaptureScope('entire-page')}
+            isDarkMode={isDarkMode}
+          />
+        </View>
+        <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+          {captureScope === 'incorrect-only'
+            ? '按每个可独立判分的格子或填空拆成独立题目，只保存学生答错、有批改标记或与答案不一致的项目。'
+            : '按每个格子或填空拆成独立题目，整页全部保存，答对的也入库；一页 24 格就是 24 道题，并归到同一大题下。'}
+        </Text>
+      </Card>
       <ActionButton
         label={isCapturing ? '正在识别…' : '拍照录入（校对后入库）'}
-        onPress={() => onCapture('camera', false)}
+        onPress={() => onCapture('camera', false, captureScope)}
         disabled={isCapturing}
       />
       <ActionButton
         label="从相册录入（支持整页多题）"
-        onPress={() => onCapture('library', false)}
+        onPress={() => onCapture('library', false, captureScope)}
         disabled={isCapturing}
         tone="secondary"
       />
       <ActionButton
         label="快速录入（跳过人工校对，需云端模型）"
-        onPress={() => onCapture('camera', true)}
+        onPress={() => onCapture('camera', true, captureScope)}
         disabled={isCapturing}
         tone="secondary"
       />
       <SectionTitle isDarkMode={isDarkMode}>手动录入（不调用云端模型）</SectionTitle>
       <ActionButton
         label={isCapturing ? '正在打开…' : '拍照后手动填写题目'}
-        onPress={() => onManualCapture('camera')}
+        onPress={() => onManualCapture('camera', captureScope)}
         disabled={isCapturing}
         tone="secondary"
       />
       <ActionButton
         label="从相册选图后手动填写题目"
-        onPress={() => onManualCapture('library')}
+        onPress={() => onManualCapture('library', captureScope)}
         disabled={isCapturing}
         tone="secondary"
       />

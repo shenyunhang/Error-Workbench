@@ -12,6 +12,12 @@ import {
   splitRecordIdentifier,
 } from '../src/feature/synchronization/entityDefinitions';
 import type { SynchronizedRecord } from '../src/feature/synchronization/protocol';
+import {
+  COLUMN_MIGRATIONS,
+  CREATE_TABLE_STATEMENTS,
+  POST_MIGRATION_STATEMENTS,
+  SCHEMA_VERSION,
+} from '../src/data/database/schema';
 
 function makeRecord(
   overrides: Partial<SynchronizedRecord> = {},
@@ -101,5 +107,35 @@ describe('同步实体定义', () => {
   test('未知实体名被拒绝', () => {
     expect(isSynchronizedEntityName('attachment')).toBe(false);
     expect(() => getEntityDefinition('attachment' as never)).toThrow();
+  });
+
+  test('problem 同步字段包含 v3 的两级结构列', () => {
+    const definition = getEntityDefinition('problem');
+    expect(definition.fieldColumns).toContain('parent_problem_id');
+    expect(definition.fieldColumns).toContain('is_group');
+  });
+});
+
+describe('schema 3 列迁移', () => {
+  test('版本号为 3，且新列都有对应的 ALTER 语句', () => {
+    expect(SCHEMA_VERSION).toBe(3);
+    expect(COLUMN_MIGRATIONS.map(migration => migration.columnName)).toEqual([
+      'parent_problem_id',
+      'is_group',
+    ]);
+    for (const migration of COLUMN_MIGRATIONS) {
+      expect(migration.addColumnStatement).toContain(migration.columnName);
+      expect(migration.tableName).toBe('problem');
+    }
+  });
+
+  test('依赖新列的索引只能在迁移之后创建', () => {
+    expect(POST_MIGRATION_STATEMENTS.join('\n')).toContain(
+      'index_problem_parent',
+    );
+    expect(CREATE_TABLE_STATEMENTS.join('\n')).not.toContain(
+      'index_problem_parent',
+    );
+    expect(CREATE_TABLE_STATEMENTS.join('\n')).toContain('parent_problem_id');
   });
 });

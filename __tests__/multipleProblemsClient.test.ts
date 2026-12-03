@@ -138,6 +138,71 @@ describe('整页多题识别', () => {
     expect(JSON.stringify(body.messages[1])).toContain('重点看第三题');
   });
 
+  test('解析整页标题与逐题答错标记', async () => {
+    mockChatCompletion(
+      JSON.stringify({
+        groupTitle: '看词语，写拼音',
+        problems: [
+          {
+            stemText: '站立',
+            boundingBox: { x: 0.1, y: 0.2, width: 0.3, height: 0.1 },
+            isIncorrect: true,
+          },
+          {
+            stemText: '上山',
+            boundingBox: { x: 0.6, y: 0.2, width: 0.3, height: 0.1 },
+            isIncorrect: false,
+          },
+        ],
+      }),
+    );
+    const result = await cloudClient.structureMultipleProblems(OPTIONS, IMAGE);
+    expect(result.groupTitle).toBe('看词语，写拼音');
+    expect(result.problems.map(problem => problem.isIncorrect)).toEqual([
+      true,
+      false,
+    ]);
+    expect(
+      result.problems.every(
+        problem => problem.boundingBoxIsEstimated === false,
+      ),
+    ).toBe(true);
+  });
+
+  test('缺失的整页标题与答错标记降级为 null', async () => {
+    mockChatCompletion(
+      JSON.stringify({ problems: [{ stemText: '题', isIncorrect: 'unknown' }] }),
+    );
+    const result = await cloudClient.structureMultipleProblems(OPTIONS, IMAGE);
+    expect(result.groupTitle).toBeNull();
+    expect(result.problems[0].isIncorrect).toBeNull();
+    expect(result.problems[0].boundingBox).toBeNull();
+  });
+
+  test.each([
+    ['incorrect-only', '答对的项目不要输出'],
+    ['entire-page', '不要遗漏任何格子'],
+  ] as const)('把 %s 口径指令写进请求体', async (scope, expectedText) => {
+    mockChatCompletion(JSON.stringify({ problems: [{ stemText: '题' }] }));
+    await cloudClient.structureMultipleProblems(
+      OPTIONS,
+      IMAGE,
+      undefined,
+      scope,
+    );
+    const fetchMock = (
+      globalThis as unknown as { fetch: jest.Mock }
+    ).fetch;
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const body = JSON.parse(String(init.body)) as {
+      messages: Array<{ content: unknown }>;
+    };
+    const textPart = (
+      body.messages[1].content as Array<{ type: string; text?: string }>
+    ).find(part => part.type === 'text');
+    expect(textPart?.text).toContain(expectedText);
+  });
+
   test('推理模型把业务 JSON 放在 reasoning_content 时仍能解析', async () => {
     setFetchMock(
       jest.fn().mockResolvedValue({

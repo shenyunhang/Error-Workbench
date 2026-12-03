@@ -11,9 +11,11 @@ import {
   commitProblemCandidates,
   createFullPageBoundingBox,
   createManualCandidate,
+  splitEditableCandidate,
   type CaptureCandidateBatch,
   type EditableProblemCandidate,
 } from '../../feature/capture/capturePipeline';
+import { extractProblemItems } from '../../feature/capture/problemSplitting';
 import {
   BOUNDING_BOX_NUDGE_STEP,
   formatBoundingBox,
@@ -171,6 +173,69 @@ export default function CaptureReviewScreen({
     [],
   );
 
+  const handleSplitCandidate = useCallback((identifier: string) => {
+    setCandidates(current => {
+      const index = current.findIndex(
+        item => item.localIdentifier === identifier,
+      );
+      if (index < 0) {
+        return current;
+      }
+      const split = splitEditableCandidate(current[index]);
+      if (split.length < 2) {
+        return current;
+      }
+      return [
+        ...current.slice(0, index),
+        ...split,
+        ...current.slice(index + 1),
+      ];
+    });
+    setMessage(null);
+  }, []);
+
+  const handleToggleGroup = useCallback((identifier: string) => {
+    setCandidates(current => {
+      const target = current.find(item => item.localIdentifier === identifier);
+      if (target === undefined) {
+        return current;
+      }
+      const willBeGroup = !target.isGroup;
+      return current.map(candidate => {
+        if (candidate.localIdentifier === identifier) {
+          return {
+            ...candidate,
+            isGroup: willBeGroup,
+            parentLocalIdentifier: willBeGroup
+              ? null
+              : candidate.parentLocalIdentifier,
+          };
+        }
+        // 取消大题时，把挂在它下面的小题一并解除关联。
+        if (
+          !willBeGroup &&
+          candidate.parentLocalIdentifier === identifier
+        ) {
+          return { ...candidate, parentLocalIdentifier: null };
+        }
+        return candidate;
+      });
+    });
+  }, []);
+
+  const handleAssignParent = useCallback(
+    (identifier: string, parentIdentifier: string | null) => {
+      setCandidates(current =>
+        current.map(candidate =>
+          candidate.localIdentifier === identifier
+            ? { ...candidate, parentLocalIdentifier: parentIdentifier }
+            : candidate,
+        ),
+      );
+    },
+    [],
+  );
+
   const handleCommit = useCallback(async () => {
     setIsCommitting(true);
     setMessage('正在写入本地数据库…');
@@ -205,9 +270,16 @@ export default function CaptureReviewScreen({
     return <View key={key} pointerEvents="none" style={boxStyle} />;
   };
 
-  const selectedCount = candidates.filter(
+  const selectedCandidates = candidates.filter(
     candidate => candidate.isSelected && candidate.stemText.trim().length > 0,
+  );
+  const selectedLeafCount = selectedCandidates.filter(
+    candidate => !candidate.isGroup,
   ).length;
+  const selectedGroupCount = selectedCandidates.length - selectedLeafCount;
+  const groupCandidates = candidates
+    .map((candidate, index) => ({ candidate, index }))
+    .filter(entry => entry.candidate.isGroup);
 
   return (
     <ScrollView
@@ -223,10 +295,25 @@ export default function CaptureReviewScreen({
           </MessageText>
         </Card>
       ) : null}
+      <Card isDarkMode={isDarkMode}>
+        <Text style={[applicationStyles.label, { color: palette.text }]}>
+          识别范围：{batch.scope === 'incorrect-only' ? '只收错题' : '整页全部'}
+        </Text>
+        <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+          {batch.scope === 'incorrect-only'
+            ? '每个可独立判分的格子或填空各算一道题；答对的项目不会入库。'
+            : '每个格子或填空各算一道题，答对的也会入库。'}
+          {batch.groupTitle !== null
+            ? ` 云端给出大题标题「${batch.groupTitle}」，保存 2 道以上小题时会自动建立大题分组。`
+            : ''}
+        </Text>
+        {batch.mode === 'cloud' ? (
+          <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+            模型返回 {batch.candidates.length} 个题目区域；若仍有合并的题目，用每张卡片上的「拆分此候选」手工拆开。大题只作分组，不进入复习排程。
+          </Text>
+        ) : null}
+      </Card>
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-        {batch.mode === 'manual'
-          ? '照片已保留。填好题干后勾选入库，也可以在图片上拖动画矩形补充题界。'
-          : `模型返回了 ${batch.candidates.length} 个题目区域。`}
         勾选并填好题干后才会入库。图片按拉伸方式铺满，框位置为归一化坐标，可用下面的按钮做 0.01 精度微调。
       </Text>
 
@@ -253,14 +340,17 @@ export default function CaptureReviewScreen({
       </View>
 
       <SectionTitle isDarkMode={isDarkMode}>
-        {`候选题目（${candidates.length}）· 可保存 ${selectedCount}`}
+        {`候选题目（${candidates.length}）· 可保存 ${selectedCandidates.length}`}
       </SectionTitle>
 
-      {candidates.map((candidate, index) => (
+      {candidates.map((candidate, index) => {
+        const canSplit =
+          extractProblemItems(candidate.stemText, true).items.length >= 2;
+        return (
         <Card key={candidate.localIdentifier} isDarkMode={isDarkMode}>
           <View style={applicationStyles.statusLine}>
             <Text style={[applicationStyles.label, { color: palette.text }]}>
-              {`第 ${index + 1} 题${candidate.isManuallyAdded ? ' · 手动框选' : ''}`}
+              {`第 ${index + 1} 题${candidate.isManuallyAdded ? ' · 手动框选' : ''}${candidate.isGroup ? ' · 大题' : ''}`}
             </Text>
             <ChoiceChip
               label={candidate.isSelected ? '已勾选' : '不入库'}
@@ -273,6 +363,67 @@ export default function CaptureReviewScreen({
               isDarkMode={isDarkMode}
             />
           </View>
+          {candidate.isIncorrect !== null ? (
+            <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+              云端判断：{candidate.isIncorrect ? '答错' : '答对'}
+            </Text>
+          ) : null}
+          {candidate.boundingBoxIsEstimated ? (
+            <MessageText isDarkMode={isDarkMode} tone="error">
+              题界是自动拆分后估算的，位置可能不准；请在图片上重新拖框，或用下面的按钮微调。
+            </MessageText>
+          ) : null}
+          <View style={applicationStyles.compactButtonRow}>
+            <CompactButton
+              label="拆分此候选"
+              onPress={() =>
+                handleSplitCandidate(candidate.localIdentifier)
+              }
+              disabled={!canSplit}
+              isDarkMode={isDarkMode}
+            />
+            <CompactButton
+              label={candidate.isGroup ? '取消大题' : '设为大题'}
+              onPress={() => handleToggleGroup(candidate.localIdentifier)}
+              isActive={candidate.isGroup}
+              isDarkMode={isDarkMode}
+            />
+          </View>
+          {groupCandidates.length > 0 && !candidate.isGroup ? (
+            <>
+              <Text
+                style={[applicationStyles.note, { color: palette.mutedText }]}>
+                所属大题
+              </Text>
+              <View style={applicationStyles.chipRow}>
+                <ChoiceChip
+                  label="不归属"
+                  isSelected={candidate.parentLocalIdentifier === null}
+                  onPress={() =>
+                    handleAssignParent(candidate.localIdentifier, null)
+                  }
+                  isDarkMode={isDarkMode}
+                />
+                {groupCandidates.map(entry => (
+                  <ChoiceChip
+                    key={entry.candidate.localIdentifier}
+                    label={`第 ${entry.index + 1} 题：${entry.candidate.stemText.slice(0, 12) || '未填写'}`}
+                    isSelected={
+                      candidate.parentLocalIdentifier ===
+                      entry.candidate.localIdentifier
+                    }
+                    onPress={() =>
+                      handleAssignParent(
+                        candidate.localIdentifier,
+                        entry.candidate.localIdentifier,
+                      )
+                    }
+                    isDarkMode={isDarkMode}
+                  />
+                ))}
+              </View>
+            </>
+          ) : null}
           <TextField
             label="题干（必填）"
             value={candidate.stemText}
@@ -401,12 +552,17 @@ export default function CaptureReviewScreen({
             }
           />
         </Card>
-      ))}
+        );
+      })}
 
       <ActionButton
-        label={isCommitting ? '正在入库…' : `保存选中的 ${selectedCount} 道题`}
+        label={
+          isCommitting
+            ? '正在入库…'
+            : `保存 ${selectedLeafCount} 道小题${selectedGroupCount > 0 ? ` · ${selectedGroupCount} 个大题` : ''}`
+        }
         onPress={handleCommit}
-        disabled={isCommitting || selectedCount === 0}
+        disabled={isCommitting || selectedCandidates.length === 0}
       />
       <ActionButton label="取消录入" onPress={onCancel} tone="secondary" />
       {message !== null ? (

@@ -18,6 +18,7 @@ import {
   BACKUP_FILE_EXTENSION,
   buildBackupArchive,
   buildBackupArchiveBody,
+  normalizeLegacyBackupRecords,
   parseBackupArchive,
   type BackupAttachment,
 } from './archiveFormat';
@@ -120,9 +121,10 @@ export async function importBackupArchive(
     throw new Error('备份文件校验失败：格式、版本或校验和不匹配');
   }
 
-  const mergeResult = applyIncomingRecords(archive.records, {
-    clockOffsetMilliseconds: 0,
-  });
+  const mergeResult = applyIncomingRecords(
+    normalizeLegacyBackupRecords(archive.records, archive.schemaVersion),
+    { clockOffsetMilliseconds: 0 },
+  );
   let writtenAttachmentCount = 0;
   for (const attachment of archive.attachments) {
     if (await writeAttachmentPayload(attachment)) {

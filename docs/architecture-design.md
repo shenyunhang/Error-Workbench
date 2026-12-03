@@ -232,13 +232,15 @@ error-workbench/
 
 录入入口在打开相机之前先只读检查服务地址、模型名称与钥匙串凭据：未配置时直接走手动录入，不让用户白拍一张；已配置但云端识别失败时，照片会保留并作为手动候选进入校对页，顶部写明失败原因。只有「快速录入（跳过人工校对）」要求云端可用，否则给出明确提示并跳转设置页。识别结果一律先进入校对页，勾选后才写库，不产生半条脏记录。
 
+**题目粒度**：以「可独立作答、可独立判分的最小单位」为一道题，表格、田字格、方格、填空、词语格按每个格子或每个空拆分。一页「看词语，写拼音」（3 列 × 8 行）是 1 道大题、24 个可独立判分的格子；只收错题时入库的是其中写错的几格，整页录入时是 24 格。把多个词语合并进同一个 `stemText` 会让掌握度、复习排程和知识点正确率按一个整体记账，因此是必须避免的错误粒度。口径、自动拆分与两级结构见 6.10。
+
 ### 6.3 AI 能力矩阵
 
 统一走 OpenAI 兼容接口，可配置 `base_url / model_name / api_key / temperature`，覆盖 DeepSeek、通义、OpenAI、Gemini（兼容层）以及自建的云端推理服务。所有调用都出设备。Prompt 模板作为可同步配置，带 `prompt_version` 便于追溯。
 
 | 能力 | 触发 | 输入 | 输出 | 落库 | 状态 |
 | --- | --- | --- | --- | --- | --- |
-| 题目结构化 | 拍照/相册后 | 图片（可附人工补充文字） | 题干/答案/解析/知识点 JSON，多题时附归一化题界 | `problem` + `ai_result` + `problem_attachment` | 已实现 |
+| 题目结构化 | 拍照/相册后 | 图片 + 识别范围口径（可附人工补充文字） | 逐题的题干/答案/解析/知识点 JSON、归一化题界、逐题 `isIncorrect`，以及整页 `groupTitle` | `problem` + `ai_result` + `problem_attachment` | 已实现 |
 | 错因诊断 | 题目详情 | 题干 + 学生作答 + 参考答案 | 错因分类 + 关键出错步骤 + 建议 | `ai_result` | 已实现 |
 | 分步解析 | 题目详情 | 题干 + 错因 | 逐步推导 + 关键思路 | `ai_result` | 已实现 |
 | 知识点标注 | 结构化时 | 题干 | 知识点名称数组 | `problem.knowledge_point_ids`（JSON 字符串） | 已实现 |
@@ -366,12 +368,29 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **导出与题界**：`export/markdown.ts` 按知识点/难度/来源分组输出 LaTeX 公式块与原图引用，`markdownExporter.ts` 把引用到的附件复制到同级 `attachments/` 目录。`capture/boundingBox.ts` 把题界坐标统一夹在 0..1 并保证框不越出图片，校对页提供 0.01 步长微调、整页重置与清除。
 
+### 6.10 整页录入粒度、拆分兜底与 schema 3
+
+**两种口径**：首页在拍照前选择 `incorrect-only`（默认，只收学生答错、有批改标记或与参考答案不一致的格子）或 `entire-page`（页面上所有可独立判分的项目，答对的也入库）。`prompts.ts` 的 `buildMultipleProblemsUserPrompt()` 把口径规则拼进用户提示，`cloudClient.structureMultipleProblems()` 作为第 4 个参数接收；云端额外返回逐题 `isIncorrect` 与整页 `groupTitle`。`splitCombinedResults()` 在「只收错题」口径下再过滤一次明确答对的项目；若模型把全部项目都标成答对，则宁可全部保留让用户在校对页取消勾选，避免整页数据被误删。
+
+**第四版提示词**：`PROMPT_VERSION = '4'`。系统提示明确最小判分单位、表格/田字格按格拆、禁止用分号或编号把多个待答项目合并进同一 `stemText` / `answer` / `analysis`、题界必须精确框住单个格子而不是整页。用户提示按口径追加「排除答对」或「不遗漏格子」，补充文字始终拼在口径规则之后。
+
+**自动拆分兜底**：`capture/problemSplitting.ts` 是纯逻辑层。云端仍返回「看词语，写拼音（错题）：站立；木头；组词」时，`extractProblemItems()` 取冒号前部分作为共同前缀，按分号、编号行、换行切出并列项；`splitParallelItems()` 按同样数量切答案与解析，答案片段里的词名前缀（`站立：zhàn lì`）会在与对应题目一致时去掉；数量对不上时宁可留空，不把整段重复分配给每一题。`distributeBoundingBoxes()` 把原框纵向等分，所有拆出来的候选都带 `boundingBoxIsEstimated: true`，校对页提示重新拖框。自动拆分**不认顿号**，避免误切选择题选项；用户在校对页主动点「拆分此候选」时才允许按顿号切。并列项超过 40 个或共同前缀超过 120 字时不拆。
+
+**schema 3 两级模型**：`problem` 增加 `parent_problem_id TEXT` 与 `is_group INTEGER NOT NULL DEFAULT 0`。`CREATE TABLE IF NOT EXISTS` 只对新库生效；`openDatabaseClient()` 每次冷启动用 `PRAGMA table_info(problem)` 判断后执行 `COLUMN_MIGRATIONS` 的 `ALTER TABLE`，`POST_MIGRATION_STATEMENTS` 里的 `index_problem_parent` 必须在 ALTER 之后创建，否则旧库会直接报「列不存在」。`entityDefinitions.ts` 的 `problem` 同步字段加入两列；`normalizeLegacyBackupRecords()` 在校验和通过之后给 schema 1 / 2 归档的 `problem` 记录补 `parent_problem_id: null` 与 `is_group: 0`，避免 `writeRecord()` 因缺字段拒绝导入。同步协议仍要求两端 `schemaVersion` 一致。
+
+**大题不参与复习**：`insertProblem({ isGroup: true })` 不写 `review_schedule`，也不写对应的本地变更日志。`countProblems()`、`getWorkbenchStatistics()` 的掌握度分布、`searchProblems()` 默认、`listDueReviewProblems()` 都排除大题；`countDueReviews()` 只数 `review_schedule`，天然不受影响。错题库可通过「显示大题分组」把大题列入结果，`getProblemById()` 返回 `parentGroupTitle` 与 `childProblems` 供详情页展示。
+
+**落库顺序**：`commitProblemCandidates()` 先插入所有 `isGroup` 候选，建立 `localIdentifier → 真实 problem id` 映射；云端给了 `groupTitle` 且没有手动大题、小题数不少于 2 时自动补建一条大题；最后插入小题并写入 `parent_problem_id`。大题与小题共用同一张原图附件，大题用整页框，小题用各自题界。
+
 ## 7. 功能清单与分期
 
 | 分期 | 功能 | 说明 | 验收标准 | 状态 |
 | --- | --- | --- | --- | --- |
 | Android 首期 | 官方 RN 项目骨架与 CI | 裸 RN 0.88.1 + TypeScript + Gradle 签名配置 | `npm ci`、`tsc --noEmit`、`assembleRelease` 通过 | 已实现 |
 | Android 首期 | 拍照/相册录入、多题框选校对 | 云端模型返回归一化题界 + 图片上拖拽手动补框 + 逐题编辑与勾选 | 拍照 → 云端识别 → 校对 → 入库闭环 | 已实现 |
+| Android 首期 | 识别范围口径与最小判分单位拆分 | 只收错题 / 整页全部；表格与填空按格拆，一个候选只含一个待答项目 | 一页 24 格可得到 24 道独立候选，只收错题时只返回写错的格 | 已实现 |
+| Android 首期 | 合并结果自动拆分与手动拆分 | 分号/编号/换行自动拆并标注估算题界；校对页可手动按顿号拆 | 云端把三个词合并成一道题时仍得到 3 道候选 | 已实现 |
+| Android 首期 | 大题/小题两级结构 | schema 3 + `parent_problem_id` / `is_group` + 同步字段 + 旧备份兼容 | 大题不进复习队列、不计入错题总数，详情页能看到子题 | 已实现 |
 | Android 首期 | 云端识别与人工校对 | 题干、答案可编辑，公式 LaTeX | 修改后入库内容与编辑一致 | 已实现 |
 | Android 首期 | 错题库与筛选 | 关键词、掌握度、待复习、知识点 | 千条量级列表滚动无明显掉帧 | 已实现 |
 | Android 首期 | 题目详情 | 题干、答案、分步解析、知识点、原图 | 手机窄屏可用 | 已实现 |
@@ -416,7 +435,7 @@ Android 首期与 P1 的主要能力均已落地；未实现项集中在需要�
 
 1. **标识与设备**：仓库名、`applicationId` / Bundle ID（需自有域名，当前占位 `cn.example.errorworkbench`）、最低 Android 版本与目标机型；iPad 阶段的目标 iPadOS 版本与型号。
 2. **许可证**：建议 MIT 或 Apache-2.0；若希望与参考项目一致则用 AGPL-3.0，需接受其开源义务。
-3. **首发功能范围**：第 7 节 Android 首期与 P1 主要能力已实现。三处偏离原稿：备份改为单文件 JSON 归档而非 zip（见 6.4.1、第 7 节），同步前的 SQLite 自动快照与二维码/手动 IP 降级未实现，题界精度仍需真机实拍校准。P2 与 iPad 阶段需要额外原生能力与 iOS 工具链，尚未启动。
+3. **首发功能范围**：第 7 节 Android 首期与 P1 主要能力已实现。偏离原稿之处：备份改为单文件 JSON 归档而非 zip（见 6.4.1、第 7 节）；整页题目的分组用 `problem.parent_problem_id` / `is_group` 两级结构表达，没有独立的 `problem_group` 实体；自动拆分产生的题界是等分估算值而非版面还原。同步前的 SQLite 自动快照与二维码/手动 IP 降级未实现，题界精度仍需真机实拍校准。P2 与 iPad 阶段需要额外原生能力与 iOS 工具链，尚未启动。
 4. **云端模型**：默认 Provider 与模型（影响 Prompt 模板与图片体积上限）、是否多 Provider 同时启用。
 5. **冲突策略**：接受 LWW「较新写入覆盖较旧写入」，还是要求保留双方编辑（需改 CRDT，成本显著上升）。
 

@@ -44,12 +44,21 @@ export interface NormalizedBoundingBox {
   height: number;
 }
 
+/** 录入口径：只收答错的项目，或整页所有可独立判分的项目。 */
+export type ProblemCaptureScope = 'incorrect-only' | 'entire-page';
+
 export interface ProblemCandidateResult extends StructuredProblemResult {
   boundingBox: NormalizedBoundingBox | null;
+  /** true 表示题界是自动拆分后估算的，校对页需要提示用户重框。 */
+  boundingBoxIsEstimated: boolean;
+  /** 云端判断是否答错；无法判断时为 null。 */
+  isIncorrect: boolean | null;
 }
 
 export interface MultipleProblemsResult {
   problems: ProblemCandidateResult[];
+  /** 整页或大题标题，用于建立两级题目结构；云端未给出时为 null。 */
+  groupTitle: string | null;
 }
 
 export interface MistakeDiagnosisResult {
@@ -127,6 +136,7 @@ export interface CloudClient {
     options: CloudRequestOptions,
     image: ProblemImageInput,
     supplementaryText?: string,
+    scope?: ProblemCaptureScope,
   ): Promise<MultipleProblemsResult>;
 
   diagnoseMistake(

@@ -12,6 +12,7 @@ import {
   captureManualProblemCandidates,
   captureProblemCandidates,
   type CaptureCandidateBatch,
+  type CaptureScope,
   type CaptureSource,
 } from '../feature/capture/capturePipeline';
 import { inspectCloudConfiguration } from '../feature/artificial_intelligence/cloudConfiguration';
@@ -95,7 +96,11 @@ export default function WorkbenchApp() {
   const automaticUpdate = useAutomaticUpdate(startupReady);
 
   const handleCapture = useCallback(
-    async (source: CaptureSource, skipReview: boolean) => {
+    async (
+      source: CaptureSource,
+      skipReview: boolean,
+      scope: CaptureScope,
+    ) => {
       setIsCapturing(true);
       try {
         // 配置检查放在打开相机之前：没配置时不再让用户白拍一张。
@@ -107,20 +112,22 @@ export default function WorkbenchApp() {
             return;
           }
           setMessage('正在识别并直接入库…');
-          const result = await captureAndStoreAllProblems(source);
+          const result = await captureAndStoreAllProblems(source, scope);
           setMessage(`已直接录入 ${result.problemIdentifiers.length} 道题`);
           notifyDataChanged();
           return;
         }
         if (!cloudStatus.isReady) {
           setMessage('正在打开相机…将进入手动录入（照片会保留）');
-          const batch = await captureManualProblemCandidates(source);
+          const batch = await captureManualProblemCandidates(source, scope);
           setCaptureBatch(batch);
           setMessage(null);
           return;
         }
         setMessage('正在调用云端模型分割并识别题目…');
-        const batch = await captureProblemCandidates(source);
+        const batch = await captureProblemCandidates(source, undefined, {
+          scope,
+        });
         setCaptureBatch(batch);
         setMessage(null);
       } catch (error) {
@@ -133,11 +140,11 @@ export default function WorkbenchApp() {
   );
 
   const handleManualCapture = useCallback(
-    async (source: CaptureSource) => {
+    async (source: CaptureSource, scope: CaptureScope) => {
       setIsCapturing(true);
       setMessage('正在打开相机…手动录入不会调用云端模型');
       try {
-        const batch = await captureManualProblemCandidates(source);
+        const batch = await captureManualProblemCandidates(source, scope);
         setCaptureBatch(batch);
         setMessage(null);
       } catch (error) {

@@ -1,5 +1,5 @@
 /** 每次改动任一系统提示词都要递增，已入库结果靠 prompt_version 追溯。 */
-export const PROMPT_VERSION = '3';
+export const PROMPT_VERSION = '4';
 
 export const STRUCTURE_PROBLEM_SYSTEM_PROMPT = `你是一名严谨的题库整理助手。用户会给出一张包含错题的照片，可能附带少量补充文字。
 请只输出一个 JSON 对象，不要输出 Markdown 代码块标记，也不要输出解释性文字。
@@ -29,33 +29,53 @@ export const EXPLAIN_SOLUTION_SYSTEM_PROMPT = `你是一名耐心的一对一辅
 
 export const STRUCTURE_PROBLEM_USER_PROMPT = '请整理这张照片中的错题，按系统提示的 JSON 结构输出。';
 
-export const STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT = `你是一名严谨的试卷整理助手。用户会给出一张可能包含多道错题的照片。
-请识别照片中每一道独立的题目，只输出一个 JSON 对象，不要输出 Markdown 代码块标记或解释性文字。
+export const STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT = `你是一名严谨的试卷整理助手。用户会给出一张可能包含多道错题的照片，可能附带少量补充文字。
+请按「可独立作答、可独立判分的最小单位」分割题目，只输出一个 JSON 对象，不要输出 Markdown 代码块标记或解释性文字。
 JSON 结构如下：
 {
+  "groupTitle": "整页或大题的标题，例如：看词语，写拼音；没有标题则为空字符串",
   "problems": [
     {
-      "boundingBox": {"x": 0.05, "y": 0.10, "width": 0.90, "height": 0.18},
-      "stemText": "题干原文，保留题号与选项",
+      "boundingBox": {"x": 0.05, "y": 0.10, "width": 0.28, "height": 0.06},
+      "stemText": "单个待答项目的原文，保留题号",
       "stemLatex": "题干中的数学公式，用 LaTeX 表示；没有公式则为空字符串",
-      "answer": "最终答案",
-      "analysis": "分步解析",
+      "answer": "仅这一项的最终答案",
+      "analysis": "仅这一项的分步解析",
       "knowledgePoints": ["知识点名称"],
       "difficulty": 1,
-      "errorCause": "若照片中能看出学生的作答与错误，指出错在第几步；否则为空字符串"
+      "errorCause": "若照片中能看出学生的作答与错误，指出错在哪里；否则为空字符串",
+      "isIncorrect": true
     }
   ]
 }
 要求：
-1. boundingBox 为归一化坐标，取值 0 到 1，x/y 是题目区域左上角，width/height 是区域宽高。
-2. 题目区域互不重叠，按从上到下、从左到右的顺序排列；无法判断题界时给整张图的区域。
-3. 看不清或无法判断的字段填空字符串或空数组，不要编造题目。
-4. 数学公式必须使用 LaTeX，行内公式用 $...$，独立公式用 $$...$$。
-5. difficulty 为 1 到 5 的整数。
-6. 保持题干原文，不要改写或补充题目条件。`;
+1. 一道题 = 一个可独立判分的单位。表格、田字格、方格、填空、词语格、听写格按「每个格子 / 每个空」拆成独立题目，不要把一行、一列或整页塞进一道题。
+2. 绝对禁止用分号、顿号、编号把多个词语或多个小问合并进同一个 stemText、answer 或 analysis；每个 problem 只含一个待答项目，解析也只讲这一项。
+3. boundingBox 精确框住该题对应的格子或区域，为归一化坐标 0 到 1，x/y 是左上角，width/height 是宽高；不要给整页的大框。题目区域互不重叠，按从上到下、从左到右排列。
+4. isIncorrect 为布尔值：学生答错、有批改标记（圈、叉、红线、订正）或与参考答案不一致时为 true；答对为 false；无法判断时为 null。
+5. 看不清或无法判断的字段填空字符串或空数组，不要编造题目；整页都无法辨认时 problems 返回空数组。
+6. 数学公式必须使用 LaTeX，行内公式用 $...$，独立公式用 $$...$$。
+7. difficulty 为 1 到 5 的整数；保持题干原文，不要改写或补充题目条件。`;
 
 export const STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT =
-  '请分割并整理这张照片中的所有错题，按系统提示的 JSON 结构输出。';
+  '请分割并整理这张照片中的题目，按系统提示的 JSON 结构输出。';
+
+/**
+ * 按录入口径生成用户提示。只收错题时明确排除答对的格子，整页录入时
+ * 要求不遗漏任何格子；补充文字（例如「只整理打叉的」）始终拼在口径规则之后。
+ */
+export function buildMultipleProblemsUserPrompt(
+  scope: 'incorrect-only' | 'entire-page',
+  supplementaryText?: string,
+): string {
+  const scopeInstruction =
+    scope === 'incorrect-only'
+      ? '只输出学生答错、有批改标记或与参考答案不一致的项目；答对的项目不要输出。'
+      : '输出页面上所有可独立判分的项目，包括学生答对的；不要遗漏任何格子或填空。';
+  const base = `${STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT}${scopeInstruction}`;
+  const extra = supplementaryText?.trim() ?? '';
+  return extra.length > 0 ? `${base}\n补充信息：${extra}` : base;
+}
 
 export const GENERATE_VARIATIONS_SYSTEM_PROMPT = `你是一名出题老师，负责针对一道错题生成「举一反三」的变式题。
 只输出一个 JSON 对象，不要输出 Markdown 代码块标记或解释性文字。
