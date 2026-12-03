@@ -62,6 +62,12 @@ export default function SettingsScreen({
   const [backupStatus, setBackupStatus] = useState<ReturnType<
     typeof getBackupStatus
   > | null>(null);
+  const [localInformation, setLocalInformation] = useState({
+    deviceIdentifier: '',
+    installedVersionCode: '1',
+    releaseEtag: '未缓存',
+    lastSynchronizationAt: '从未',
+  });
 
   const refresh = useCallback(() => {
     const provider = getEnabledProviderConfiguration();
@@ -76,6 +82,16 @@ export default function SettingsScreen({
     }));
     setRepositoryForm(readRepositorySettings());
     setBackupStatus(getBackupStatus());
+    const lastSynchronization = getSetting('last_synchronization_at');
+    setLocalInformation({
+      deviceIdentifier: getDeviceIdentifier(),
+      installedVersionCode: getSetting('current_version_code') ?? '1',
+      releaseEtag: getSetting('release_etag') ?? '未缓存',
+      lastSynchronizationAt:
+        lastSynchronization === null
+          ? '从未'
+          : new Date(Number(lastSynchronization)).toLocaleString(),
+    });
     hasApiKey(provider?.identifier ?? DEFAULT_PROVIDER_IDENTIFIER)
       .then(setHasCredential)
       .catch(() => setHasCredential(false));
@@ -216,12 +232,12 @@ export default function SettingsScreen({
       <Card isDarkMode={isDarkMode}>
         <StatusLine
           label="已安装 versionCode"
-          value={getSetting('current_version_code') ?? '1'}
+          value={localInformation.installedVersionCode}
           isDarkMode={isDarkMode}
         />
         <StatusLine
           label="Release ETag"
-          value={getSetting('release_etag') ?? '未缓存'}
+          value={localInformation.releaseEtag}
           isDarkMode={isDarkMode}
         />
         <MessageText isDarkMode={isDarkMode}>
@@ -301,16 +317,14 @@ export default function SettingsScreen({
 
       <SectionTitle isDarkMode={isDarkMode}>本机信息</SectionTitle>
       <Card isDarkMode={isDarkMode}>
-        <StatusLine label="设备标识" value={getDeviceIdentifier()} isDarkMode={isDarkMode} />
+        <StatusLine
+          label="设备标识"
+          value={localInformation.deviceIdentifier}
+          isDarkMode={isDarkMode}
+        />
         <StatusLine
           label="最近同步"
-          value={
-            getSetting('last_synchronization_at') === null
-              ? '从未'
-              : new Date(
-                  Number(getSetting('last_synchronization_at')),
-                ).toLocaleString()
-          }
+          value={localInformation.lastSynchronizationAt}
           isDarkMode={isDarkMode}
         />
         <MessageText isDarkMode={isDarkMode}>

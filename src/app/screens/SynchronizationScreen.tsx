@@ -68,6 +68,7 @@ export default function SynchronizationScreen({
   const [summary, setSummary] = useState<SynchronizationSummary | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [pairedDevices, setPairedDevices] = useState<PairedDeviceRecord[]>([]);
+  const [localDeviceIdentifier, setLocalDeviceIdentifier] = useState('');
 
   const hostSessionRef = useRef<SynchronizationHostSession | null>(null);
   const scannerRef = useRef<SynchronizationDiscoveryHandle | null>(null);
@@ -85,6 +86,7 @@ export default function SynchronizationScreen({
   const refreshPairedDevices = useCallback(() => {
     try {
       setPairedDevices(listPairedDevices());
+      setLocalDeviceIdentifier(getDeviceIdentifier());
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取配对设备失败');
     }
@@ -390,7 +392,11 @@ export default function SynchronizationScreen({
 
       <SectionTitle isDarkMode={isDarkMode}>同步日志</SectionTitle>
       <Card isDarkMode={isDarkMode}>
-        <StatusLine label="本机标识" value={getDeviceIdentifier()} isDarkMode={isDarkMode} />
+        <StatusLine
+          label="本机标识"
+          value={localDeviceIdentifier || '读取中'}
+          isDarkMode={isDarkMode}
+        />
         {logs.length === 0 ? (
           <MessageText isDarkMode={isDarkMode}>暂无日志</MessageText>
         ) : (

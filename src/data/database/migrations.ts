@@ -1,5 +1,5 @@
 import { openDatabaseClient } from './client';
-import { CREATE_TABLE_STATEMENTS, SCHEMA_VERSION } from './schema';
+import { SCHEMA_VERSION } from './schema';
 
 export interface DatabaseInitializationResult {
   schemaVersion: number;
@@ -11,11 +11,8 @@ interface SchemaVersionRow extends Record<string, unknown> {
 }
 
 export function initializeDatabase(): DatabaseInitializationResult {
+  // openDatabaseClient() 在首次打开时已经建好全部表，这里只登记 schema 版本。
   const database = openDatabaseClient();
-
-  for (const statement of CREATE_TABLE_STATEMENTS) {
-    database.execute(statement);
-  }
 
   const rows = database.query<SchemaVersionRow>(
     'SELECT MAX(version) AS version FROM schema_migration',

@@ -1,4 +1,5 @@
 import { open, type DB, type Scalar } from '@op-engineering/op-sqlite';
+import { CREATE_TABLE_STATEMENTS } from './schema';
 
 export type SqlParameter = string | number | boolean | null;
 
@@ -32,6 +33,13 @@ export function openDatabaseClient(
   }
 
   const database: DB = open({ name: databaseName });
+
+  // 首次打开就建表：界面子组件的 useEffect 会先于 App 的 useEffect 执行，
+  // 不能把建表只放在 initializeDatabase() 里，否则冷启动时会读不存在的表。
+  // 所有语句都是 IF NOT EXISTS，重复执行是幂等的。
+  for (const statement of CREATE_TABLE_STATEMENTS) {
+    database.executeSync(statement, []);
+  }
 
   const client: DatabaseClient = {
     execute(statement, parameters = []) {

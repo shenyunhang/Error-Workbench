@@ -47,6 +47,8 @@ export default function HomeScreen({
 }: HomeScreenProps) {
   const palette = usePalette(isDarkMode);
   const [statistics, setStatistics] = useState<Statistics | null>(null);
+  const [deviceIdentifier, setDeviceIdentifier] = useState('');
+  const [installedVersionCode, setInstalledVersionCode] = useState('1');
   const [updateResult, setUpdateResult] = useState<ReleaseCheckResult | null>(
     null,
   );
@@ -57,6 +59,8 @@ export default function HomeScreen({
   const refresh = useCallback(() => {
     try {
       setStatistics(getWorkbenchStatistics());
+      setDeviceIdentifier(getDeviceIdentifier());
+      setInstalledVersionCode(getSetting('current_version_code') ?? '1');
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取统计失败');
     }
@@ -145,16 +149,16 @@ export default function HomeScreen({
           value={statistics === null ? '读取中' : String(statistics.reviewedToday)}
           isDarkMode={isDarkMode}
         />
-        <StatusLine
-          label="本机标识"
-          value={getDeviceIdentifier()}
-          isDarkMode={isDarkMode}
-        />
-        <StatusLine
-          label="已安装版本"
-          value={getSetting('current_version_code') ?? '1'}
-          isDarkMode={isDarkMode}
-        />
+          <StatusLine
+            label="本机标识"
+            value={deviceIdentifier || '读取中'}
+            isDarkMode={isDarkMode}
+          />
+          <StatusLine
+            label="已安装版本"
+            value={installedVersionCode}
+            isDarkMode={isDarkMode}
+          />
         <StatusLine
           label="更新检查"
           value={describeReleaseCheckResult(updateResult)}
