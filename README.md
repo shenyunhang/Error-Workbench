@@ -77,7 +77,7 @@ npm run android
 
 同步协议从 v1 升到 v2，`SESSION_ADDITIONAL_AUTHENTICATED_DATA` 同步改为 `protocol-v2`；两端协议版本不一致会被 `fetchCapabilities()` 直接拒绝，请把两台设备都升级到同一版本。
 
-每台设备首次使用时生成并持久化三个 `local_` 本机设置：`local_pairing_secret`（256 位长期密钥）、`local_pairing_salt`、`local_pairing_code`（六位配对码），重启不变。没有已配对设备时临时服务走 `code` 模式，用「六位码 + 盐」派生会话密钥；首次 `/pair` 成功后，两端在加密响应里交换各自的长期密钥并写进 `local_paired_peers`，服务重启即切到 `persistent` 模式，用「长期密钥 + 广播盐」派生会话密钥，不再需要人工输码。服务端在首次配对后并不会重启、仍广播 `code` 模式，所以配对响应同时下发持久配对码，客户端把它连同长期密钥一起保存：`findPairedPeerService()` 对 `persistent` 服务用长期密钥、对 `code` 服务用已保存的配对码，同一会话内就能免输入重连，不必等任一端重启。`pull` / `push` 始终携带 `credentials`，不再有两端开关；凭据只落钥匙串。
+每台设备首次使用时生成并持久化三个 `local_` 本机设置：`local_pairing_secret`（256 位长期密钥）、`local_pairing_salt`、`local_pairing_code`（六位配对码），重启不变。没有已配对设备时临时服务走 `code` 模式，用「六位码 + 盐」派生会话密钥；首次 `/pair` 成功后，两端在加密响应里交换各自的长期密钥并写进 `local_paired_peers`，服务重启即切到 `persistent` 模式，用「长期密钥 + 广播盐」派生会话密钥，不再需要人工输码。服务端在首次配对后并不会重启、仍广播 `code` 模式，所以配对响应同时下发持久配对码，配对请求也带回本机的 `clientPairingCode`，客户端把对端配对码连同长期密钥一起保存：`findPairedPeerService()` 对 `persistent` 服务用长期密钥、对 `code` 服务用已保存的配对码，同一会话内就能免输入重连，不必等任一端重启。`pull` / `push` 始终携带 `credentials`，不再有两端开关；凭据只落钥匙串。
 
 前台循环由 `src/app/useRealtimeSynchronization.ts` 管理：App 冷启动且数据库就绪后自动启动临时服务并持续 NSD 扫描，两端都在前台时按 `deviceIdentifier` 字典序选出发起方，每 10 秒做一次双向 pull/push；`shouldInitiateSynchronization()` 保证同一时刻只有一个方向发起，避免并发全量收敛。进后台立即停服务、停扫描并中止在途请求，回前台自动恢复，不引入 Android 后台常驻服务。同步页只展示状态与首次配对入口，不再各自启停服务或单独扫描。清除配对记录会同时更换六位配对码，并让服务退回 `code` 模式。
 
@@ -136,7 +136,7 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 
 ## 权限与启动
 
-启动路径只读取本机 SQLite 和已安装版本信息，不申请任何权限。`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE` 是安装即授予的普通权限；拍照通过系统相机 Intent、选图通过系统照片选择器，不需要运行时相机授权。合并后的 Manifest 还包含依赖库声明的 `USE_BIOMETRIC` / `USE_FINGERPRINT`（`react-native-keychain`）与 `READ/WRITE_EXTERNAL_STORAGE`（`react-native-fs`）：App 不请求也不依赖它们，附件只写应用专属目录，且 Android 13 起外部存储读写权限已不再生效。`REQUEST_INSTALL_PACKAGES` 与 Android 17 起的 `ACCESS_LOCAL_NETWORK` 需要在系统设置里开启，分别只影响版本更新与局域网同步。全部权限关闭时仍可打开 App、查看错题库、复习和导出备份。
+启动路径只读取本机 SQLite 和已安装版本信息，不申请任何权限。`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE` 是安装即授予的普通权限；拍照通过系统相机 Intent、选图通过系统照片选择器，不需要运行时相机授权。合并后的 Manifest 还包含依赖库声明的 `USE_BIOMETRIC` / `USE_FINGERPRINT`（`react-native-keychain`）与 `READ/WRITE_EXTERNAL_STORAGE`（`react-native-fs`）：App 不请求也不依赖它们，附件只写应用专属目录，且 Android 13 起外部存储读写权限已不再生效。`REQUEST_INSTALL_PACKAGES` 要在系统设置里开启，只影响版本更新；Android 17 起的 `ACCESS_LOCAL_NETWORK` 是运行时权限，可在同步页 / 权限中心直接申请，也可在系统设置里开启，只影响局域网同步。全部权限关闭时仍可打开 App、查看错题库、复习和导出备份。
 
 设置页「权限与系统设置」只显示「已开启 / 需要开启」两类状态、用途与引导，系统托管、无需授权与本设备不适用的条目不再列出；只有用户点击时才发起授权或跳转系统设置，从系统设置返回时自动重新检测。录入、安装、同步入口在权限不可用时给出具体引导，不阻塞本地功能。
 
@@ -146,6 +146,7 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 
 - 全部 AI 调用出设备：题目原图会发往用户配置的第三方模型服务；断网时只能查阅与复习已入库内容。
 - 局域网同步需要两台设备同时前台、同一 WiFi 且路由器未开启 AP 隔离；同步协议为 v2，两端 App 版本不一致会被能力协商直接拒绝。明文 HTTP 上的机密性由应用层 AES-GCM 保证，端点路径与流量大小仍可见。前台自动循环每 10 秒检查一次，不是毫秒级推送；两端 API Key 不一致时以最后一次同步的对端为准，且空凭据不会覆盖已有 Key。
+- API 37 及以上把 `android.permission.ACCESS_LOCAL_NETWORK` 列为运行时权限。未授予时 NSD 注册与发现会被系统拒绝（`Missing local network permission` / `permission denied`），前台临时服务保持「未启动」，同步页显示权限引导与失败日志；这不影响本地录入、复习与备份。在同步页或权限中心发起授权后，系统权限弹窗带来的前后台切换会让服务与扫描自动重建，无需重启 App；若跳转系统设置手动开启，返回前台同样恢复。
 - 附件走加密 JSON 的 base64 通道，单次同步最多补齐 200 个附件；同步前的 SQLite 自动快照尚未实现，请先从设置页导出备份。
 - Android 不允许静默安装：自动更新的终点是校验通过后唤起系统安装器，仍需在系统弹窗里确认。更新包须与已装版本使用同一签名；首个版本由仓库内公开的 `debug.keystore` 签名，后续若切换正式 keystore 会导致旧版本无法覆盖升级、必须卸载重装且本地数据丢失。
 - 发版 tag 必须打在 main 的最新提交上；品牌形状改动后先跑 `python scripts/generate_brand_assets.py` 重新生成全部图标，再提交、打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，`/releases/latest` 只认非 draft / 非 prerelease 的 Release，发布途中查询可能读到旧结果，等资产上传完成再验。
