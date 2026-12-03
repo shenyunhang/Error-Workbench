@@ -9,6 +9,7 @@ import {
   updateStudentProfile,
   updateSubjectProfile,
 } from '../../feature/dimensions/dimensionRepository';
+import { isSystemDefaultStudentProfile } from '../../feature/dimensions/dimensionConstants';
 import {
   ActionButton,
   Banner,
@@ -120,53 +121,68 @@ function ProfileSection({
           isDarkMode={isDarkMode}
         />
       ) : (
-        profiles.map(profile => (
-          <Card key={profile.id} isDarkMode={isDarkMode} compact>
-            <Text style={[applicationStyles.listItemTitle, { color: palette.text }]}>
-              {profile.name}
-            </Text>
-            <StatusLine
-              label="年级 / 备注"
-              value={
-                [profile.grade, profile.note]
-                  .filter(value => value !== null && value !== '')
-                  .join(' · ') || '未填写'
-              }
-              isDarkMode={isDarkMode}
-            />
-            <StatusLine
-              label="题目数"
-              value={String(
-                countProblems(
-                  dimensionKind === 'student'
-                    ? { studentId: profile.id, subjectId: null }
-                    : { studentId: null, subjectId: profile.id },
-                ),
-              )}
-              isDarkMode={isDarkMode}
-            />
-            <View style={applicationStyles.compactButtonRow}>
-              <CompactButton
-                label="编辑"
-                onPress={() => {
-                  setEditingIdentifier(profile.id);
-                  setForm({
-                    name: profile.name,
-                    grade: profile.grade ?? '',
-                    note: profile.note ?? '',
-                  });
-                }}
-                isDarkMode={isDarkMode}
-                isActive={editingIdentifier === profile.id}
-              />
-              <CompactButton
-                label="删除"
-                onPress={() => handleDelete(profile)}
+        profiles.map(profile => {
+          const isProtected =
+            dimensionKind === 'student' &&
+            isSystemDefaultStudentProfile(profile.id);
+          return (
+            <Card key={profile.id} isDarkMode={isDarkMode} compact>
+              <Text
+                style={[applicationStyles.listItemTitle, { color: palette.text }]}>
+                {profile.name}
+              </Text>
+              {isProtected ? (
+                <StatusLine
+                  label="档案类型"
+                  value="系统默认 · 不可删除"
+                  isDarkMode={isDarkMode}
+                />
+              ) : null}
+              <StatusLine
+                label="年级 / 备注"
+                value={
+                  [profile.grade, profile.note]
+                    .filter(value => value !== null && value !== '')
+                    .join(' · ') || '未填写'
+                }
                 isDarkMode={isDarkMode}
               />
-            </View>
-          </Card>
-        ))
+              <StatusLine
+                label="题目数"
+                value={String(
+                  countProblems(
+                    dimensionKind === 'student'
+                      ? { studentId: profile.id, subjectId: null }
+                      : { studentId: null, subjectId: profile.id },
+                  ),
+                )}
+                isDarkMode={isDarkMode}
+              />
+              <View style={applicationStyles.compactButtonRow}>
+                <CompactButton
+                  label="编辑"
+                  onPress={() => {
+                    setEditingIdentifier(profile.id);
+                    setForm({
+                      name: profile.name,
+                      grade: profile.grade ?? '',
+                      note: profile.note ?? '',
+                    });
+                  }}
+                  isDarkMode={isDarkMode}
+                  isActive={editingIdentifier === profile.id}
+                />
+                {isProtected ? null : (
+                  <CompactButton
+                    label="删除"
+                    onPress={() => handleDelete(profile)}
+                    isDarkMode={isDarkMode}
+                  />
+                )}
+              </View>
+            </Card>
+          );
+        })
       )}
 
       <Card isDarkMode={isDarkMode}>
@@ -254,7 +270,7 @@ export default function DimensionManagementScreen({
 
       <ProfileSection
         title="学生档案"
-        description="首页、错题库、复习与统计默认只显示当前学生的题目；顶部筛选条可切换到「全部学生」。"
+        description="首页、错题库、复习与统计默认只显示当前学生的题目；顶部筛选条可切换到「全部学生」。默认学生作为新录入的兜底归属，可改名但不能删除。"
         dimensionKind="student"
         profiles={students}
         supportsNote

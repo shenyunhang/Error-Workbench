@@ -3,6 +3,7 @@ import {
   DEFAULT_STUDENT_ID,
   DEFAULT_STUDENT_NAME,
   DEFAULT_SUBJECT_SEEDS,
+  isSystemDefaultStudentProfile,
   LOCAL_ACTIVE_STUDENT_SETTING_KEY,
   LOCAL_ACTIVE_SUBJECT_SETTING_KEY,
   UNCLASSIFIED_DIMENSION_SELECTION,
@@ -135,5 +136,11 @@ describe('默认档案与本机设置键', () => {
     expect(UNCLASSIFIED_STUDENT_LABEL).not.toBe(
       UNCLASSIFIED_DIMENSION_SELECTION,
     );
+  });
+
+  test('只有默认学生受保护，普通学生与内置学科都可删除', () => {
+    expect(isSystemDefaultStudentProfile(DEFAULT_STUDENT_ID)).toBe(true);
+    expect(isSystemDefaultStudentProfile('student-a')).toBe(false);
+    expect(isSystemDefaultStudentProfile('default-subject-chinese')).toBe(false);
   });
 });

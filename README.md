@@ -49,7 +49,7 @@ npm run android
 | 识别范围口径 | 拍照前选择「只收错题」或「整页全部」；第五版提示词以可独立判分的最小单位拆题，表格/田字格/填空按格拆，一个候选题只含一个待答项目 |
 | 合并结果自动拆分 | 云端仍把多个词语用分号或编号合进一道题时，解析层自动拆成独立候选并给出估算题界；校对页还能手动「拆分此候选」（允许按顿号切）、设为大题、指定所属大题 |
 | 大题/小题两级结构 | schema 3 给 `problem` 增加 `parent_problem_id` / `is_group`；云端给出整页标题且有多道小题时自动建立大题，大题不进入复习排程、不计入错题总数与掌握度分布，错题库可切换显示分组，详情页显示所属大题与子题列表 |
-| 学科与学生档案 | schema 4 新增 `student` 档案表并启用既有 `subject` 档案表，`problem` 增加 `subject_id` / `student_id`；设置页「学科与学生」可增删改档案（软删除保留题目归属），冷启动幂等写入一个默认学生与九门内置学科 |
+| 学科与学生档案 | schema 4 新增 `student` 档案表并启用既有 `subject` 档案表，`problem` 增加 `subject_id` / `student_id`；设置页「学科与学生」可增删改档案（软删除保留题目归属；默认学生只可改名、不可删除），冷启动幂等写入一个默认学生与九门内置学科 |
 | 维度筛选与录入归属 | 首页 / 错题库 / 复习 / 统计顶部筛选条可切换当前学生与当前学科（全部 / 具体档案 / 未分配）；录入批次继承当前划分，校对页可整批改归属，详情页可逐题改；当前选择只存本机，档案本体参与局域网同步 |
 | 产品级界面与品牌 | 统一设计令牌与深浅色板、语义状态卡、首页与统计页双套四格指标、知识点/难度/日期正确率进度条、主录入 CTA、五项底部导航、中文应用名与自适应启动图标 |
 
@@ -57,7 +57,7 @@ npm run android
 
 数据模型在 schema 4：`student` 表（id、name、grade、note）与既有 `subject` 表（id、name、grade、sort_order）都带同步元数据与墓碑，`problem` 增加 `subject_id TEXT` / `student_id TEXT`，两列可空。两张表都登记进 `SYNCHRONIZED_TABLE_NAMES` 与 `entityDefinitions.ts`，`problem` 同步字段加入这两列；`student` 是新增的同步实体。
 
-冷启动 `ensureDefaultDimensions()` 幂等写入固定标识：默认学生 `default-student`（显示名「默认学生」），内置九门学科 `default-subject-chinese / mathematics / english / physics / chemistry / biology / history / geography / politics`。固定 id 保证两台设备各自首次启动后同步不会产生重复档案。仅当从 schema 3 及更早版本升级（`appliedVersion > 0 && appliedVersion < 4`）时，把 `student_id IS NULL` 的旧题一次性归入默认学生，并更新 `updated_at` / `modified_by_device_id` / `version` 且逐题登记变更日志，让这次归属能同步到另一台设备；全新安装不执行回填，学科一律留空由用户指定。
+冷启动 `ensureDefaultDimensions()` 幂等写入固定标识：默认学生 `default-student`（显示名「默认学生」），内置九门学科 `default-subject-chinese / mathematics / english / physics / chemistry / biology / history / geography / politics`。固定 id 保证两台设备各自首次启动后同步不会产生重复档案。默认学生是新录入归属的兜底目标，档案管理页隐藏其删除入口，冷启动时若发现它被旧版本软删除也会以更高的 LWW 版本复活；内置学科仍允许删除。仅当从 schema 3 及更早版本升级（`appliedVersion > 0 && appliedVersion < 4`）时，把 `student_id IS NULL` 的旧题一次性归入默认学生，并更新 `updated_at` / `modified_by_device_id` / `version` 且逐题登记变更日志，让这次归属能同步到另一台设备；全新安装不执行回填，学科一律留空由用户指定。
 
 筛选口径由 `dimensionFilter.ts` 统一生成：`__all__` 不加条件、具体档案 id 走等值匹配、`__unclassified__` 走 `IS NULL`。`countProblems()`、`countDueReviews()`、`getWorkbenchStatistics()`、`searchProblems()`、`listDueReviewProblems()` 都接受 `DimensionSelection`；涉及 `review_schedule` / `review_attempt` 的查询 `JOIN problem p` 才能按 `p.student_id` / `p.subject_id` 过滤。统计 Dashboard 的 `bySubject` / `byStudent` 来自 `listReviewAttemptDetails()` 的 `LEFT JOIN subject / student`，纯 JS 侧再按当前划分过滤。
 

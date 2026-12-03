@@ -16,6 +16,14 @@ export const UNCLASSIFIED_STUDENT_LABEL = '未分配学生';
 export const DEFAULT_STUDENT_ID = 'default-student';
 export const DEFAULT_STUDENT_NAME = '默认学生';
 
+/**
+ * 默认学生是新录入归属的兜底档案，不能像普通档案那样软删除；
+ * 否则新题会带上一个已软删的 student_id，卡片显示「未分配学生」却查不到。
+ */
+export function isSystemDefaultStudentProfile(identifier: string): boolean {
+  return identifier === DEFAULT_STUDENT_ID;
+}
+
 export interface DefaultSubjectSeed {
   id: string;
   name: string;
