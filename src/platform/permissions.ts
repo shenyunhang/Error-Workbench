@@ -10,8 +10,9 @@ import {
  * AndroidManifest 只声明了普通权限（INTERNET / ACCESS_NETWORK_STATE /
  * ACCESS_WIFI_STATE / CHANGE_WIFI_MULTICAST_STATE，安装即授予）、一个特殊权限
  * REQUEST_INSTALL_PACKAGES（需要在系统设置里打开）以及 Android 17 起新增的
- * ACCESS_LOCAL_NETWORK。没有声明 CAMERA 或存储权限：拍照走系统相机 Intent，
- * 选图走系统照片选择器，都不需要本应用持有权限。
+ * ACCESS_LOCAL_NETWORK。没有声明 CAMERA；`READ/WRITE_EXTERNAL_STORAGE` 由
+ * react-native-fs 的 Manifest 合并进来，App 不请求也不依赖。拍照走系统相机
+ * Intent，选图走系统照片选择器，都不需要运行时授权。
  *
  * 因此启动路径上不存在任何需要动态申请的权限。这个文件里的查询全部是只读的，
  * 且逐项 try/catch，任何原生异常都不会冒泡成启动崩溃。
@@ -225,7 +226,7 @@ export async function readPermissionReport(): Promise<PermissionReport> {
       '相册 / 照片',
       '从相册选择整页题目图片',
       'system-managed',
-      '本应用没有声明存储权限，选图通过系统照片选择器完成，无需授权。',
+      '选图通过系统照片选择器完成，不需要本应用持有存储权限。依赖库合并到 Manifest 的 READ/WRITE_EXTERNAL_STORAGE 不会被 App 请求，Android 13 起该权限已失效。',
     ),
   );
 

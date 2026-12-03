@@ -341,7 +341,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 ### 6.8 启动健壮性与权限边界
 
-**启动不依赖权限**：启动路径只打开 SQLite 并建表、登记 schema 版本、读取已安装 versionCode。`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE` 是安装即授予的普通权限；`launchCamera` 走系统相机 Intent、`launchImageLibrary` 走系统照片选择器，本应用不声明也不申请 `CAMERA` 或存储权限。需要用户在系统设置里开启的只有 `REQUEST_INSTALL_PACKAGES`（版本更新）与 Android 17 起的 `ACCESS_LOCAL_NETWORK`（局域网同步），两者都不参与首屏渲染。
+**启动不依赖权限**：启动路径只打开 SQLite 并建表、登记 schema 版本、读取已安装 versionCode。`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE` 是安装即授予的普通权限；`launchCamera` 走系统相机 Intent、`launchImageLibrary` 走系统照片选择器，不需要运行时相机授权。合并后的 Manifest 另有依赖库声明的 `USE_BIOMETRIC` / `USE_FINGERPRINT`（`react-native-keychain`）与 `READ/WRITE_EXTERNAL_STORAGE`（`react-native-fs`），App 不请求也不依赖；附件只写应用专属目录，Android 13 起外部存储读写权限已失效。需要用户在系统设置里开启的只有 `REQUEST_INSTALL_PACKAGES`（版本更新）与 Android 17 起的 `ACCESS_LOCAL_NETWORK`（局域网同步），两者都不参与首屏渲染。
 
 **启动不因异常退出**：RN release 包默认把未捕获 JS 异常交给 `ReactHost.handleHostException` 并结束进程。`index.js` 用 `ErrorUtils.setGlobalHandler` 把异常写入 `src/app/fatalError.ts`，`src/app/Root.tsx` 订阅后渲染 `FatalErrorScreen`（错误信息、调用栈、发生时间、重试启动）；`StartupErrorBoundary` 捕获 render 与生命周期异常；`index.js` 对根组件的 require 再做一层 try/catch，bundle 加载期失败时挂载只依赖 `react-native` 的 `FatalErrorApp`。三层覆盖 bundle 加载、渲染、effect 三个阶段。
 

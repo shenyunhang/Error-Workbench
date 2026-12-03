@@ -41,7 +41,7 @@ npm run android
 
 ## 权限与启动
 
-启动路径只读取本机 SQLite 和已安装版本信息，不申请任何权限。`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE` 是安装即授予的普通权限；拍照通过系统相机 Intent、选图通过系统照片选择器，本应用不声明相机与存储权限。`REQUEST_INSTALL_PACKAGES` 与 Android 17 起的 `ACCESS_LOCAL_NETWORK` 需要在系统设置里开启，分别只影响版本更新与局域网同步。全部权限关闭时仍可打开 App、查看错题库、复习和导出备份。
+启动路径只读取本机 SQLite 和已安装版本信息，不申请任何权限。`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE` 是安装即授予的普通权限；拍照通过系统相机 Intent、选图通过系统照片选择器，不需要运行时相机授权。合并后的 Manifest 还包含依赖库声明的 `USE_BIOMETRIC` / `USE_FINGERPRINT`（`react-native-keychain`）与 `READ/WRITE_EXTERNAL_STORAGE`（`react-native-fs`）：App 不请求也不依赖它们，附件只写应用专属目录，且 Android 13 起外部存储读写权限已不再生效。`REQUEST_INSTALL_PACKAGES` 与 Android 17 起的 `ACCESS_LOCAL_NETWORK` 需要在系统设置里开启，分别只影响版本更新与局域网同步。全部权限关闭时仍可打开 App、查看错题库、复习和导出备份。
 
 设置页「权限与系统设置」逐项显示状态、用途与引导，首页在有建议开启项时显示非阻塞提示；只有用户点击时才发起授权或跳转系统设置，从系统设置返回时自动重新检测。录入、安装、同步入口在权限不可用时给出具体引导，不阻塞本地功能。
 
