@@ -1,0 +1,167 @@
+package cn.example.errorworkbench
+
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.WritableMap
+import java.io.File
+
+/**
+ * 用系统 DownloadManager 下载更新包。下载由系统进程承担，App 退到后台、
+ * 锁屏或进程被回收都会继续；App 回来后 JS 侧 query 结果并校验 SHA-256。
+ *
+ * 目标文件落在 getExternalFilesDir(null)/update/ 下，与 RNFS 的
+ * ExternalDirectoryPath/update 以及 FileProvider 的 external-files-path 一致，
+ * 不需要任何运行时存储权限，也不需要前台服务。
+ */
+@Suppress("DEPRECATION")
+class UpdateDownloadManagerModule(
+    private val reactContext: ReactApplicationContext,
+) : ReactContextBaseJavaModule(reactContext) {
+
+    override fun getName(): String = MODULE_NAME
+
+    private fun systemDownloadManager(): DownloadManager =
+        reactContext.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+
+    @ReactMethod
+    @Suppress("DEPRECATION")
+    fun enqueue(
+        url: String,
+        destinationSubPath: String,
+        wifiOnly: Boolean,
+        title: String,
+        description: String,
+        promise: Promise,
+    ) {
+        try {
+            val baseDirectory = reactContext.getExternalFilesDir(null)
+                ?: throw IllegalStateException("外部专属目录不可用")
+            val destination = File(baseDirectory, destinationSubPath)
+            destination.parentFile?.mkdirs()
+            if (destination.exists() && !destination.delete()) {
+                promise.reject("DOWNLOAD_ENQUEUE_FAILED", "无法替换旧更新包")
+                return
+            }
+
+            val request = DownloadManager.Request(Uri.parse(url)).apply {
+                setTitle(title)
+                setDescription(description)
+                setMimeType(APK_MIME_TYPE)
+                setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
+                )
+                setAllowedOverRoaming(false)
+                if (wifiOnly) {
+                    // 仅 WiFi：系统会在切到蜂窝网络时自动暂停，无需 App 在场。
+                    setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
+                } else {
+                    setAllowedNetworkTypes(
+                        DownloadManager.Request.NETWORK_WIFI or
+                            DownloadManager.Request.NETWORK_MOBILE,
+                    )
+                }
+                setDestinationInExternalFilesDir(reactContext, null, destinationSubPath)
+            }
+            promise.resolve(systemDownloadManager().enqueue(request).toDouble())
+        } catch (error: Exception) {
+            promise.reject("DOWNLOAD_ENQUEUE_FAILED", error.message, error)
+        }
+    }
+
+    /** App 在前台时轮询；查询不到记录返回 unknown，由 JS 侧清理挂起状态。 */
+    @ReactMethod
+    fun query(downloadId: Double, promise: Promise) {
+        try {
+            val cursor = systemDownloadManager()
+                .query(DownloadManager.Query().setFilterById(downloadId.toLong()))
+            if (cursor == null || !cursor.moveToFirst()) {
+                cursor?.close()
+                promise.resolve(buildStatus("unknown", 0.0, 0.0, "下载记录不存在"))
+                return
+            }
+            cursor.use {
+                val status = readInt(it, DownloadManager.COLUMN_STATUS)
+                val reason = readInt(it, DownloadManager.COLUMN_REASON)
+                val written = readLong(it, DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                val total = readLong(it, DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                promise.resolve(
+                    buildStatus(
+                        mapStatus(status),
+                        written.toDouble(),
+                        total.toDouble(),
+                        describeReason(reason),
+                    ),
+                )
+            }
+        } catch (error: Exception) {
+            promise.reject("DOWNLOAD_QUERY_FAILED", error.message, error)
+        }
+    }
+
+    /** 成功后移除系统下载记录；运行中调用等价于取消下载。 */
+    @ReactMethod
+    fun remove(downloadId: Double, promise: Promise) {
+        try {
+            promise.resolve(systemDownloadManager().remove(downloadId.toLong()) > 0)
+        } catch (error: Exception) {
+            promise.reject("DOWNLOAD_REMOVE_FAILED", error.message, error)
+        }
+    }
+
+    private fun readInt(cursor: android.database.Cursor, column: String): Int {
+        val index = cursor.getColumnIndex(column)
+        return if (index >= 0) cursor.getInt(index) else -1
+    }
+
+    private fun readLong(cursor: android.database.Cursor, column: String): Long {
+        val index = cursor.getColumnIndex(column)
+        return if (index >= 0) cursor.getLong(index) else 0L
+    }
+
+    private fun buildStatus(
+        state: String,
+        bytesWritten: Double,
+        totalBytes: Double,
+        reason: String,
+    ): WritableMap = Arguments.createMap().apply {
+        putString("state", state)
+        putDouble("bytesWritten", bytesWritten)
+        putDouble("totalBytes", totalBytes)
+        putString("reason", reason)
+    }
+
+    private fun mapStatus(status: Int): String = when (status) {
+        DownloadManager.STATUS_PENDING -> "pending"
+        DownloadManager.STATUS_RUNNING -> "running"
+        DownloadManager.STATUS_PAUSED -> "paused"
+        DownloadManager.STATUS_SUCCESSFUL -> "successful"
+        DownloadManager.STATUS_FAILED -> "failed"
+        else -> "unknown"
+    }
+
+    private fun describeReason(reason: Int): String = when (reason) {
+        DownloadManager.PAUSED_WAITING_TO_RETRY -> "等待重试"
+        DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "等待 WiFi"
+        DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "排队等待 WiFi"
+        DownloadManager.ERROR_CANNOT_RESUME -> "无法续传"
+        DownloadManager.ERROR_DEVICE_NOT_FOUND -> "存储空间不可用"
+        DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "目标文件已存在"
+        DownloadManager.ERROR_FILE_ERROR -> "文件写入失败"
+        DownloadManager.ERROR_HTTP_DATA_ERROR -> "HTTP 数据错误"
+        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "存储空间不足"
+        DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "重定向次数过多"
+        DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "HTTP 状态码异常"
+        else -> ""
+    }
+
+    companion object {
+        const val MODULE_NAME: String = "UpdateDownloadManager"
+        const val APK_MIME_TYPE: String = "application/vnd.android.package-archive"
+    }
+}

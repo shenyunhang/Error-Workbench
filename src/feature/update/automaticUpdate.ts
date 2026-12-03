@@ -79,6 +79,13 @@ export function describeInstallationResult(
         message: `更新包 SHA-256 不匹配，已删除。期望 ${result.expected.slice(0, 12)}…，实际 ${result.actual.slice(0, 12)}…`,
         keepRelease: true,
       };
+    case 'background-pending':
+      return {
+        phase: 'waiting',
+        message:
+          '更新包正在由系统下载器后台下载，可以退出 App；下载完成后回到前台会自动校验并唤起安装器',
+        keepRelease: true,
+      };
     default:
       return {
         phase: 'failed',

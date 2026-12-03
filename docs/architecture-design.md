@@ -95,7 +95,7 @@ RN 版本与工具链基线（<https://reactnative.dev/>、<https://reactnative.
 | 用途 | 方案 | 理由 |
 | --- | --- | --- |
 | 结构化数据 | `@op-engineering/op-sqlite`（JSI 同步 API，新架构兼容）为主；`expo-sqlite` 为备 | SQL 聚合便于统计；数据层统一封装在 `src/data/database/client.ts`，换绑定只改一个文件 |
-| 轻量设置 | `app_setting` 表（SQLite，与其他同步实体同源） | 仓库信息参与同步；`release_etag`、`current_version_code`、设备标识、`last_synchronization_at` 与全部 `local_automatic_*` 自动更新状态是本机状态，由 `isLocalOnlySetting()` 排除同步；`react-native-mmkv` 不作为当前实现的依赖 |
+| 轻量设置 | `app_setting` 表（SQLite，与其他同步实体同源） | 仓库信息参与同步；`release_etag`、`current_version_code`、设备标识、`last_synchronization_at`、全部 `local_automatic_*` 自动更新状态与 `local_background_update_download` 挂起下载状态是本机状态，由 `isLocalOnlySetting()` 排除同步；`react-native-mmkv` 不作为当前实现的依赖 |
 | API Key | `react-native-keychain`（Android Keystore / iOS Keychain） | 不写入 SQLite，不写入同步日志 |
 | 原图、裁切图、PDF 页图 | `react-native-fs`，按 SHA-256 内容寻址存 App 私有目录 | DB 只存相对路径与哈希 |
 | 加密与摘要 | `react-native-quick-crypto`（PBKDF2 / AES-GCM / SHA-256） | 局域网配对与载荷加密、APK 校验 |
@@ -312,11 +312,15 @@ error-workbench/
 
 **签名引导**：4 个 Secrets（`ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD`）齐备时使用正式 release keystore；未配置时 workflow 打印 `::warning::` 并退化到仓库内公开的 `debug.keystore`，让首个版本无需手工配置 Secrets 即可发布。退化签名在所有后续未配置 Secrets 的构建间保持一致，因此自更新覆盖安装仍然成立，但密钥公开意味着任何人都可用同一密钥签名 APK。正式分发前必须配置 Secrets，且切换 keystore 会导致旧版本无法覆盖升级、需要卸载重装（数据会丢失），所以切换只能发生在首个正式版本之前。
 
-**检查**：自动检查由 `src/app/useAutomaticUpdate.ts` 驱动，触发点是冷启动（等 `initializeDatabase()` 与真实 `versionCode` 就绪后）、`AppState` 回到 active、以及前台每 5 分钟轮询；是否真的发请求由 `shouldRunAutomaticCheck()` 节流，默认间隔 12 小时、硬下限 30 分钟，上次失败时 1 小时重试。用户点「立即检查」传 `forced=true` 绕过开关与节流。请求 `GET /repos/{owner}/{repo}/releases/latest`，携带 `If-None-Match`（ETag）做条件请求，并用 `X-GitHub-Api-Version` 固定 API 版本。公开仓库未认证请求限流为 60 次/小时、按 IP 计（<https://docs.github.com/zh/github-ae@latest/rest/overview/rate-limits-for-the-rest-api>），因此需要缓存与频率上限；不要在每个页面都检查。403/429 时显示「检查失败」而非「已是最新版」。配置存在 `local_automatic_*` 系列键，不参与局域网同步。
+**检查**：自动检查由 `src/app/useAutomaticUpdate.ts` 驱动，触发点是冷启动（等 `initializeDatabase()` 与真实 `versionCode` 就绪后）、`AppState` 回到 active、以及前台每 5 分钟轮询；是否真的发请求由 `shouldRunAutomaticCheck()` 节流，默认间隔 12 小时、硬下限 30 分钟，上次失败时 1 小时重试。冷启动与回前台会先恢复挂起的系统下载（见下一段），没有挂起任务才进入检查流程。用户点「立即检查」传 `forced=true` 绕过开关与节流。请求 `GET /repos/{owner}/{repo}/releases/latest`，携带 `If-None-Match`（ETag）做条件请求，并用 `X-GitHub-Api-Version` 固定 API 版本。公开仓库未认证请求限流为 60 次/小时、按 IP 计（<https://docs.github.com/zh/github-ae@latest/rest/overview/rate-limits-for-the-rest-api>），因此需要缓存与频率上限；不要在每个页面都检查。403/429 时显示「检查失败」而非「已是最新版」。配置存在 `local_automatic_*` 系列键，不参与局域网同步。
 
-**自动下载**：`src/feature/update/autoUpdatePolicy.ts` 为纯策略层，`automaticUpdate.ts` 为依赖注入的编排器。默认自动下载且仅 WiFi；Android 原生 `ApkInstallerModule.getNetworkConnectionType()` 用 `ConnectivityManager` + `NetworkCapabilities` 判断 WiFi / 蜂窝 / 离线（只依赖已声明的 `ACCESS_NETWORK_STATE`），识别失败归一化为 `unknown` 并放行，避免原生模块缺失导致停摆。发现新版本且不满足下载条件时把 Release 留在首页，由用户手动下载或「跳过此版本」；跳过只作用于该 `versionCode`，更高版本仍提醒。`downloadAndInstall()` 在下载前先校验本地已存在 APK 的 SHA-256，命中则复用，避免重试时重复下载上百 MB。编排器每次检查后只回写时间戳与失败标记，不回写开关字段，防止长时间下载期间覆盖用户在设置页的新选择。
+**自动下载**：`src/feature/update/autoUpdatePolicy.ts` 为纯策略层，`automaticUpdate.ts` 为依赖注入的编排器。默认自动下载且仅 WiFi；Android 原生 `ApkInstallerModule.getNetworkConnectionType()` 用 `ConnectivityManager` + `NetworkCapabilities` 判断 WiFi / 蜂窝 / 离线（只依赖已声明的 `ACCESS_NETWORK_STATE`），识别失败归一化为 `unknown` 并放行，避免原生模块缺失导致停摆。发现新版本且不满足下载条件时把 Release 留在设置页，由用户手动下载或「跳过此版本」；跳过只作用于该 `versionCode`，更高版本仍提醒。`downloadAndInstall()` 在下载前先校验本地已存在 APK 的 SHA-256，命中则复用，避免重试时重复下载上百 MB。编排器每次检查后只回写时间戳与失败标记，不回写开关字段，防止长时间下载期间覆盖用户在设置页的新选择。
 
-**下载与安装**：APK 下载到 `getExternalFilesDir('update')`（Android 10+ 无需存储权限，卸载自动清理）；校验 SHA-256 与 `versionCode`；AndroidManifest 声明 `REQUEST_INSTALL_PACKAGES`，用 `FileProvider`（`exported=false`，authority 与 applicationId 一致）生成 `content://` URI，`ACTION_VIEW` + `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION` 唤起系统安装器；Android 8.0+ 需引导用户授予「安装未知应用」。安装动作由 `src/platform/` 下的 Android 原生模块暴露给 TS。失败降级为跳转 Release 页面手动下载。
+**后台下载**：`src/feature/update/updateFlow.ts` 的 `installApplicationUpdate()` 把自动下载与手动下载统一交给 `backgroundApkDownload.ts` 的 `downloadAndInstallInBackground()`。原生 `UpdateDownloadManagerModule.kt` 提供 `enqueue` / `query` / `remove`：`DownloadManager.Request` 用 `setDestinationInExternalFilesDir(context, null, "update/<apk>")` 落到与 `RNFS.ExternalDirectoryPath/update` 一致的位置，`wifiOnly` 时 `setAllowedNetworkTypes(NETWORK_WIFI)` 让系统在切到蜂窝网络时自动暂停，`setNotificationVisibility(VISIBILITY_VISIBLE_NOTIFY_COMPLETED)` 由系统下载器显示进度与完成通知。下载在系统进程里进行，App 退到后台、锁屏或进程被回收都会继续；不需要前台服务，也不需要 `FOREGROUND_SERVICE` / `POST_NOTIFICATIONS` 授权。`src/platform/systemDownloadManager.ts` 负责桥接与状态归一化，原生模块缺失或入队失败时回退到 RNFS 前台下载。
+
+`backgroundDownloadState.ts` 是不含原生依赖的纯状态层：`local_background_update_download` 保存 `downloadId`、`release`、`destinationSubPath`、`wifiOnly` 与 `enqueuedAt`，`local_` 前缀由 `isLocalOnlySetting()` 排除局域网同步；解析严格校验字段类型与路径前缀，拒绝坏 JSON 与路径穿越。`useAutomaticUpdate.ts` 在冷启动和回前台先读挂起状态再走常规检查，同一版本直接附着既有下载（不重复入队）、换版本就取消旧任务、失败最多重新入队两次；单次前台轮询最多等 1 小时，超时返回 `background-pending` 但保留挂起状态供下次恢复。`describeInstallationResult()` 把该状态翻译成「可以退出 App」的提示。
+
+**下载与安装**：APK 落到 `getExternalFilesDir(null)/update/`（Android 10+ 无需存储权限，卸载自动清理）；两条下载路径共用 `verifyDownloadedApkAndInstall()`，先算 SHA-256 再装，后台下载在 App 进程被回收后完成时也必须重算。AndroidManifest 声明 `REQUEST_INSTALL_PACKAGES`，用 `FileProvider`（`exported=false`，authority 与 applicationId 一致）生成 `content://` URI，`ACTION_VIEW` + `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION` 唤起系统安装器；Android 8.0+ 需引导用户授予「安装未知应用」。后台下载完成只落成 APK，安装器不会在后台弹出，只在 App 回到前台时唤起。安装动作由 `src/platform/` 下的 Android 原生模块暴露给 TS。失败降级为跳转 Release 页面手动下载。
 
 **硬约束**：更新包必须与已安装版本使用同一签名证书，否则覆盖安装失败。调试包与正式包签名不同，不能直接覆盖；更换 keystore 意味着设备必须卸载重装，本地数据会丢失。keystore 与密码只能放 GitHub Secrets，不入库（仓内 `debug.keystore` 是模板自带的公开引导密钥，不是正式签名材料）。
 
@@ -469,7 +473,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | Android 首期 | 复习队列 | SM-2 简化排程、重做判定 | 到期题目准时进入今日队列 | 已实现 |
 | Android 首期 | 局域网同步（临时服务） | 协议 v2 发现、一次配对、数据 + 配置 + 凭据同步、字段级 LWW 冲突合并、前台自动循环 | 两端前台同步后记录数、附件哈希与 API Key 一致 | 已实现 |
 | Android 首期 | Provider 配置 | base_url、模型、温度、Prompt 模板、Key 存钥匙串；明文显示、剪贴板导入导出 | 配置与 Key 默认一起同步，剪贴板 JSON 可被另一台设备导入 | 已实现 |
-| Android 首期 | Android 自更新 | 检查、下载、校验、安装、降级 | 真机完成一次低版本→高版本覆盖升级且数据保留 | 已实现（模拟器验证） |
+| Android 首期 | Android 自更新 | 检查、后台下载、恢复挂起任务、校验、安装、降级 | 下载中退出 App 仍完成，回前台自动校验并唤起安装器；低版本→高版本覆盖升级且数据保留 | 已实现（模拟器验证） |
+| Android 首期 | 系统下载器后台下载 | `DownloadManager` 入队 / 查询 / 移除、`local_` 挂起状态、同版本复用、失败重试、原生缺失回退 RNFS | 切后台或进程回收后包仍在，WiFi-only 由系统约束，不新增运行时权限 | 已实现；双设备与真机待复核 |
 | Android 首期 | 本地备份导出/导入 | 单文件 JSON 归档：可同步记录 + 附件 base64 + 整包 SHA-256 校验；导入按 LWW 合并 | 无账号体系下，导出包可在新设备完整恢复 | 已实现 |
 | Android 首期 | 云端模型连通性测试与录入前置检查 | 极短文本探测 + 失败分类；打开相机前只读检查配置，失败保留照片转手动录入 | 未配置时拍照后仍进入校对页 | 已实现 |
 | P1 | 举一反三变式题 | 云端生成 + 作答记录 | 生成结果可关联原题 | 已实现 |

@@ -7,7 +7,14 @@ import {
   type AutomaticUpdateDependencies,
 } from '../feature/update/automaticUpdate';
 import { FOREGROUND_POLL_INTERVAL_MILLISECONDS } from '../feature/update/autoUpdatePolicy';
-import type { UpdateProgress } from '../feature/update/androidUpdater';
+import type {
+  UpdateInstallationResult,
+  UpdateProgress,
+} from '../feature/update/androidUpdater';
+import {
+  downloadAndInstallInBackground,
+  readPendingBackgroundDownload,
+} from '../feature/update/backgroundApkDownload';
 import type { ReleaseInformation } from '../feature/update/releaseClient';
 import {
   checkForApplicationUpdate,
@@ -95,6 +102,20 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     [],
   );
 
+  const applyInstallResult = useCallback(
+    (result: UpdateInstallationResult, target: ReleaseInformation) => {
+      const summary = describeInstallationResult(result);
+      setPhase(summary.phase);
+      setMessage(summary.message);
+      if (summary.keepRelease) {
+        setCurrentRelease(target);
+      } else {
+        setCurrentRelease(null);
+      }
+    },
+    [setCurrentRelease],
+  );
+
   const run = useCallback(
     async (forced: boolean): Promise<void> => {
       if (!enabled || busyRef.current) {
@@ -130,17 +151,9 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
               describeAwaitingReason(outcome.reason, outcome.release.versionName),
             );
             break;
-          case 'install-result': {
-            const summary = describeInstallationResult(outcome.result);
-            setPhase(summary.phase);
-            setMessage(summary.message);
-            if (!summary.keepRelease) {
-              setCurrentRelease(null);
-            } else {
-              setCurrentRelease(outcome.release);
-            }
+          case 'install-result':
+            applyInstallResult(outcome.result, outcome.release);
             break;
-          }
         }
       } catch (error) {
         setPhase('failed');
@@ -151,35 +164,76 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
         busyRef.current = false;
       }
     },
-    [buildDependencies, enabled, setCurrentRelease],
+    [applyInstallResult, buildDependencies, enabled, setCurrentRelease],
+  );
+
+  /**
+   * 冷启动 / 回前台先恢复挂起的系统下载：进程可能在上次下载途中被回收，
+   * 而 DownloadManager 已经把包下完，这里重新附着、校验并唤起安装器。
+   * 没有挂起任务时才走常规的节流检查。
+   */
+  const resume = useCallback(
+    async (forced: boolean): Promise<void> => {
+      if (!enabled || busyRef.current) {
+        return;
+      }
+      const pending = readPendingBackgroundDownload();
+      if (pending === null) {
+        await run(forced);
+        return;
+      }
+      busyRef.current = true;
+      setPhase('downloading');
+      setCurrentRelease(pending.release);
+      setProgressPercent(null);
+      setMessage(null);
+      try {
+        const result = await downloadAndInstallInBackground(pending.release, {
+          wifiOnly: pending.wifiOnly,
+          onProgress: progress => {
+            setPhase('downloading');
+            setProgressPercent(toProgressPercent(progress));
+          },
+        });
+        applyInstallResult(result, pending.release);
+      } catch (error) {
+        setPhase('failed');
+        setMessage(
+          error instanceof Error ? error.message : '恢复后台下载失败',
+        );
+      } finally {
+        busyRef.current = false;
+      }
+    },
+    [applyInstallResult, enabled, run, setCurrentRelease],
   );
 
   useEffect(() => {
     if (!enabled) {
       return undefined;
     }
-    run(false).catch(error => {
+    resume(false).catch(error => {
       setMessage(error instanceof Error ? error.message : '自动更新流程异常');
     });
     const subscription = AppState.addEventListener('change', nextState => {
       if (nextState === 'active') {
-        run(false).catch(() => undefined);
+        resume(false).catch(() => undefined);
       }
     });
     const timer = setInterval(() => {
-      run(false).catch(() => undefined);
+      resume(false).catch(() => undefined);
     }, FOREGROUND_POLL_INTERVAL_MILLISECONDS);
     return () => {
       subscription.remove();
       clearInterval(timer);
     };
-  }, [enabled, run]);
+  }, [enabled, resume]);
 
   const checkNow = useCallback(() => {
-    run(true).catch(error => {
+    resume(true).catch(error => {
       setMessage(error instanceof Error ? error.message : '检查更新失败');
     });
-  }, [run]);
+  }, [resume]);
 
   const installNow = useCallback(() => {
     const target = releaseRef.current;

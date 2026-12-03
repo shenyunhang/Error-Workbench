@@ -1,6 +1,8 @@
 import { getSetting, setSetting } from '../../data/database/repository';
 import { getInstalledVersionCode } from '../../platform/androidInstaller';
-import { downloadAndInstall, type UpdateInstallationResult, type UpdateProgress } from './androidUpdater';
+import type { UpdateInstallationResult, UpdateProgress } from './androidUpdater';
+import { downloadAndInstallInBackground } from './backgroundApkDownload';
+import { readAutomaticUpdatePreferences } from './automaticUpdateStorage';
 import {
   checkLatestRelease,
   type ReleaseCheckResult,
@@ -31,11 +33,16 @@ export async function checkForApplicationUpdate(): Promise<ReleaseCheckResult> {
   return result;
 }
 
+/**
+ * 自动与手动下载都走系统下载器：交给 DownloadManager 后可以退出 App，
+ * 回来时从挂起状态恢复并自动校验、唤起安装器。原生模块缺失时内部回退 RNFS。
+ */
 export async function installApplicationUpdate(
   release: ReleaseInformation,
   onProgress?: (progress: UpdateProgress) => void,
 ): Promise<UpdateInstallationResult> {
-  return downloadAndInstall(release, onProgress);
+  const wifiOnly = readAutomaticUpdatePreferences().downloadOnlyOnWifi;
+  return downloadAndInstallInBackground(release, { wifiOnly, onProgress });
 }
 
 export function describeReleaseCheckResult(

@@ -9,8 +9,8 @@ export function describeAutomaticUpdatePhase(
   }
   if (automaticUpdate.phase === 'downloading') {
     return automaticUpdate.progressPercent === null
-      ? '正在下载更新包…'
-      : `正在下载更新包… ${automaticUpdate.progressPercent}%`;
+      ? '正在后台下载更新包…'
+      : `正在后台下载更新包… ${automaticUpdate.progressPercent}%`;
   }
   if (automaticUpdate.release !== null) {
     return `发现 ${automaticUpdate.release.versionName}（${automaticUpdate.release.tagName}）`;

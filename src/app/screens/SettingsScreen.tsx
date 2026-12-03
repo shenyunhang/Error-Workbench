@@ -572,7 +572,7 @@ export default function SettingsScreen({
         />
         <ToggleRow
           label="发现新版本后自动下载"
-          description="关闭后只在本页提示，由你手动点下载"
+          description="交给系统下载器在后台下载，退出 App 或锁屏也会继续；关闭后只在本页提示，由你手动点下载"
           value={automaticUpdatePreferences.automaticDownloadEnabled}
           onValueChange={value =>
             handleAutomaticUpdateChange({ automaticDownloadEnabled: value })
@@ -581,7 +581,7 @@ export default function SettingsScreen({
         />
         <ToggleRow
           label="仅在 WiFi 下自动下载"
-          description="APK 约百 MB，蜂窝网络下会等待 WiFi；已下载且校验通过的包会复用，不重复下载"
+          description="APK 约百 MB，约束由系统下载器执行，切到蜂窝网络会自动暂停并等待 WiFi；已下载且校验通过的包会复用，不重复下载"
           value={automaticUpdatePreferences.downloadOnlyOnWifi}
           onValueChange={value =>
             handleAutomaticUpdateChange({ downloadOnlyOnWifi: value })
@@ -678,6 +678,9 @@ export default function SettingsScreen({
         onPress={handleClearSkippedVersion}
         tone="secondary"
       />
+      <MessageText isDarkMode={isDarkMode}>
+        下载由系统下载器承担，App 里没有后台常驻服务，也不额外申请权限；回到前台会自动继续，下载完成后重新校验 SHA-256 并唤起系统安装器。
+      </MessageText>
       <MessageText isDarkMode={isDarkMode}>
         Android 不允许静默安装：自动流程的终点是校验 SHA-256 后唤起系统安装器，仍需在系统弹窗里确认。更新包必须与已装版本使用同一签名，否则无法覆盖安装。
       </MessageText>

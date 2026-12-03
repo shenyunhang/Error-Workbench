@@ -232,4 +232,14 @@ describe('安装结果到界面状态', () => {
     expect(summary.keepRelease).toBe(true);
     expect(summary.message).toContain('SHA-256 不匹配');
   });
+
+  it('后台下载仍在继续时提示可退出 App，并保留 Release 供恢复', () => {
+    const summary = describeInstallationResult({
+      status: 'background-pending',
+    });
+    expect(summary.phase).toBe('waiting');
+    expect(summary.keepRelease).toBe(true);
+    expect(summary.message).toContain('后台下载');
+    expect(summary.message).toContain('回到前台');
+  });
 });

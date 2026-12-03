@@ -69,5 +69,10 @@ describe('设置页自动更新状态文案', () => {
         makeState({ phase: 'downloading', progressPercent: null }),
       ),
     ).not.toContain('%');
+    expect(
+      describeAutomaticUpdatePhase(
+        makeState({ phase: 'downloading', progressPercent: 42 }),
+      ),
+    ).toContain('后台下载');
   });
 });

@@ -5,6 +5,7 @@ import {
   openUnknownSourcesSettings,
 } from '../../platform/androidInstaller';
 import type { ReleaseInformation } from './releaseClient';
+import { extractApkFileName } from './backgroundDownloadState';
 
 export const UPDATE_DIRECTORY = `${RNFS.ExternalDirectoryPath}/update`;
 
@@ -12,6 +13,8 @@ export type UpdateInstallationResult =
   | { status: 'installed' }
   | { status: 'permission-required' }
   | { status: 'checksum-mismatch'; expected: string; actual: string }
+  /** 系统下载器仍在后台下载，本次前台轮询让出，挂起状态保留。 */
+  | { status: 'background-pending' }
   | { status: 'download-failed'; message: string };
 
 export interface UpdateProgress {
@@ -21,12 +24,6 @@ export interface UpdateProgress {
 
 function buildApkPath(fileName: string): string {
   return `${UPDATE_DIRECTORY}/${fileName}`;
-}
-
-function extractApkFileName(downloadUrl: string): string {
-  const pathname = downloadUrl.split('?')[0];
-  const fileName = pathname.slice(pathname.lastIndexOf('/') + 1);
-  return fileName.endsWith('.apk') ? fileName : 'error-workbench-update.apk';
 }
 
 /**
@@ -85,12 +82,31 @@ export async function downloadAndInstall(
     onProgress?.({ bytesWritten: 1, totalBytes: 1 });
   }
 
-  const actualSha256 = await RNFS.hash(apkPath, 'sha256');
-  if (actualSha256.toLowerCase() !== release.sha256.toLowerCase()) {
-    await RNFS.unlink(apkPath);
+  return verifyDownloadedApkAndInstall(apkPath, release.sha256);
+}
+
+/**
+ * 前台 RNFS 下载与系统 DownloadManager 后台下载共用同一道校验 + 安装关口。
+ * 后台下载可能在 App 进程被回收后完成，回来时仍要重新算一次 SHA-256。
+ */
+export async function verifyDownloadedApkAndInstall(
+  apkPath: string,
+  expectedSha256: string,
+): Promise<UpdateInstallationResult> {
+  let actualSha256: string;
+  try {
+    actualSha256 = await RNFS.hash(apkPath, 'sha256');
+  } catch (error) {
+    return {
+      status: 'download-failed',
+      message: error instanceof Error ? error.message : '更新包校验失败',
+    };
+  }
+  if (actualSha256.toLowerCase() !== expectedSha256.toLowerCase()) {
+    await RNFS.unlink(apkPath).catch(() => undefined);
     return {
       status: 'checksum-mismatch',
-      expected: release.sha256,
+      expected: expectedSha256,
       actual: actualSha256,
     };
   }
