@@ -30,6 +30,7 @@ import {
   TextField,
   usePalette,
 } from '../components';
+import { computeImageDisplayHeight } from '../../feature/capture/imageDisplay';
 import { applicationStyles } from '../styles';
 
 interface ProblemDetailScreenProps {
@@ -110,6 +111,39 @@ export default function ProblemDetailScreen({
   const [conversations, setConversations] = useState<AiConversationRecord[]>(
     [],
   );
+  const [attachmentDimensions, setAttachmentDimensions] = useState<{
+    width: number;
+    height: number;
+  } | null>(null);
+  const [imageSurfaceWidth, setImageSurfaceWidth] = useState(1);
+  const attachmentPath = detail?.attachments.find(
+    entry => entry.relativePath.length > 0,
+  )?.relativePath;
+
+  // 详情页也要按原图比例显示，否则框与照片会落在两套坐标系里。
+  useEffect(() => {
+    if (attachmentPath === undefined) {
+      setAttachmentDimensions(null);
+      return undefined;
+    }
+    let isMounted = true;
+    Image.getSize(
+      `file://${resolveAttachmentAbsolutePath(attachmentPath)}`,
+      (width, height) => {
+        if (isMounted) {
+          setAttachmentDimensions({ width, height });
+        }
+      },
+      () => {
+        if (isMounted) {
+          setAttachmentDimensions(null);
+        }
+      },
+    );
+    return () => {
+      isMounted = false;
+    };
+  }, [attachmentPath]);
 
   const refreshExtra = useCallback(() => {
     try {
@@ -289,6 +323,11 @@ export default function ProblemDetailScreen({
   );
   const boundingBox =
     attachment === undefined ? null : parseBoundingBox(attachment.boundingBox);
+  const imageDisplayHeight = computeImageDisplayHeight(
+    imageSurfaceWidth,
+    attachmentDimensions?.width ?? null,
+    attachmentDimensions?.height ?? null,
+  );
 
   return (
     <ScrollView
@@ -372,13 +411,20 @@ export default function ProblemDetailScreen({
           ) : null}
 
           {attachment !== undefined ? (
-            <View style={applicationStyles.cropSurface}>
+            <View
+              style={[
+                applicationStyles.cropSurface,
+                { height: imageDisplayHeight },
+              ]}
+              onLayout={event =>
+                setImageSurfaceWidth(event.nativeEvent.layout.width)
+              }>
               <Image
                 source={{
                   uri: `file://${resolveAttachmentAbsolutePath(attachment.relativePath)}`,
                 }}
                 style={applicationStyles.attachmentImage}
-                resizeMode="contain"
+                resizeMode="stretch"
               />
               {boundingBox !== null ? (
                 <View

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   SafeAreaView,
   Text,
@@ -63,6 +63,12 @@ export default function WorkbenchApp() {
     useState<ActiveConversation | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isCapturing, setIsCapturing] = useState(false);
+  const [captureElapsedSeconds, setCaptureElapsedSeconds] = useState(0);
+  const [canCancelCapture, setCanCancelCapture] = useState(false);
+  const [capturePhase, setCapturePhase] = useState<
+    'idle' | 'camera' | 'cloud' | 'quick'
+  >('idle');
+  const captureControllerRef = useRef<AbortController | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [initializationError, setInitializationError] = useState<string | null>(
     null,
@@ -95,6 +101,28 @@ export default function WorkbenchApp() {
 
   const automaticUpdate = useAutomaticUpdate(startupReady);
 
+  // 识别等待期间每秒刷新已用时，让用户知道请求仍在进行、还剩多少上限。
+  useEffect(() => {
+    if (!isCapturing) {
+      setCaptureElapsedSeconds(0);
+      return undefined;
+    }
+    const startedAt = Date.now();
+    const timer = setInterval(() => {
+      setCaptureElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isCapturing]);
+
+  const handleCancelCapture = useCallback(() => {
+    const controller = captureControllerRef.current;
+    if (controller === null) {
+      return;
+    }
+    controller.abort();
+    setMessage('正在取消识别…');
+  }, []);
+
   const handleCapture = useCallback(
     async (
       source: CaptureSource,
@@ -102,6 +130,10 @@ export default function WorkbenchApp() {
       scope: CaptureScope,
     ) => {
       setIsCapturing(true);
+      setCapturePhase('camera');
+      const controller = new AbortController();
+      captureControllerRef.current = controller;
+      setCanCancelCapture(true);
       try {
         // 配置检查放在打开相机之前：没配置时不再让用户白拍一张。
         const cloudStatus = await inspectCloudConfiguration();
@@ -111,28 +143,39 @@ export default function WorkbenchApp() {
             setActiveTab('settings');
             return;
           }
+          setCapturePhase('quick');
           setMessage('正在识别并直接入库…');
-          const result = await captureAndStoreAllProblems(source, scope);
+          const result = await captureAndStoreAllProblems(
+            source,
+            scope,
+            controller.signal,
+          );
           setMessage(`已直接录入 ${result.problemIdentifiers.length} 道题`);
           notifyDataChanged();
           return;
         }
         if (!cloudStatus.isReady) {
+          setCanCancelCapture(false);
           setMessage('正在打开相机…将进入手动录入（照片会保留）');
           const batch = await captureManualProblemCandidates(source, scope);
           setCaptureBatch(batch);
           setMessage(null);
           return;
         }
+        setCapturePhase('cloud');
         setMessage('正在调用云端模型分割并识别题目…');
         const batch = await captureProblemCandidates(source, undefined, {
           scope,
+          signal: controller.signal,
         });
         setCaptureBatch(batch);
         setMessage(null);
       } catch (error) {
         setMessage(error instanceof Error ? error.message : '录入失败');
       } finally {
+        captureControllerRef.current = null;
+        setCanCancelCapture(false);
+        setCapturePhase('idle');
         setIsCapturing(false);
       }
     },
@@ -142,6 +185,7 @@ export default function WorkbenchApp() {
   const handleManualCapture = useCallback(
     async (source: CaptureSource, scope: CaptureScope) => {
       setIsCapturing(true);
+      setCapturePhase('camera');
       setMessage('正在打开相机…手动录入不会调用云端模型');
       try {
         const batch = await captureManualProblemCandidates(source, scope);
@@ -150,6 +194,7 @@ export default function WorkbenchApp() {
       } catch (error) {
         setMessage(error instanceof Error ? error.message : '录入失败');
       } finally {
+        setCapturePhase('idle');
         setIsCapturing(false);
       }
     },
@@ -261,6 +306,10 @@ export default function WorkbenchApp() {
           <HomeScreen
             isDarkMode={isDarkMode}
             isCapturing={isCapturing}
+            captureElapsedSeconds={captureElapsedSeconds}
+            capturePhase={capturePhase}
+            canCancelCapture={canCancelCapture}
+            onCancelCapture={handleCancelCapture}
             refreshVersion={refreshVersion}
             onCapture={handleCapture}
             onManualCapture={handleManualCapture}

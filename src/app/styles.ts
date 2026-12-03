@@ -100,7 +100,8 @@ export const applicationStyles = StyleSheet.create({
     textAlign: 'center',
   },
   logLine: { fontSize: 12, lineHeight: 18 },
-  attachmentImage: { width: '100%', height: 240, borderRadius: 8 },
+  // 高度由外层 cropSurface 决定：图片必须与题界容器完全重合，不能少 20dp。
+  attachmentImage: { width: '100%', height: '100%', borderRadius: 8 },
   boundingBox: {
     position: 'absolute',
     borderWidth: 2,

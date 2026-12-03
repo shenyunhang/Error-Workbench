@@ -16,6 +16,7 @@ import {
   type EditableProblemCandidate,
 } from '../../feature/capture/capturePipeline';
 import { extractProblemItems } from '../../feature/capture/problemSplitting';
+import { computeImageDisplayHeight } from '../../feature/capture/imageDisplay';
 import {
   BOUNDING_BOX_NUDGE_STEP,
   formatBoundingBox,
@@ -72,10 +73,15 @@ export default function CaptureReviewScreen({
   const [isCommitting, setIsCommitting] = useState(false);
   const [draftBox, setDraftBox] = useState<NormalizedBoundingBox | null>(null);
   const [surfaceSize, setSurfaceSize] = useState({ width: 1, height: 1 });
+  const [redrawTargetIdentifier, setRedrawTargetIdentifier] = useState<
+    string | null
+  >(null);
   const startPoint = useRef<Point | null>(null);
   const surfaceSizeRef = useRef(surfaceSize);
   const draftBoxRef = useRef<NormalizedBoundingBox | null>(null);
+  const redrawTargetRef = useRef<string | null>(null);
   surfaceSizeRef.current = surfaceSize;
+  redrawTargetRef.current = redrawTargetIdentifier;
 
   const assignDraftBox = useCallback((box: NormalizedBoundingBox | null) => {
     draftBoxRef.current = box;
@@ -108,9 +114,28 @@ export default function CaptureReviewScreen({
       },
       onPanResponderRelease: () => {
         const box = draftBoxRef.current;
+        const redrawIdentifier = redrawTargetRef.current;
         startPoint.current = null;
         assignDraftBox(null);
         if (box === null || box.width < 0.03 || box.height < 0.02) {
+          return;
+        }
+        if (redrawIdentifier !== null) {
+          // 云端给的框位置不对时，直接在图片上拖一个新框替换，不用重填题干。
+          setCandidates(current =>
+            current.map(candidate =>
+              candidate.localIdentifier === redrawIdentifier
+                ? {
+                    ...candidate,
+                    boundingBox: box,
+                    boundingBoxIsEstimated: false,
+                    isSelected: true,
+                  }
+                : candidate,
+            ),
+          );
+          setRedrawTargetIdentifier(null);
+          setMessage('已更新这道题的题界');
           return;
         }
         setCandidates(current => [...current, createManualCandidate(box)]);
@@ -125,9 +150,20 @@ export default function CaptureReviewScreen({
   const handleSurfaceLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
     if (width > 0 && height > 0) {
-      setSurfaceSize({ width, height });
+      setSurfaceSize(current =>
+        current.width === width && current.height === height
+          ? current
+          : { width, height },
+      );
     }
   }, []);
+
+  // 按原图宽高比决定显示高度：图片、题界、拖拽手势三者共用同一个容器。
+  const displayHeight = computeImageDisplayHeight(
+    surfaceSize.width,
+    batch.asset.width,
+    batch.asset.height,
+  );
 
   const updateCandidate = useCallback(
     (
@@ -171,6 +207,27 @@ export default function CaptureReviewScreen({
       );
     },
     [],
+  );
+
+  const handleStartRedraw = useCallback((identifier: string) => {
+    setRedrawTargetIdentifier(identifier);
+    setMessage('请在上方照片里拖出这道题的新题界；拖完会自动替换原框。');
+  }, []);
+
+  const handleCancelRedraw = useCallback(() => {
+    setRedrawTargetIdentifier(null);
+    setMessage(null);
+  }, []);
+
+  const handleClearBoundingBox = useCallback(
+    (identifier: string) => {
+      updateCandidate(identifier, {
+        boundingBox: null,
+        boundingBoxIsEstimated: false,
+      });
+      setMessage('已清除这道题的题界，题干与答案仍保留');
+    },
+    [updateCandidate],
   );
 
   const handleSplitCandidate = useCallback((identifier: string) => {
@@ -314,11 +371,16 @@ export default function CaptureReviewScreen({
         ) : null}
       </Card>
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-        勾选并填好题干后才会入库。图片按拉伸方式铺满，框位置为归一化坐标，可用下面的按钮做 0.01 精度微调。
+        勾选并填好题干后才会入库。照片按原图比例显示，橙框是云端给出的归一化题界；倾斜或翻拍照片里模型定位常不准，点「重画题界」在照片上拖一次即可替换。
       </Text>
+      {redrawTargetIdentifier !== null ? (
+        <MessageText isDarkMode={isDarkMode} tone="error">
+          重画题界中：请在上方照片里拖出新的矩形框。
+        </MessageText>
+      ) : null}
 
       <View
-        style={applicationStyles.cropSurface}
+        style={[applicationStyles.cropSurface, { height: displayHeight }]}
         onLayout={handleSurfaceLayout}>
         <Image
           source={{
@@ -370,9 +432,34 @@ export default function CaptureReviewScreen({
           ) : null}
           {candidate.boundingBoxIsEstimated ? (
             <MessageText isDarkMode={isDarkMode} tone="error">
-              题界是自动拆分后估算的，位置可能不准；请在图片上重新拖框，或用下面的按钮微调。
+              题界是自动拆分后估算的，位置可能不准；点「重画题界」在照片上拖一次即可修正。
             </MessageText>
           ) : null}
+          <View style={applicationStyles.compactButtonRow}>
+            <CompactButton
+              label={
+                redrawTargetIdentifier === candidate.localIdentifier
+                  ? '正在重画…'
+                  : '重画题界'
+              }
+              onPress={() => handleStartRedraw(candidate.localIdentifier)}
+              isActive={redrawTargetIdentifier === candidate.localIdentifier}
+              isDarkMode={isDarkMode}
+            />
+            <CompactButton
+              label="清除题界"
+              onPress={() => handleClearBoundingBox(candidate.localIdentifier)}
+              disabled={candidate.boundingBox === null}
+              isDarkMode={isDarkMode}
+            />
+            {redrawTargetIdentifier === candidate.localIdentifier ? (
+              <CompactButton
+                label="取消重画"
+                onPress={handleCancelRedraw}
+                isDarkMode={isDarkMode}
+              />
+            ) : null}
+          </View>
           <View style={applicationStyles.compactButtonRow}>
             <CompactButton
               label="拆分此候选"

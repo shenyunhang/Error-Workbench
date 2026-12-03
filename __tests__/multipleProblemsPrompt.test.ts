@@ -4,9 +4,9 @@ import {
   buildMultipleProblemsUserPrompt,
 } from '../src/feature/artificial_intelligence/prompts';
 
-describe('第四版整页多题识别提示词', () => {
-  it('版本号升到 4，已入库结果可据此追溯', () => {
-    expect(PROMPT_VERSION).toBe('4');
+describe('第五版整页多题识别提示词', () => {
+  it('版本号升到 5，已入库结果可据此追溯', () => {
+    expect(PROMPT_VERSION).toBe('5');
   });
 
   it('系统提示明确最小判分单位、逐格题界与禁止合并', () => {
@@ -17,6 +17,15 @@ describe('第四版整页多题识别提示词', () => {
     expect(prompt).toContain('不要给整页的大框');
     expect(prompt).toContain('isIncorrect');
     expect(prompt).toContain('groupTitle');
+  });
+
+  it('明确要求归一化小数坐标，并禁止把页边横线当成题目区域', () => {
+    const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
+    expect(prompt).toContain('0 到 1 的归一化小数');
+    expect(prompt).toContain('禁止使用百分比、像素或 0 到 1000 的整数网格');
+    expect(prompt).toContain('不要给只框住一条下划线的小框');
+    expect(prompt).toContain('倾斜拍摄');
+    expect(prompt).toContain('以缩短生成时间');
   });
 
   it('只收错题口径明确排除答对的项目', () => {

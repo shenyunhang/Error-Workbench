@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Text, TouchableOpacity } from 'react-native';
+import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import {
   getDeviceIdentifier,
   getEnabledProviderConfiguration,
@@ -13,6 +13,12 @@ import {
 } from '../../feature/artificial_intelligence/cloudConfiguration';
 import type { ConnectivityTestResult } from '../../feature/artificial_intelligence/connectivityTest';
 import { STRUCTURE_PROBLEM_SYSTEM_PROMPT } from '../../feature/artificial_intelligence/prompts';
+import {
+  CAPTURE_TIMEOUT_SECONDS_OPTIONS,
+  DEFAULT_CAPTURE_TIMEOUT_SECONDS,
+  readCaptureTimeoutSeconds,
+  saveCaptureTimeoutSeconds,
+} from '../../feature/settings/capturePreferences';
 import {
   DEFAULT_GITHUB_REPOSITORY,
   DEFAULT_PROVIDER_IDENTIFIER,
@@ -40,6 +46,7 @@ import {
 import {
   ActionButton,
   Card,
+  ChoiceChip,
   MessageText,
   SectionTitle,
   StatusLine,
@@ -98,6 +105,9 @@ export default function SettingsScreen({
     useState<AutomaticUpdatePreferences>(
       DEFAULT_AUTOMATIC_UPDATE_PREFERENCES,
     );
+  const [captureTimeoutSeconds, setCaptureTimeoutSeconds] = useState(
+    DEFAULT_CAPTURE_TIMEOUT_SECONDS,
+  );
 
   const refresh = useCallback(() => {
     const provider = getEnabledProviderConfiguration();
@@ -113,6 +123,7 @@ export default function SettingsScreen({
     setRepositoryForm(readRepositorySettings());
     setBackupStatus(getBackupStatus());
     setAutomaticUpdatePreferences(readAutomaticUpdatePreferences());
+    setCaptureTimeoutSeconds(readCaptureTimeoutSeconds());
     const lastSynchronization = getSetting('last_synchronization_at');
     setLocalInformation({
       deviceIdentifier: getDeviceIdentifier(),
@@ -137,6 +148,19 @@ export default function SettingsScreen({
   useEffect(() => {
     refresh();
   }, [refresh]);
+
+  const handleChangeCaptureTimeout = useCallback(
+    (seconds: number) => {
+      try {
+        saveCaptureTimeoutSeconds(seconds);
+        setCaptureTimeoutSeconds(seconds);
+        onMessage(`识别超时已设为 ${seconds} 秒`);
+      } catch (error) {
+        onMessage(error instanceof Error ? error.message : '保存识别超时失败');
+      }
+    },
+    [onMessage],
+  );
 
   const handleSaveProvider = useCallback(async () => {
     try {
@@ -294,6 +318,29 @@ export default function SettingsScreen({
         </Text>
       </Card>
       <ActionButton label="保存模型配置" onPress={handleSaveProvider} />
+
+      <SectionTitle isDarkMode={isDarkMode}>识别超时</SectionTitle>
+      <Card isDarkMode={isDarkMode}>
+        <StatusLine
+          label="当前上限"
+          value={`${captureTimeoutSeconds} 秒`}
+          isDarkMode={isDarkMode}
+        />
+        <View style={applicationStyles.chipRow}>
+          {CAPTURE_TIMEOUT_SECONDS_OPTIONS.map(seconds => (
+            <ChoiceChip
+              key={seconds}
+              label={`${seconds} 秒`}
+              isSelected={captureTimeoutSeconds === seconds}
+              onPress={() => handleChangeCaptureTimeout(seconds)}
+              isDarkMode={isDarkMode}
+            />
+          ))}
+        </View>
+        <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+          推理型视觉模型整页识别较慢，可调长上限；等待期间首页会显示已用时，并可随时点「取消识别」。超时后照片保留并退回手动录入，不会丢图。此设置只保存在本机，不参与局域网同步。
+        </Text>
+      </Card>
 
       <SectionTitle isDarkMode={isDarkMode}>大模型连通性测试</SectionTitle>
       <Card isDarkMode={isDarkMode}>

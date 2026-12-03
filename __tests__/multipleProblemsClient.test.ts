@@ -284,4 +284,83 @@ describe('整页多题识别', () => {
       message: expect.stringContaining('choices[0]'),
     });
   });
+
+  test.each([
+    ['百分比', { x: 62, y: 57, width: 26, height: 15 }, null],
+    ['0 到 1000 网格', { x: 620, y: 570, width: 260, height: 150 }, null],
+    [
+      '像素（带原图尺寸）',
+      { x: 1984, y: 1368, width: 832, height: 360 },
+      { width: 3200, height: 2400 },
+    ],
+  ] as const)('把%s坐标换算成归一化坐标', async (_label, box, dimensions) => {
+    mockChatCompletion(
+      JSON.stringify({ problems: [{ stemText: '题', boundingBox: box }] }),
+    );
+    const image = dimensions === null ? IMAGE : { ...IMAGE, ...dimensions };
+    const result = await cloudClient.structureMultipleProblems(OPTIONS, image);
+    expect(result.problems[0].boundingBox?.x).toBeCloseTo(0.62, 5);
+    expect(result.problems[0].boundingBox?.width).toBeCloseTo(0.26, 5);
+  });
+
+  test('无法判断的像素坐标直接丢弃，不再画到右下角', async () => {
+    mockChatCompletion(
+      JSON.stringify({
+        problems: [
+          {
+            stemText: '题',
+            boundingBox: { x: 1984, y: 1368, width: 832, height: 360 },
+          },
+        ],
+      }),
+    );
+    const result = await cloudClient.structureMultipleProblems(OPTIONS, IMAGE);
+    expect(result.problems[0].boundingBox).toBeNull();
+  });
+
+  test('取消信号让在途请求立即失败，且失败原因可诊断', async () => {
+    setFetchMock(
+      jest.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            const signal = init?.signal;
+            if (signal?.aborted === true) {
+              reject(new Error('aborted'));
+              return;
+            }
+            signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      ) as unknown as typeof fetch,
+    );
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      cloudClient.structureMultipleProblems(
+        { ...OPTIONS, signal: controller.signal },
+        IMAGE,
+      ),
+    ).rejects.toMatchObject({ reason: 'cancelled' });
+  });
+
+  test('超时报 timeout，不再伪装成网络错误', async () => {
+    setFetchMock(
+      jest.fn(
+        (_url: string, init?: RequestInit) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new Error('aborted')),
+            );
+          }),
+      ) as unknown as typeof fetch,
+    );
+    await expect(
+      cloudClient.structureMultipleProblems(
+        { ...OPTIONS, timeoutMilliseconds: 5 },
+        IMAGE,
+      ),
+    ).rejects.toMatchObject({
+      reason: 'timeout',
+      message: expect.stringContaining('识别超时'),
+    });
+  });
 });

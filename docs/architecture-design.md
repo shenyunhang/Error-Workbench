@@ -372,7 +372,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **两种口径**：首页在拍照前选择 `incorrect-only`（默认，只收学生答错、有批改标记或与参考答案不一致的格子）或 `entire-page`（页面上所有可独立判分的项目，答对的也入库）。`prompts.ts` 的 `buildMultipleProblemsUserPrompt()` 把口径规则拼进用户提示，`cloudClient.structureMultipleProblems()` 作为第 4 个参数接收；云端额外返回逐题 `isIncorrect` 与整页 `groupTitle`。`splitCombinedResults()` 在「只收错题」口径下再过滤一次明确答对的项目；若模型把全部项目都标成答对，则宁可全部保留让用户在校对页取消勾选，避免整页数据被误删。
 
-**第四版提示词**：`PROMPT_VERSION = '4'`。系统提示明确最小判分单位、表格/田字格按格拆、禁止用分号或编号把多个待答项目合并进同一 `stemText` / `answer` / `analysis`、题界必须精确框住单个格子而不是整页。用户提示按口径追加「排除答对」或「不遗漏格子」，补充文字始终拼在口径规则之后。
+**第五版提示词**：`PROMPT_VERSION = '5'`。系统提示明确最小判分单位、表格/田字格按格拆、禁止用分号或编号把多个待答项目合并进同一 `stemText` / `answer` / `analysis`、题界必须精确框住单个格子而不是整页。第五版进一步要求题界只能是 0 到 1 的归一化小数（禁止百分比、像素、0 到 1000 整数网格），框的上下边缘要覆盖整行文字而不是只框一条下划线，并说明倾斜拍摄、透视、翻拍到上下两页时不要把页边与背面透字当成题目区域；解析与错因各一句话，减少生成耗时。用户提示按口径追加「排除答对」或「不遗漏格子」，补充文字始终拼在口径规则之后。
 
 **自动拆分兜底**：`capture/problemSplitting.ts` 是纯逻辑层。云端仍返回「看词语，写拼音（错题）：站立；木头；组词」时，`extractProblemItems()` 取冒号前部分作为共同前缀，按分号、编号行、换行切出并列项；`splitParallelItems()` 按同样数量切答案与解析，答案片段里的词名前缀（`站立：zhàn lì`）会在与对应题目一致时去掉；数量对不上时宁可留空，不把整段重复分配给每一题。`distributeBoundingBoxes()` 把原框纵向等分，所有拆出来的候选都带 `boundingBoxIsEstimated: true`，校对页提示重新拖框。自动拆分**不认顿号**，避免误切选择题选项；用户在校对页主动点「拆分此候选」时才允许按顿号切。并列项超过 40 个或共同前缀超过 120 字时不拆。
 
@@ -381,6 +381,18 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 **大题不参与复习**：`insertProblem({ isGroup: true })` 不写 `review_schedule`，也不写对应的本地变更日志。`countProblems()`、`getWorkbenchStatistics()` 的掌握度分布、`searchProblems()` 默认、`listDueReviewProblems()` 都排除大题；`countDueReviews()` 只数 `review_schedule`，天然不受影响。错题库可通过「显示大题分组」把大题列入结果，`getProblemById()` 返回 `parentGroupTitle` 与 `childProblems` 供详情页展示。
 
 **落库顺序**：`commitProblemCandidates()` 先插入所有 `isGroup` 候选，建立 `localIdentifier → 真实 problem id` 映射；云端给了 `groupTitle` 且没有手动大题、小题数不少于 2 时自动补建一条大题；最后插入小题并写入 `parent_problem_id`。大题与小题共用同一张原图附件，大题用整页框，小题用各自题界。
+
+### 6.11 识别等待控制与题界坐标系
+
+**等待链路**：`App.tsx` 的 `handleCapture()` 为每次云端识别创建一个 `AbortController`，把 `signal` 经 `buildCloudRequestOptions(signal)` → `captureProblemCandidates()` → `cloudClient.requestChatCompletion()` 传到 `fetch`。内部超时定时器与用户取消共用一个 controller：取消时抛 `CloudRequestError('cancelled')`，超时时抛 `CloudRequestError('timeout')`，两者都与普通网络错误区分开。首页在 `isCapturing` 期间每秒刷新「已用时 N 秒 · 上限 M 秒」，并给出「取消识别」；`capturePhase` 区分打开相机、云端识别、快速入库三个阶段，不再让五个录入按钮同时显示「正在识别… / 正在打开…」。
+
+**单次请求**：`captureProblemCandidates()` 以前在多题请求失败时无条件再发一次单题请求，且两次都用同样的 60 秒上限，超时场景下最坏等待翻倍。现在只有 `response-not-json` / `response-shape-invalid` 这类「服务返回了内容但格式不兼容」才重试一次，且把这次重试的超时压到 20 秒；超时、网络中断、401/403、用户取消都直接保留照片退回手动录入。`IMAGE_PICKER_OPTIONS` 改为长边 1400px、质量 0.7，减少上传体积与视觉模型处理时间。识别上限由 `capturePreferences.ts` 读写 `local_capture_timeout_seconds`（30 / 60 / 120 / 180 秒，默认 60 秒，`local_` 前缀不参与局域网同步），设置页可选，首页与云端请求读同一个值。
+
+**坐标系**：`capture/imageDisplay.ts` 的 `computeImageDisplayHeight()` 按原图宽高比算出显示高度，校对页与详情页都把 `<Image>` 设成 `height: '100%'` 铺满同一个 `cropSurface`，题界叠图与 `PanResponder` 也用这个容器。旧实现图片固定 240dp 高、容器固定 260dp 高，详情页还用 `resizeMode="contain"` 留白，同一个 `y=0.8` 在照片与框上落在不同像素位置，越靠下偏差越大。现在图片、题界、拖拽三者共用一套归一化坐标，且不再被拉伸或留白扭曲。
+
+**坐标制式容错**：`artificial_intelligence/boundingBoxNormalization.ts` 按数量级判断云端返回的题界：0 到 1（允许轻微越界后 clamp）、百分比按 100、0 到 1000 网格按 1000、超过 1000 且有原图尺寸时按像素除以宽高；判断不了就返回 `null`，不再像旧 `requireBoundingBox()` 那样把大于 1 的值一律截到 1、把框画到右下角。`pickProblemImage()` 把 `react-native-image-picker` 返回的 `width` / `height` 带进 `CapturedImageAsset` 与 `ProblemImageInput`，供像素换算与按原图比例显示。
+
+**人工重框**：校对页每道候选新增「重画题界」「清除题界」。`redrawTargetIdentifier` 指向待替换的候选后，下一次在照片上拖拽会替换该题的 `boundingBox` 并清掉「估算」标记，题干、答案、解析全部保留；不需要删除候选再重新填写。倾斜或翻拍照片里视觉模型定位本身不精确，这一步是必需的兜底，不承诺自动题界等于版面还原。
 
 ## 7. 功能清单与分期
 
@@ -403,7 +415,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 举一反三变式题 | 云端生成 + 作答记录 | 生成结果可关联原题 | 已实现 |
 | P1 | 统计 Dashboard | 知识点/难度/时间维度正确率 + 云端薄弱点总结 | 数据与 `review_attempt` 聚合结果一致 | 已实现 |
 | P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 | 已实现 |
-| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除 | 坐标始终在 0..1 且不越界 | 已实现；真机多题试卷校准仍待实拍验证 |
+| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、重画题界 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算 | 已实现；真机多题试卷校准仍待实拍验证 |
+| P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、失败不再二次请求 | 取消后立即返回，超时不翻倍等待 | 已实现 |
 | P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX | 已实现 |
 | P1 | 同步前 SQLite 自动快照 | 每次同步前本机快照 | 同步异常可回滚 | 未实现；改用设置页手动导出备份 |
 | P1 | 二维码配对、手动 IP 降级 | 发现失败时的备用路径 | 隔离网络下也能配对 | 未实现；见 6.4.1 |
@@ -435,7 +448,7 @@ Android 首期与 P1 的主要能力均已落地；未实现项集中在需要�
 
 1. **标识与设备**：仓库名、`applicationId` / Bundle ID（需自有域名，当前占位 `cn.example.errorworkbench`）、最低 Android 版本与目标机型；iPad 阶段的目标 iPadOS 版本与型号。
 2. **许可证**：建议 MIT 或 Apache-2.0；若希望与参考项目一致则用 AGPL-3.0，需接受其开源义务。
-3. **首发功能范围**：第 7 节 Android 首期与 P1 主要能力已实现。偏离原稿之处：备份改为单文件 JSON 归档而非 zip（见 6.4.1、第 7 节）；整页题目的分组用 `problem.parent_problem_id` / `is_group` 两级结构表达，没有独立的 `problem_group` 实体；自动拆分产生的题界是等分估算值而非版面还原。同步前的 SQLite 自动快照与二维码/手动 IP 降级未实现，题界精度仍需真机实拍校准。P2 与 iPad 阶段需要额外原生能力与 iOS 工具链，尚未启动。
+3. **首发功能范围**：第 7 节 Android 首期与 P1 主要能力已实现。偏离原稿之处：备份改为单文件 JSON 归档而非 zip（见 6.4.1、第 7 节）；整页题目的分组用 `problem.parent_problem_id` / `is_group` 两级结构表达，没有独立的 `problem_group` 实体；自动拆分产生的题界是等分估算值而非版面还原。同步前的 SQLite 自动快照与二维码/手动 IP 降级未实现。题界的坐标系错位与坐标制式问题已在 6.11 修复，并提供「重画题界」人工兜底，但视觉模型在倾斜/翻拍照片上的定位精度仍需真机实拍校准。P2 与 iPad 阶段需要额外原生能力与 iOS 工具链，尚未启动。
 4. **云端模型**：默认 Provider 与模型（影响 Prompt 模板与图片体积上限）、是否多 Provider 同时启用。
 5. **冲突策略**：接受 LWW「较新写入覆盖较旧写入」，还是要求保留双方编辑（需改 CRDT，成本显著上升）。
 

@@ -18,12 +18,17 @@ export interface CloudRequestOptions {
   apiKey: string;
   temperature: number;
   timeoutMilliseconds: number;
+  /** 用户在首页点「取消识别」时中止在途请求，不再空等到超时。 */
+  signal?: AbortSignal;
 }
 
 export interface ProblemImageInput {
   base64Data: string;
   mimeType: string;
   byteLength: number;
+  /** 原图像素尺寸，用于把云端返回的像素坐标换算成归一化坐标。 */
+  width?: number | null;
+  height?: number | null;
 }
 
 export interface StructuredProblemResult {
@@ -107,7 +112,9 @@ export type CloudFailureReason =
   | 'configuration-missing'
   | 'request-failed'
   | 'response-not-json'
-  | 'response-shape-invalid';
+  | 'response-shape-invalid'
+  | 'cancelled'
+  | 'timeout';
 
 export class CloudRequestError extends Error {
   readonly reason: CloudFailureReason;

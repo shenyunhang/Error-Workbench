@@ -1,5 +1,6 @@
 import { getEnabledProviderConfiguration } from '../../data/database/repository';
 import { readApiKey } from '../../data/secure_storage';
+import { readCaptureTimeoutMilliseconds } from '../settings/capturePreferences';
 import {
   CONNECTIVITY_TEST_TIMEOUT_MILLISECONDS,
   runConnectivityTest,
@@ -15,7 +16,10 @@ export class CloudConfigurationError extends Error {
 }
 
 /** 云端调用的统一入口：配置从 SQLite 读，凭据从系统钥匙串读，凭据不落库。 */
-export async function buildCloudRequestOptions(): Promise<CloudRequestOptions> {
+export async function buildCloudRequestOptions(
+  signal?: AbortSignal,
+  timeoutMilliseconds?: number,
+): Promise<CloudRequestOptions> {
   const configuration = getEnabledProviderConfiguration();
   if (configuration === null) {
     throw new CloudConfigurationError('尚未配置云端模型');
@@ -29,7 +33,9 @@ export async function buildCloudRequestOptions(): Promise<CloudRequestOptions> {
     modelName: configuration.modelName,
     apiKey,
     temperature: configuration.temperature,
-    timeoutMilliseconds: 60_000,
+    timeoutMilliseconds:
+      timeoutMilliseconds ?? readCaptureTimeoutMilliseconds(),
+    signal,
   };
 }
 

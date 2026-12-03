@@ -1,3 +1,4 @@
+import { normalizeCloudBoundingBox } from './boundingBoxNormalization';
 import {
   hasChatCompletionResponseShape,
   readChatCompletionError,
@@ -24,7 +25,6 @@ import {
   type GeneratedVariationResult,
   type MistakeDiagnosisResult,
   type MultipleProblemsResult,
-  type NormalizedBoundingBox,
   type ProblemCandidateResult,
   type ProblemCaptureScope,
   type ProblemImageInput,
@@ -77,10 +77,32 @@ async function requestChatCompletion(
   }
 
   const controller = new AbortController();
-  const timeout = setTimeout(
-    () => controller.abort(),
-    options.timeoutMilliseconds,
-  );
+  let timedOut = false;
+  let cancelledByUser = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, options.timeoutMilliseconds);
+  const externalSignal = options.signal;
+  const handleExternalAbort = () => {
+    cancelledByUser = true;
+    controller.abort();
+  };
+  if (externalSignal !== undefined) {
+    if (externalSignal.aborted) {
+      cancelledByUser = true;
+      controller.abort();
+    } else {
+      // 某些运行环境里的 AbortSignal 实现不完整，取消能力缺失时不能让识别崩溃。
+      try {
+        externalSignal.addEventListener('abort', handleExternalAbort, {
+          once: true,
+        });
+      } catch {
+        // 退化为「不可中途取消」，仍由 timeoutMilliseconds 兜底。
+      }
+    }
+  }
 
   try {
     const response = await fetch(normalizeBaseUrl(options.baseUrl), {
@@ -140,6 +162,15 @@ async function requestChatCompletion(
     }
     return parseJsonObject<unknown>(text);
   } catch (error) {
+    if (cancelledByUser) {
+      throw new CloudRequestError('cancelled', '已取消识别，照片未发送到云端');
+    }
+    if (timedOut) {
+      throw new CloudRequestError(
+        'timeout',
+        `识别超时（${Math.round(options.timeoutMilliseconds / 1000)} 秒）：可到「设置 → 识别超时」调长，或改用手动录入`,
+      );
+    }
     if (error instanceof CloudRequestError) {
       throw error;
     }
@@ -149,6 +180,11 @@ async function requestChatCompletion(
     );
   } finally {
     clearTimeout(timeout);
+    try {
+      externalSignal?.removeEventListener('abort', handleExternalAbort);
+    } catch {
+      // 与上面的 addEventListener 对称，忽略不支持的实现。
+    }
   }
 }
 
@@ -174,29 +210,6 @@ function mapStructuredProblemResult(
     difficulty: typeof result.difficulty === 'number' ? result.difficulty : 0,
     errorCause: requireString(result.errorCause),
   };
-}
-
-function clampUnitInterval(value: number): number {
-  return Math.max(0, Math.min(1, value));
-}
-
-function requireBoundingBox(value: unknown): NormalizedBoundingBox | null {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return null;
-  }
-  const candidate = value as Record<string, unknown>;
-  const numbers = ['x', 'y', 'width', 'height'].map(key => candidate[key]);
-  if (numbers.some(number => typeof number !== 'number' || !Number.isFinite(number))) {
-    return null;
-  }
-  const [x, y, width, height] = numbers as number[];
-  const normalized: NormalizedBoundingBox = {
-    x: clampUnitInterval(x),
-    y: clampUnitInterval(y),
-    width: clampUnitInterval(width),
-    height: clampUnitInterval(height),
-  };
-  return normalized.width <= 0 || normalized.height <= 0 ? null : normalized;
 }
 
 export const cloudClient: CloudClient = {
@@ -255,7 +268,10 @@ export const cloudClient: CloudClient = {
       )
       .map(item => ({
         ...mapStructuredProblemResult(item),
-        boundingBox: requireBoundingBox(item.boundingBox),
+        boundingBox: normalizeCloudBoundingBox(item.boundingBox, {
+          width: image.width ?? null,
+          height: image.height ?? null,
+        }),
         boundingBoxIsEstimated: false,
         isIncorrect:
           typeof item.isIncorrect === 'boolean' ? item.isIncorrect : null,

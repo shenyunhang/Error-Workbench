@@ -14,6 +14,7 @@ import {
   inspectCloudConfiguration,
   type CloudConfigurationStatus,
 } from '../../feature/artificial_intelligence/cloudConfiguration';
+import { readCaptureTimeoutSeconds } from '../../feature/settings/capturePreferences';
 import {
   countPermissionsNeedingAction,
   readPermissionReport,
@@ -34,6 +35,10 @@ import { applicationStyles } from '../styles';
 interface HomeScreenProps {
   isDarkMode: boolean;
   isCapturing: boolean;
+  captureElapsedSeconds: number;
+  capturePhase: 'idle' | 'camera' | 'cloud' | 'quick';
+  canCancelCapture: boolean;
+  onCancelCapture: () => void;
   refreshVersion: number;
   onCapture: (
     source: CaptureSource,
@@ -80,6 +85,10 @@ function describeAutomaticUpdatePhase(
 export default function HomeScreen({
   isDarkMode,
   isCapturing,
+  captureElapsedSeconds,
+  capturePhase,
+  canCancelCapture,
+  onCancelCapture,
   refreshVersion,
   onCapture,
   onMessage,
@@ -98,12 +107,14 @@ export default function HomeScreen({
     useState<PermissionReport | null>(null);
   const [cloudStatus, setCloudStatus] =
     useState<CloudConfigurationStatus | null>(null);
+  const [captureTimeoutSeconds, setCaptureTimeoutSeconds] = useState(60);
 
   const refresh = useCallback(() => {
     try {
       setStatistics(getWorkbenchStatistics());
       setDeviceIdentifier(getDeviceIdentifier());
       setInstalledVersionCode(getSetting('current_version_code') ?? '1');
+      setCaptureTimeoutSeconds(readCaptureTimeoutSeconds());
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取统计失败');
     }
@@ -280,8 +291,36 @@ export default function HomeScreen({
             : '按每个格子或填空拆成独立题目，整页全部保存，答对的也入库；一页 24 格就是 24 道题，并归到同一大题下。'}
         </Text>
       </Card>
+      {isCapturing ? (
+        <Card isDarkMode={isDarkMode}>
+          <Text style={[applicationStyles.label, { color: palette.text }]}>
+            {capturePhase === 'camera'
+              ? '正在打开相机…'
+              : capturePhase === 'quick'
+                ? '正在识别并直接入库…'
+                : '正在调用云端模型分割并识别题目…'}
+          </Text>
+          <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+            {`已用时 ${captureElapsedSeconds} 秒${
+              capturePhase === 'cloud' || capturePhase === 'quick'
+                ? ` · 上限 ${captureTimeoutSeconds} 秒`
+                : ''
+            }`}
+          </Text>
+          <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+            推理型视觉模型可能较慢；超时后照片会保留并退回手动录入。不想等可以直接取消，或改用下面的「手动录入」。
+          </Text>
+          {canCancelCapture ? (
+            <ActionButton
+              label="取消识别（不写入任何题目）"
+              onPress={onCancelCapture}
+              tone="secondary"
+            />
+          ) : null}
+        </Card>
+      ) : null}
       <ActionButton
-        label={isCapturing ? '正在识别…' : '拍照录入（校对后入库）'}
+        label="拍照录入（校对后入库）"
         onPress={() => onCapture('camera', false, captureScope)}
         disabled={isCapturing}
       />
@@ -299,7 +338,7 @@ export default function HomeScreen({
       />
       <SectionTitle isDarkMode={isDarkMode}>手动录入（不调用云端模型）</SectionTitle>
       <ActionButton
-        label={isCapturing ? '正在打开…' : '拍照后手动填写题目'}
+        label="拍照后手动填写题目"
         onPress={() => onManualCapture('camera', captureScope)}
         disabled={isCapturing}
         tone="secondary"

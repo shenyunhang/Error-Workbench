@@ -49,7 +49,10 @@ import {
   createFullPageBoundingBox,
   splitEditableCandidate,
 } from '../src/feature/capture/capturePipeline';
-import type { CloudRequestOptions } from '../src/feature/artificial_intelligence/types';
+import {
+  CloudRequestError,
+  type CloudRequestOptions,
+} from '../src/feature/artificial_intelligence/types';
 
 const OPTIONS: CloudRequestOptions = {
   baseUrl: 'https://api.example.com/v1',
@@ -66,6 +69,8 @@ const IMAGE_RESPONSE = {
       base64: 'AAEC',
       type: 'image/jpeg',
       fileSize: 3,
+      width: 1400,
+      height: 1050,
     },
   ],
 };
@@ -295,5 +300,72 @@ describe('整页录入的拆分口径与两级结构', () => {
       stemText: '只有一道题',
     };
     expect(splitEditableCandidate(candidate)).toEqual([candidate]);
+  });
+});
+
+describe('识别等待与题界坐标', () => {
+  it('超时后不再发起第二次单题请求，直接保留照片退回手动录入', async () => {
+    structureMultiple.mockRejectedValue(
+      new CloudRequestError('timeout', '识别超时'),
+    );
+    const batch = await captureProblemCandidates('camera');
+    expect(structureMultiple).toHaveBeenCalledTimes(1);
+    expect(structureSingle).not.toHaveBeenCalled();
+    expect(batch.mode).toBe('manual');
+    expect(batch.notice).toContain('识别超时');
+  });
+
+  it('网络失败同样不重试，避免等待翻倍', async () => {
+    structureMultiple.mockRejectedValue(
+      new CloudRequestError('request-failed', 'HTTP 401', 401),
+    );
+    const batch = await captureProblemCandidates('camera');
+    expect(structureSingle).not.toHaveBeenCalled();
+    expect(batch.mode).toBe('manual');
+  });
+
+  it('只有返回内容格式不兼容时才用短超时重试单题提示词', async () => {
+    structureMultiple.mockRejectedValue(
+      new CloudRequestError('response-not-json', '不是 JSON'),
+    );
+    structureSingle.mockResolvedValue({
+      stemText: '单题结果',
+      stemLatex: '',
+      answer: '1',
+      analysis: '',
+      knowledgePoints: [],
+      difficulty: 1,
+      errorCause: '',
+    });
+    const batch = await captureProblemCandidates('camera');
+    expect(structureSingle).toHaveBeenCalledTimes(1);
+    const retryOptions = structureSingle.mock.calls[0][0];
+    expect(retryOptions.timeoutMilliseconds).toBeLessThanOrEqual(20_000);
+    expect(batch.mode).toBe('cloud');
+    expect(batch.candidates[0].stemText).toBe('单题结果');
+  });
+
+  it('用户取消后不产生手动批次，也不会重试', async () => {
+    structureMultiple.mockRejectedValue(
+      new CloudRequestError('cancelled', '已取消识别'),
+    );
+    await expect(captureProblemCandidates('camera')).rejects.toMatchObject({
+      reason: 'cancelled',
+    });
+    expect(structureSingle).not.toHaveBeenCalled();
+  });
+
+  it('把原图尺寸与取消信号传给云端请求', async () => {
+    const controller = new AbortController();
+    const batch = await captureProblemCandidates('camera', undefined, {
+      signal: controller.signal,
+    });
+    expect(buildOptions).toHaveBeenCalledWith(controller.signal);
+    expect(structureMultiple.mock.calls[0][1]).toMatchObject({
+      width: 1400,
+      height: 1050,
+    });
+    expect(batch.asset.width).toBe(1400);
+    expect(batch.asset.height).toBe(1050);
   });
 });

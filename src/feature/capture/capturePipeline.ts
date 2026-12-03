@@ -12,12 +12,13 @@ import { buildPermissionGuidance } from '../../platform/permissions';
 import { buildCloudRequestOptions } from '../artificial_intelligence/cloudConfiguration';
 import { cloudClient } from '../artificial_intelligence/cloudClient';
 import { PROMPT_VERSION } from '../artificial_intelligence/prompts';
-import type {
-  CloudRequestOptions,
-  NormalizedBoundingBox,
-  ProblemCandidateResult,
-  ProblemCaptureScope,
-  StructuredProblemResult,
+import {
+  CloudRequestError,
+  type CloudRequestOptions,
+  type NormalizedBoundingBox,
+  type ProblemCandidateResult,
+  type ProblemCaptureScope,
+  type StructuredProblemResult,
 } from '../artificial_intelligence/types';
 import {
   splitCombinedResults,
@@ -54,6 +55,9 @@ export interface CapturedImageAsset {
   byteLength: number;
   sha256: string;
   source: CaptureSource;
+  /** 原图像素尺寸，校对页按这个比例显示照片，题界才不会错位。 */
+  width: number | null;
+  height: number | null;
 }
 
 export interface EditableProblemCandidate {
@@ -96,6 +100,8 @@ export interface CaptureOptions {
   /** 云端识别失败时是否保留照片并退回手动录入。快速入库入口应关闭。 */
   allowManualFallback?: boolean;
   scope?: CaptureScope;
+  /** 首页「取消识别」用的中止信号，取消后不再发起第二次请求。 */
+  signal?: AbortSignal;
 }
 
 export interface CommitResult {
@@ -104,12 +110,14 @@ export interface CommitResult {
   attachmentRelativePath: string;
 }
 
+// 长边 1400、质量 0.7：整页文字仍可辨认，但 base64 体积明显小于 1600/0.8，
+// 移动网络上传与视觉模型处理都更快。宽高按原比例缩放，题界坐标不受影响。
 const IMAGE_PICKER_OPTIONS = {
   mediaType: 'photo' as const,
-  quality: 0.8 as const,
+  quality: 0.7 as const,
   includeBase64: true,
-  maxWidth: 1600,
-  maxHeight: 1600,
+  maxWidth: 1400,
+  maxHeight: 1400,
 };
 
 function createEditableCandidate(
@@ -137,6 +145,23 @@ function createEditableCandidate(
 /** 整页图片的默认框：模型没给题界时至少保留一个可编辑的候选。 */
 export function createFullPageBoundingBox(): NormalizedBoundingBox {
   return { x: 0, y: 0, width: 1, height: 1 };
+}
+
+/** 只有「返回内容格式不兼容」才值得再试一次单题提示词。 */
+function isFormatOnlyCloudError(error: unknown): boolean {
+  return (
+    error instanceof CloudRequestError &&
+    (error.reason === 'response-not-json' ||
+      error.reason === 'response-shape-invalid')
+  );
+}
+
+function isCancelledCloudError(error: unknown): boolean {
+  return error instanceof CloudRequestError && error.reason === 'cancelled';
+}
+
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }
 
 export function createManualCandidate(
@@ -248,6 +273,8 @@ export async function pickProblemImage(
     byteLength: asset.fileSize ?? 0,
     sha256: hash.digest('hex'),
     source,
+    width: typeof asset.width === 'number' ? asset.width : null,
+    height: typeof asset.height === 'number' ? asset.height : null,
   };
 }
 
@@ -286,10 +313,11 @@ function buildCloudBatch(
 /**
  * 拍照/相册 → 云端多模态模型分割并结构化，返回「可编辑候选」而不是直接入库。
  *
- * 三个保证：
+ * 四个保证：
  * 1. 云端配置在「打开相机之前」检查，避免拍完照才发现没配置；
  * 2. 云端识别失败时默认保留照片并退回手动录入，不会把已拍的照片丢掉；
- * 3. 模型仍把多个词语合并成一道题时，解析层自动拆开并给出估算题界。
+ * 3. 模型仍把多个词语合并成一道题时，解析层自动拆开并给出估算题界；
+ * 4. 超时或用户取消后不再发起第二次云端请求，避免等待翻倍。
  */
 export async function captureProblemCandidates(
   source: CaptureSource,
@@ -298,9 +326,13 @@ export async function captureProblemCandidates(
 ): Promise<CaptureCandidateBatch> {
   const allowManualFallback = captureOptions.allowManualFallback ?? true;
   const scope = captureOptions.scope ?? 'incorrect-only';
+  const signal = captureOptions.signal;
+  if (isAborted(signal)) {
+    throw new CaptureError('cancelled', '已取消识别');
+  }
   let options: CloudRequestOptions;
   try {
-    options = await buildCloudRequestOptions();
+    options = await buildCloudRequestOptions(signal);
   } catch (error) {
     throw new CaptureError(
       'provider-not-configured',
@@ -309,11 +341,17 @@ export async function captureProblemCandidates(
   }
 
   const asset = await pickProblemImage(source);
+  // 用户可能在系统相机里停留很久，期间点了取消：不要把照片再发到云端。
+  if (isAborted(signal)) {
+    throw new CaptureError('cancelled', '已取消识别，未写入任何题目');
+  }
 
   const imageInput = {
     base64Data: asset.base64Data,
     mimeType: asset.mimeType,
     byteLength: asset.byteLength,
+    width: asset.width,
+    height: asset.height,
   };
 
   let results: ProblemCandidateResult[];
@@ -328,14 +366,28 @@ export async function captureProblemCandidates(
     results = splitCombinedResults(multiple.problems, scope);
     groupTitle = multiple.groupTitle;
   } catch (multipleError) {
-    // 部分兼容层不支持数组输出，退回单题提示词，保证录入链路不中断。
-    try {
-      const single: StructuredProblemResult =
-        await cloudClient.structureProblem(
-          options,
+    if (isAborted(signal) || isCancelledCloudError(multipleError)) {
+      throw new CaptureError('cancelled', '已取消识别，未写入任何题目');
+    }
+    let single: StructuredProblemResult | null = null;
+    // 只在「服务确实返回了内容但格式不兼容」时重试单题提示词。
+    // 超时、网络中断、401/403、用户取消都不重试：以前这里会再发一次
+    // 同样 60 秒的请求，是「等待时间很久」的主要来源。
+    if (isFormatOnlyCloudError(multipleError)) {
+      try {
+        single = await cloudClient.structureProblem(
+          {
+            ...options,
+            timeoutMilliseconds: Math.min(options.timeoutMilliseconds, 20_000),
+          },
           imageInput,
           supplementaryText,
         );
+      } catch {
+        single = null;
+      }
+    }
+    if (single !== null) {
       results = [
         {
           ...single,
@@ -344,13 +396,11 @@ export async function captureProblemCandidates(
           isIncorrect: null,
         },
       ];
-    } catch (singleError) {
+    } else {
       const reason =
         multipleError instanceof Error
           ? multipleError.message
-          : singleError instanceof Error
-            ? singleError.message
-            : '云端识别失败';
+          : '云端识别失败';
       if (allowManualFallback) {
         return buildManualBatch(
           asset,
@@ -479,10 +529,12 @@ export async function commitProblemCandidates(
 export async function captureAndStoreAllProblems(
   source: CaptureSource,
   scope: CaptureScope = 'incorrect-only',
+  signal?: AbortSignal,
 ): Promise<CommitResult> {
   const batch = await captureProblemCandidates(source, undefined, {
     allowManualFallback: false,
     scope,
+    signal,
   });
   return commitProblemCandidates(batch, batch.candidates);
 }
