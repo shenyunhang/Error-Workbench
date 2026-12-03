@@ -69,7 +69,8 @@ export function describeInstallationResult(
     case 'permission-required':
       return {
         phase: 'waiting',
-        message: '请先允许「安装未知应用」，已下载的安装包会保留，然后重新点击安装',
+        message:
+          '未允许「安装未知应用」：已下载且校验通过的安装包会保留。请到「设置 → 权限与系统设置」开启后重新点击安装；这不影响 App 启动和本地数据。',
         keepRelease: true,
       };
     case 'checksum-mismatch':

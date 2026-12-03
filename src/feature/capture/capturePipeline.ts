@@ -5,6 +5,7 @@ import {
 import { createHash, randomUUIDv7 } from 'react-native-quick-crypto';
 import { writeAttachment } from '../../data/attachment_store';
 import { insertProblem } from '../../data/database/repository';
+import { buildPermissionGuidance } from '../../platform/permissions';
 import { buildCloudRequestOptions } from '../artificial_intelligence/cloudConfiguration';
 import { cloudClient } from '../artificial_intelligence/cloudClient';
 import { PROMPT_VERSION } from '../artificial_intelligence/prompts';
@@ -131,7 +132,10 @@ export async function pickProblemImage(
     throw new CaptureError('cancelled', '已取消录入');
   }
   if (response.errorCode === 'permission') {
-    throw new CaptureError('permission-denied', '未获得相机或相册权限');
+    throw new CaptureError(
+      'permission-denied',
+      buildPermissionGuidance('camera'),
+    );
   }
   if (response.errorCode !== undefined) {
     throw new CaptureError('image-missing', response.errorMessage ?? '取图失败');

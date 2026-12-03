@@ -180,6 +180,7 @@ export default function WorkbenchApp() {
             refreshVersion={refreshVersion}
             onCapture={handleCapture}
             onMessage={setMessage}
+            onOpenPermissionGuide={() => setActiveTab('settings')}
             automaticUpdate={automaticUpdate}
           />
         );

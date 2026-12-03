@@ -28,6 +28,10 @@ import {
   ToggleRow,
   usePalette,
 } from '../components';
+import {
+  applyPermissionAction,
+  readSynchronizationPermissionGuidance,
+} from '../../platform/permissions';
 import { applicationStyles } from '../styles';
 
 interface SynchronizationScreenProps {
@@ -69,6 +73,9 @@ export default function SynchronizationScreen({
   const [logs, setLogs] = useState<string[]>([]);
   const [pairedDevices, setPairedDevices] = useState<PairedDeviceRecord[]>([]);
   const [localDeviceIdentifier, setLocalDeviceIdentifier] = useState('');
+  const [permissionGuidance, setPermissionGuidance] = useState<string | null>(
+    null,
+  );
 
   const hostSessionRef = useRef<SynchronizationHostSession | null>(null);
   const scannerRef = useRef<SynchronizationDiscoveryHandle | null>(null);
@@ -105,6 +112,10 @@ export default function SynchronizationScreen({
 
   useEffect(() => {
     refreshPairedDevices();
+    // 只读检查，失败静默；权限未开启只提示，不阻止启动临时服务。
+    readSynchronizationPermissionGuidance()
+      .then(setPermissionGuidance)
+      .catch(() => setPermissionGuidance(null));
     return () => {
       stopHost().catch(() => undefined);
       scannerRef.current?.stop();
@@ -234,6 +245,28 @@ export default function SynchronizationScreen({
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
         一端在前台点「开始同步」并广播临时服务，另一端扫描后输入配对码。两台设备都需保持前台，同步完成后关闭服务。数据不经过任何服务器。
       </Text>
+
+      {permissionGuidance !== null ? (
+        <Card isDarkMode={isDarkMode}>
+          <MessageText isDarkMode={isDarkMode} tone="error">
+            {permissionGuidance}
+          </MessageText>
+          <ActionButton
+            label="去开启本地网络权限"
+            onPress={() => {
+              applyPermissionAction('localNetwork')
+                .then(() =>
+                  readSynchronizationPermissionGuidance().then(
+                    setPermissionGuidance,
+                  ),
+                )
+                .catch(() => undefined);
+            }}
+            tone="secondary"
+            isDarkMode={isDarkMode}
+          />
+        </Card>
+      ) : null}
 
       <View style={applicationStyles.chipRow}>
         <ChoiceChip

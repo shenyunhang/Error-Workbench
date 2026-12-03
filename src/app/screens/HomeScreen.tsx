@@ -7,6 +7,11 @@ import {
 } from '../../data/database/repository';
 import { SCHEMA_VERSION } from '../../data/database/schema';
 import type { CaptureSource } from '../../feature/capture/capturePipeline';
+import {
+  countPermissionsNeedingAction,
+  readPermissionReport,
+  type PermissionReport,
+} from '../../platform/permissions';
 import type { AutomaticUpdateViewState } from '../useAutomaticUpdate';
 import {
   ActionButton,
@@ -24,6 +29,7 @@ interface HomeScreenProps {
   refreshVersion: number;
   onCapture: (source: CaptureSource, skipReview: boolean) => void;
   onMessage: (message: string) => void;
+  onOpenPermissionGuide: () => void;
   automaticUpdate: AutomaticUpdateViewState;
 }
 
@@ -63,12 +69,15 @@ export default function HomeScreen({
   refreshVersion,
   onCapture,
   onMessage,
+  onOpenPermissionGuide,
   automaticUpdate,
 }: HomeScreenProps) {
   const palette = usePalette(isDarkMode);
   const [statistics, setStatistics] = useState<Statistics | null>(null);
   const [deviceIdentifier, setDeviceIdentifier] = useState('');
   const [installedVersionCode, setInstalledVersionCode] = useState('1');
+  const [permissionReport, setPermissionReport] =
+    useState<PermissionReport | null>(null);
 
   const refresh = useCallback(() => {
     try {
@@ -84,7 +93,23 @@ export default function HomeScreen({
     refresh();
   }, [refresh, refreshVersion]);
 
+  // 权限检查与首屏渲染解耦：只读、异步、失败静默忽略，绝不阻塞启动。
+  useEffect(() => {
+    let isMounted = true;
+    readPermissionReport()
+      .then(report => {
+        if (isMounted) {
+          setPermissionReport(report);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   const isUpdateAvailable = automaticUpdate.release !== null;
+  const permissionActionCount = countPermissionsNeedingAction(permissionReport);
 
   return (
     <ScrollView
@@ -96,6 +121,23 @@ export default function HomeScreen({
       <Text style={[applicationStyles.subtitle, { color: palette.mutedText }]}>
         Android 首期 · 本地数据 · 云端识别 · 局域网同步
       </Text>
+
+      {permissionActionCount > 0 ? (
+        <Card isDarkMode={isDarkMode}>
+          <Text style={[applicationStyles.label, { color: palette.text }]}>
+            有 {permissionActionCount} 项权限建议开启
+          </Text>
+          <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+            没权限也能正常打开 App、查看本地错题库、复习和导出备份。权限只影响拍照录入、局域网同步与版本更新，按需开启即可。
+          </Text>
+          <ActionButton
+            label="查看权限引导"
+            onPress={onOpenPermissionGuide}
+            tone="secondary"
+            isDarkMode={isDarkMode}
+          />
+        </Card>
+      ) : null}
 
       <Card isDarkMode={isDarkMode}>
         <StatusLine label="本地数据库" value={`schema ${SCHEMA_VERSION}`} isDarkMode={isDarkMode} />

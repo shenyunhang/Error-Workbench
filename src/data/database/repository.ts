@@ -11,8 +11,18 @@ import {
 } from '../../feature/review/reviewScheduler';
 import type { ProviderConfiguration } from '../../feature/artificial_intelligence/types';
 
+/**
+ * 设备标识不是密钥，只用于同步的 LWW 归属和配对指纹。
+ * quick-crypto 的加载失败不能让首屏 effect 变成未捕获异常，因此保留纯 JS 兜底。
+ */
 export function generateIdentifier(): string {
-  return randomUUIDv7();
+  try {
+    return randomUUIDv7();
+  } catch {
+    return `device-${Date.now().toString(36)}-${Math.random()
+      .toString(36)
+      .slice(2, 12)}`;
+  }
 }
 
 type DatabaseRow = Record<string, unknown>;

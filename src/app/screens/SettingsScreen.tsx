@@ -41,6 +41,7 @@ import {
   ToggleRow,
   usePalette,
 } from '../components';
+import PermissionCenter from '../PermissionCenter';
 import { applicationStyles } from '../styles';
 
 interface SettingsScreenProps {
@@ -213,6 +214,8 @@ export default function SettingsScreen({
       <Text style={[applicationStyles.title, { color: palette.text }]}>
         设置
       </Text>
+
+      <PermissionCenter isDarkMode={isDarkMode} />
 
       <SectionTitle isDarkMode={isDarkMode}>云端模型</SectionTitle>
       <TextField

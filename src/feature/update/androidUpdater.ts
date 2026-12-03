@@ -95,8 +95,20 @@ export async function downloadAndInstall(
     };
   }
 
-  if (!(await canInstallUnknownSources())) {
-    openUnknownSourcesSettings();
+  // 这里的检查结果不能被当成「已授权」的前提：原生模块不可用、系统拒绝查询、
+  // 机型差异都会让调用抛异常。一律降级为 permission-required，绝不冒泡成崩溃。
+  let canInstall = false;
+  try {
+    canInstall = await canInstallUnknownSources();
+  } catch {
+    canInstall = false;
+  }
+  if (!canInstall) {
+    try {
+      openUnknownSourcesSettings();
+    } catch {
+      // 打不开系统设置时仍返回结果，界面会提示去设置页手动开启。
+    }
     return { status: 'permission-required' };
   }
 

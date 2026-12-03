@@ -142,15 +142,21 @@ LWW 的已知边界：两台设备同时编辑同一道题的同一字段，较�
 
 ## 5. 仓库结构
 
-仓库名暂定 `error-workbench`，npm 包名 `error-workbench`。Android `applicationId` 与后续 iOS Bundle ID 暂用 `cn.example.errorworkbench`，需替换为自有域名后再发布（待确认项 1）。
+GitHub 仓库为公开的 `shenyunhang/Error-Workbench`，默认分支 `main`；npm 包名 `error-workbench`。Android `applicationId` 与后续 iOS Bundle ID 暂用 `cn.example.errorworkbench`，需替换为自有域名后再发布（待确认项 1）。
 
 ```
 error-workbench/
 ├── index.js                        # RN 入口
 ├── app.json
-├── App.tsx                         # 根组件，仅负责挂载 src/app/App
+├── App.tsx                         # 入口转出 src/app/Root
+├── metro.config.js                 # 模块解析；重定向 quick-base64 到纯 JS 替身
 ├── src/
-│   ├── app/                        # 导航、主题、响应式布局
+│   ├── app/                        # 导航、主题、响应式布局、启动保护
+│   │   ├── Root.tsx               # 全局异常订阅 + ErrorBoundary
+│   │   ├── fatalError.ts          # 启动期异常记录（无原生依赖）
+│   │   ├── FatalErrorScreen.tsx   # 诊断页与兜底根组件
+│   │   ├── StartupErrorBoundary.tsx
+│   │   ├── PermissionCenter.tsx   # 权限状态与系统设置引导
 │   ├── feature/
 │   │   ├── capture/                # 拍照、框选、云端识别校对
 │   │   ├── problem/                # 错题库、详情、筛选
@@ -165,6 +171,9 @@ error-workbench/
 │   │   ├── attachment_store/
 │   │   └── secure_storage/
 │   └── platform/                   # 原生模块 TS 接口
+│       ├── androidInstaller.ts     # APK 安装、版本与网络类型
+│       ├── permissions.ts          # 权限状态读取与按需引导
+│       └── base64.ts               # quick-base64 的纯 JS 替身
 ├── android/                        # 官方模板；追加 FileProvider、APK 安装模块、NSD
 ├── ios/                            # 官方模板；iPad 阶段追加 Bonjour 与权限声明
 ├── docs/
@@ -329,6 +338,16 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | 用户前置条件 | 授予「安装未知应用」 | 接受 TestFlight 邀请，安装 TestFlight App |
 | 有效期 | 无 | 每个构建 90 天 |
 | 关键失败点 | 签名不一致、未知来源权限、API 限流 | 构建号未递增、90 天过期、签名材料失效 |
+
+### 6.8 启动健壮性与权限边界
+
+**启动不依赖权限**：启动路径只打开 SQLite 并建表、登记 schema 版本、读取已安装 versionCode。`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE` 是安装即授予的普通权限；`launchCamera` 走系统相机 Intent、`launchImageLibrary` 走系统照片选择器，本应用不声明也不申请 `CAMERA` 或存储权限。需要用户在系统设置里开启的只有 `REQUEST_INSTALL_PACKAGES`（版本更新）与 Android 17 起的 `ACCESS_LOCAL_NETWORK`（局域网同步），两者都不参与首屏渲染。
+
+**启动不因异常退出**：RN release 包默认把未捕获 JS 异常交给 `ReactHost.handleHostException` 并结束进程。`index.js` 用 `ErrorUtils.setGlobalHandler` 把异常写入 `src/app/fatalError.ts`，`src/app/Root.tsx` 订阅后渲染 `FatalErrorScreen`（错误信息、调用栈、发生时间、重试启动）；`StartupErrorBoundary` 捕获 render 与生命周期异常；`index.js` 对根组件的 require 再做一层 try/catch，bundle 加载期失败时挂载只依赖 `react-native` 的 `FatalErrorApp`。三层覆盖 bundle 加载、渲染、effect 三个阶段。
+
+**按需引导**：`src/platform/permissions.ts` 只读检查权限状态，逐项 try/catch，不弹系统授权框。设置页 `PermissionCenter` 列出每项状态、用途与引导，从系统设置返回前台时自动重新检测；首页只在存在建议开启项时显示非阻塞提示。录入、安装、同步入口在权限不可用时给出具体引导并允许改用其它入口；`androidUpdater.ts` 把 `canInstallUnknownSources()` 的异常一律降级为 `permission-required`。
+
+**base64 依赖边界**：`react-native-quick-crypto@1.1.10` 把 `react-native-quick-base64` 列为 peerDependency，RN autolinking 只遍历 `dependencies`，该 C++ TurboModule 不会进入 APK，运行时 `TurboModuleRegistry.getEnforcing('QuickBase64')` 抛致命异常。`metro.config.js` 把该模块名重定向到 `src/platform/base64.ts` 的纯 JS 实现（对齐 `byteLength` / `toByteArray` / `fromByteArray` / `trimBase64Padding`），`jest.config.js` 用同样的 `moduleNameMapper` 保持一致；加密能力仍由已正确注册的 Nitro 模块提供。`generateIdentifier()` 保留纯 JS 兜底，避免设备标识生成失败影响首屏。
 
 ## 7. 功能清单与分期
 
