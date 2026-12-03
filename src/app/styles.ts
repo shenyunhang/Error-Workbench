@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 import {
+  BRAND_COLORS,
   CARD_SHADOW,
   FLOATING_SHADOW,
   FONT_SIZE,
@@ -111,8 +112,8 @@ export const applicationStyles = StyleSheet.create({
   buttonIcon: { fontSize: 17 },
   message: { fontSize: FONT_SIZE.body, lineHeight: 20 },
   note: { fontSize: FONT_SIZE.note, lineHeight: 19 },
-  errorText: { color: '#DC2626', fontSize: FONT_SIZE.body, lineHeight: 18 },
-  successText: { color: '#0F9D6E', fontSize: FONT_SIZE.body, lineHeight: 18 },
+  errorText: { color: BRAND_COLORS.coral, fontSize: FONT_SIZE.body, lineHeight: 18 },
+  successText: { color: BRAND_COLORS.mint, fontSize: FONT_SIZE.body, lineHeight: 18 },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.small },
   chip: {
     borderWidth: 1,

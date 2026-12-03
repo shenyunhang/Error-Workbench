@@ -319,9 +319,9 @@ export default function CaptureReviewScreen({
         top: `${box.y * 100}%`,
         width: `${box.width * 100}%`,
         height: `${box.height * 100}%`,
-        borderColor: isDraft ? '#185FA5' : '#F59E0B',
+        borderColor: isDraft ? palette.primary : '#F59E0B',
         backgroundColor: isDraft
-          ? 'rgba(24, 95, 165, 0.14)'
+          ? 'rgba(108, 76, 241, 0.14)'
           : 'rgba(245, 158, 11, 0.12)',
       },
     ];

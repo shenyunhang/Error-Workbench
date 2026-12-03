@@ -13,6 +13,7 @@ import {
   subscribeFatalErrors,
   type FatalErrorRecord,
 } from './fatalError';
+import { resolvePalette } from './theme';
 
 interface FatalErrorScreenProps {
   record: FatalErrorRecord;
@@ -20,15 +21,16 @@ interface FatalErrorScreenProps {
 }
 
 /**
- * 只依赖 react-native 与 fatalError，不 import 任何业务模块或原生模块，
- * 因此 bundle 其它部分加载失败时它一定还能渲染。
+ * 只依赖 react-native、fatalError 与零依赖的 theme 常量，不 import 任何业务模块或原生模块，
+ * 因此 bundle 其它部分加载失败时它一定还能渲染。配色与其它页面共用同一套 palette。
  */
 export function FatalErrorScreen({ record, onRetry }: FatalErrorScreenProps) {
   const isDarkMode = useColorScheme() === 'dark';
-  const background = isDarkMode ? '#18181B' : '#F5F5F4';
-  const surface = isDarkMode ? '#27272A' : '#FFFFFF';
-  const foreground = isDarkMode ? '#F4F4F5' : '#18181B';
-  const muted = isDarkMode ? '#A1A1AA' : '#52525B';
+  const palette = resolvePalette(isDarkMode);
+  const background = palette.background;
+  const surface = palette.surface;
+  const foreground = palette.text;
+  const muted = palette.mutedText;
 
   return (
     <ScrollView
@@ -41,7 +43,11 @@ export function FatalErrorScreen({ record, onRetry }: FatalErrorScreenProps) {
         权限不是启动必需：即使全部关闭，仍可打开 App、查看本地错题库、复习和导出备份。下面是定位问题用的诊断信息。
       </Text>
 
-      <View style={[styles.card, { backgroundColor: surface }]}>
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: surface, borderColor: palette.border },
+        ]}>
         <Text style={[styles.label, { color: muted }]}>错误信息</Text>
         <Text style={[styles.message, { color: foreground }]} selectable>
           {record.message}
@@ -57,10 +63,12 @@ export function FatalErrorScreen({ record, onRetry }: FatalErrorScreenProps) {
       </View>
 
       <TouchableOpacity
-        style={styles.button}
+        style={[styles.button, { backgroundColor: palette.primary }]}
         onPress={onRetry}
         accessibilityRole="button">
-        <Text style={styles.buttonText}>重试启动</Text>
+        <Text style={[styles.buttonText, { color: palette.onPrimary }]}>
+          重试启动
+        </Text>
       </TouchableOpacity>
 
       <Text style={[styles.paragraph, { color: muted }]}>
@@ -99,15 +107,14 @@ const styles = StyleSheet.create({
   content: { padding: 20, gap: 14, paddingBottom: 48 },
   title: { fontSize: 20, fontWeight: '600', lineHeight: 28 },
   paragraph: { fontSize: 13, lineHeight: 20 },
-  card: { borderRadius: 12, padding: 14, gap: 8 },
+  card: { borderRadius: 16, padding: 16, gap: 8, borderWidth: 1 },
   label: { fontSize: 12, marginTop: 4 },
   message: { fontSize: 14, lineHeight: 20, fontWeight: '500' },
   stack: { fontSize: 11, lineHeight: 16 },
   button: {
-    borderRadius: 10,
+    borderRadius: 12,
     paddingVertical: 13,
     alignItems: 'center',
-    backgroundColor: '#185FA5',
   },
-  buttonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '500' },
+  buttonText: { fontSize: 14, fontWeight: '700' },
 });
