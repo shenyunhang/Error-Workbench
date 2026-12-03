@@ -24,6 +24,9 @@ jobs:
           java-version: '17'
       - run: npm ci
 
+      # RN 0.88.1 的 libs.versions.toml 固定 compileSdk=37 / build-tools=37.0.0 /
+      # ndkVersion=27.1.12297006；API 37 平台目前在 SDK 预览通道，包名是 android-37.0。
+      # Nitro Modules、op-sqlite、quick-crypto 都有 C++ 代码，NDK 必须就位。
       - name: Ensure Android SDK packages
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -32,10 +35,14 @@ jobs:
           fi
           if [ -x "$SDKMANAGER" ]; then
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            "$SDKMANAGER" --install "platforms;android-37" "build-tools;37.0.0" > /dev/null || true
+            "$SDKMANAGER" --channel=3 --install \
+              "platforms;android-37.0" \
+              "build-tools;37.0.0" \
+              "ndk;27.1.12297006" > /dev/null || true
           else
             echo "未找到 sdkmanager，交给 Android Gradle Plugin 自动下载缺失组件"
           fi
+          ls -1 "$ANDROID_HOME/platforms" || true
 
       # 首个版本允许在没有 release keystore Secrets 的情况下出包：
       # 退化到仓库内的 debug keystore，签名在后续版本间保持一致。
@@ -75,7 +82,7 @@ jobs:
           ERROR_WORKBENCH_KEY_PASSWORD: ${{ env.ERROR_WORKBENCH_KEY_PASSWORD }}
           ERROR_WORKBENCH_VERSION_CODE: ${{ env.ERROR_WORKBENCH_VERSION_CODE }}
           ERROR_WORKBENCH_VERSION_NAME: ${{ env.ERROR_WORKBENCH_VERSION_NAME }}
-        run: ./gradlew assembleRelease --no-daemon
+        run: bash ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Prepare release assets
         env:
