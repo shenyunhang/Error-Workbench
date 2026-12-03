@@ -81,3 +81,4 @@ version.json
 
 # WorkBuddy workspace data (local notes and logs, not part of the repository)
 .workbuddy/
+.gradle-local-build.log
