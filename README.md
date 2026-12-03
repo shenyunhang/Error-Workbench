@@ -49,13 +49,13 @@ npm run android
 | 识别范围口径 | 拍照前选择「只收错题」或「整页全部」；第五版提示词以可独立判分的最小单位拆题，表格/田字格/填空按格拆，一个候选题只含一个待答项目 |
 | 合并结果自动拆分 | 云端仍把多个词语用分号或编号合进一道题时，解析层自动拆成独立候选并给出估算题界；校对页还能手动「拆分此候选」（允许按顿号切）、设为大题、指定所属大题 |
 | 大题/小题两级结构 | schema 3 给 `problem` 增加 `parent_problem_id` / `is_group`；云端给出整页标题且有多道小题时自动建立大题，大题不进入复习排程、不计入错题总数与掌握度分布，错题库可切换显示分组，详情页显示所属大题与子题列表 |
-| 产品级界面与品牌 | 统一设计令牌与深浅色板、语义状态卡、四格统计、主录入 CTA、五项底部导航、中文应用名与自适应启动图标 |
+| 产品级界面与品牌 | 统一设计令牌与深浅色板、语义状态卡、首页与统计页双套四格指标、知识点/难度/日期正确率进度条、主录入 CTA、五项底部导航、中文应用名与自适应启动图标 |
 
 ## 界面与品牌
 
 界面令牌集中在 `src/app/theme.ts`（主色 `#6C4CF1`、浅底 `#F1ECFF`；图形填充色成功 `#10B981`、警示 `#EF5350`、暖橙 `#F59E0B`、信息 `#3B82F6`；浅底上的语义文字色是加深版 `#0A7353` / `#C93B3B` / `#A1600A` / `#2159C7`，间距 4/8/12/16/20/28，圆角 8/12/16/20/pill，卡片与浮层两级阴影），`src/app/styles.ts` 保留原有 `applicationStyles` 属性名并 re-export 令牌，`src/app/components.tsx` 提供品牌 Logo、页头、统计卡、语义 pill、提示条、进度条、空状态与快捷入口等组件。
 
-首页为品牌头 + 拍照主 CTA + 四格统计 + 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息；底部导航五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步入口收进设置页。`docs/ui-preview.html` 是四屏静态预览，直接用浏览器打开即可查看，不需要编译 App。
+首页为品牌头 + 拍照主 CTA + 四格统计 + 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息；统计页用四格指标卡（累计作答、累计答对、总正确率、涉及题目）+ 语义色 pill 与进度条展示知识点、难度与最近 14 天的正确率，导出与薄弱点总结保留在同一页。底部导航五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步入口收进设置页。`docs/ui-preview.html` 是四屏静态预览，直接用浏览器打开即可查看，不需要编译 App。
 
 品牌标记是紫色渐变圆角底 + 打开的书 + 绿色对勾徽章 + 黄色星芒：
 
@@ -116,6 +116,7 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 - 局域网同步需要两台设备同时前台、同一 WiFi 且路由器未开启 AP 隔离。明文 HTTP 上的机密性由应用层 AES-GCM 保证，端点路径与流量大小仍可见。
 - 附件走加密 JSON 的 base64 通道，单次同步最多补齐 200 个附件；同步前的 SQLite 自动快照尚未实现，请先从设置页导出备份。
 - Android 不允许静默安装：自动更新的终点是校验通过后唤起系统安装器，仍需在系统弹窗里确认。更新包须与已装版本使用同一签名；首个版本由仓库内公开的 `debug.keystore` 签名，后续若切换正式 keystore 会导致旧版本无法覆盖升级、必须卸载重装且本地数据丢失。
+- 发版 tag 必须打在 main 的最新提交上；品牌形状改动后先跑 `python scripts/generate_brand_assets.py` 重新生成全部图标，再提交、打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，`/releases/latest` 只认非 draft / 非 prerelease 的 Release，发布途中查询可能读到旧结果，等资产上传完成再验。
 - `react-native-quick-crypto` 的 base64 依赖由 `src/platform/base64.ts` 纯 JS 实现替代（Metro 与 Jest 同步重定向），加密仍走 Nitro 原生模块；大附件 base64 转换会比 C++ 实现慢。
 - 数据库当前是 schema 3。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，依赖新列的索引在迁移之后才创建；升级安装不需要导数据。同步协议要求两端 `schemaVersion` 一致，混用不同版本 App 会被拒绝同步，请把两端都升级。schema 1 / 2 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前给旧 `problem` 记录补上两列默认值。
 

@@ -18,12 +18,15 @@ import {
 } from '../../feature/statistics/dashboard';
 import {
   ActionButton,
+  Banner,
   Card,
   ChoiceChip,
-  MessageText,
+  EmptyState,
   PageHeader,
+  Pill,
+  ProgressBar,
   SectionTitle,
-  StatusLine,
+  StatCard,
   ToggleRow,
   usePalette,
 } from '../components';
@@ -42,6 +45,17 @@ const GROUPING_OPTIONS: Array<{ key: MarkdownGrouping; label: string }> = [
   { key: 'none', label: '不分组' },
 ];
 
+/** 正确率的语义配色：达标用绿、接近达标用品牌紫、需要重点补的用红。 */
+function accuracyTone(accuracy: number): 'success' | 'primary' | 'danger' {
+  if (accuracy >= 0.85) {
+    return 'success';
+  }
+  if (accuracy >= 0.6) {
+    return 'primary';
+  }
+  return 'danger';
+}
+
 function AccuracyRow({
   bucket,
   isDarkMode,
@@ -50,28 +64,67 @@ function AccuracyRow({
   isDarkMode: boolean;
 }) {
   const palette = usePalette(isDarkMode);
+  const tone = accuracyTone(bucket.accuracy);
   return (
-    <View>
-      <StatusLine
-        label={`${bucket.label} · ${bucket.totalAttempts} 次`}
-        value={`${formatAccuracy(bucket.accuracy)}（${bucket.correctAttempts}/${bucket.totalAttempts}）`}
-        isDarkMode={isDarkMode}
-      />
-      <View
-        style={[
-          applicationStyles.accuracyTrack,
-          { backgroundColor: palette.border },
-        ]}>
-        <View
+    <View style={applicationStyles.metricRow}>
+      <View style={applicationStyles.statusLine}>
+        <Text
           style={[
-            applicationStyles.accuracyBarFill,
-            {
-              width: `${Math.round(bucket.accuracy * 100)}%`,
-              backgroundColor: palette.primary,
-            },
+            applicationStyles.label,
+            applicationStyles.flexFill,
+            { color: palette.text },
           ]}
+          numberOfLines={1}>
+          {`${bucket.label} · ${bucket.totalAttempts} 次`}
+        </Text>
+        <Pill
+          label={formatAccuracy(bucket.accuracy)}
+          tone={tone}
+          isDarkMode={isDarkMode}
         />
       </View>
+      <ProgressBar
+        progress={bucket.accuracy}
+        tone={tone}
+        isDarkMode={isDarkMode}
+      />
+      <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+        {`答对 ${bucket.correctAttempts} / ${bucket.totalAttempts} 次`}
+      </Text>
+    </View>
+  );
+}
+
+function DayRow({
+  bucket,
+  isDarkMode,
+}: {
+  bucket: AccuracyBucket;
+  isDarkMode: boolean;
+}) {
+  const palette = usePalette(isDarkMode);
+  const hasAttempts = bucket.totalAttempts > 0;
+  return (
+    <View style={applicationStyles.metricRow}>
+      <View style={applicationStyles.statusLine}>
+        <Text style={[applicationStyles.label, { color: palette.text }]}>
+          {bucket.label}
+        </Text>
+        <Pill
+          label={
+            hasAttempts
+              ? `${bucket.totalAttempts} 次 · ${formatAccuracy(bucket.accuracy)}`
+              : '未复习'
+          }
+          tone={hasAttempts ? 'primary' : 'neutral'}
+          isDarkMode={isDarkMode}
+        />
+      </View>
+      <ProgressBar
+        progress={hasAttempts ? bucket.accuracy : 0}
+        tone={hasAttempts ? accuracyTone(bucket.accuracy) : 'neutral'}
+        isDarkMode={isDarkMode}
+      />
     </View>
   );
 }
@@ -90,6 +143,9 @@ export default function StatisticsScreen({
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [weakPointSummary, setWeakPointSummary] = useState<string | null>(null);
   const [localMessage, setLocalMessage] = useState<string | null>(null);
+  const [localMessageTone, setLocalMessageTone] = useState<
+    'success' | 'danger'
+  >('success');
 
   const refresh = useCallback(() => {
     try {
@@ -118,6 +174,7 @@ export default function StatisticsScreen({
       onMessage('薄弱点总结已生成');
     } catch (error) {
       setWeakPointSummary(null);
+      setLocalMessageTone('danger');
       setLocalMessage(
         error instanceof Error ? error.message : '生成薄弱点总结失败',
       );
@@ -134,11 +191,13 @@ export default function StatisticsScreen({
         includeImages,
         includeAnswers,
       });
+      setLocalMessageTone('success');
       setLocalMessage(
         `已导出 ${result.problemCount} 道题、${result.attachmentCount} 张原图到 ${result.filePath}`,
       );
       onMessage('Markdown 导出完成');
     } catch (error) {
+      setLocalMessageTone('danger');
       setLocalMessage(error instanceof Error ? error.message : '导出失败');
     } finally {
       setIsExporting(false);
@@ -155,45 +214,62 @@ export default function StatisticsScreen({
         isDarkMode={isDarkMode}
       />
 
-      <Card isDarkMode={isDarkMode}>
-        <StatusLine
+      <View style={applicationStyles.statsGrid}>
+        <StatCard
           label="累计作答"
-          value={dashboard === null ? '读取中' : `${dashboard.totalAttempts} 次`}
+          value={dashboard === null ? '—' : dashboard.totalAttempts}
+          unit="次"
+          icon="▤"
+          tone="primary"
           isDarkMode={isDarkMode}
         />
-        <StatusLine
+        <StatCard
           label="累计答对"
-          value={
-            dashboard === null ? '读取中' : `${dashboard.correctAttempts} 次`
-          }
+          value={dashboard === null ? '—' : dashboard.correctAttempts}
+          unit="次"
+          icon="✓"
+          tone="success"
           isDarkMode={isDarkMode}
         />
-        <StatusLine
+        <StatCard
           label="总正确率"
           value={
-            dashboard === null
-              ? '读取中'
-              : formatAccuracy(dashboard.accuracy)
+            dashboard === null ? '—' : Math.round(dashboard.accuracy * 100)
           }
+          unit="%"
+          icon="◎"
+          tone="info"
           isDarkMode={isDarkMode}
         />
-        <StatusLine
+        <StatCard
           label="涉及题目"
-          value={
-            dashboard === null
-              ? '读取中'
-              : `${dashboard.distinctProblemCount} 道`
-          }
+          value={dashboard === null ? '—' : dashboard.distinctProblemCount}
+          unit="道"
+          icon="▥"
+          tone="warning"
           isDarkMode={isDarkMode}
         />
-      </Card>
+      </View>
 
-      <SectionTitle isDarkMode={isDarkMode}>按知识点</SectionTitle>
+      <SectionTitle
+        isDarkMode={isDarkMode}
+        trailing={
+          <Pill
+            label={`${dashboard?.byKnowledgePoint.length ?? 0} 个知识点`}
+            tone="primary"
+            isDarkMode={isDarkMode}
+          />
+        }>
+        按知识点
+      </SectionTitle>
       <Card isDarkMode={isDarkMode}>
         {dashboard === null || dashboard.byKnowledgePoint.length === 0 ? (
-          <MessageText isDarkMode={isDarkMode}>
-            还没有复习记录。到「复习」页答几道题后这里会有数据。
-          </MessageText>
+          <EmptyState
+            icon="▤"
+            title="还没有复习记录"
+            description="到「复习」页答几道题后，这里会按知识点显示正确率。"
+            isDarkMode={isDarkMode}
+          />
         ) : (
           dashboard.byKnowledgePoint.map(bucket => (
             <AccuracyRow
@@ -205,10 +281,25 @@ export default function StatisticsScreen({
         )}
       </Card>
 
-      <SectionTitle isDarkMode={isDarkMode}>按难度</SectionTitle>
+      <SectionTitle
+        isDarkMode={isDarkMode}
+        trailing={
+          <Pill
+            label={`${dashboard?.byDifficulty.length ?? 0} 档难度`}
+            tone="info"
+            isDarkMode={isDarkMode}
+          />
+        }>
+        按难度
+      </SectionTitle>
       <Card isDarkMode={isDarkMode}>
         {dashboard === null || dashboard.byDifficulty.length === 0 ? (
-          <MessageText isDarkMode={isDarkMode}>暂无数据</MessageText>
+          <EmptyState
+            icon="▥"
+            title="暂无难度数据"
+            description="题目带上难度后，复习记录会自动归到对应档位。"
+            isDarkMode={isDarkMode}
+          />
         ) : (
           dashboard.byDifficulty.map(bucket => (
             <AccuracyRow
@@ -220,40 +311,38 @@ export default function StatisticsScreen({
         )}
       </Card>
 
-      <SectionTitle isDarkMode={isDarkMode}>
+      <SectionTitle
+        isDarkMode={isDarkMode}
+        trailing={
+          <Pill
+            label={`${dashboard?.byDay.length ?? 0} 天`}
+            tone="neutral"
+            isDarkMode={isDarkMode}
+          />
+        }>
         {`最近 ${DASHBOARD_DAY_COUNT} 天`}
       </SectionTitle>
-      <Card isDarkMode={isDarkMode}>
+      <Card isDarkMode={isDarkMode} compact>
         {dashboard === null
           ? null
           : dashboard.byDay.map(day => (
-              <StatusLine
-                key={day.label}
-                label={day.label}
-                value={
-                  day.totalAttempts === 0
-                    ? '未复习'
-                    : `${day.totalAttempts} 次 · ${formatAccuracy(day.accuracy)}`
-                }
-                isDarkMode={isDarkMode}
-              />
+              <DayRow key={day.label} bucket={day} isDarkMode={isDarkMode} />
             ))}
       </Card>
 
       <SectionTitle isDarkMode={isDarkMode}>薄弱点总结（云端模型）</SectionTitle>
-      <Card isDarkMode={isDarkMode}>
-        <MessageText isDarkMode={isDarkMode}>
-          只把按知识点/难度/日期聚合后的数字发往云端，不上传题干、答案、原图或设备标识；结果不落库。
-        </MessageText>
-      </Card>
+      <Banner tone="info" icon="◇" isDarkMode={isDarkMode}>
+        只把按知识点、难度、日期聚合后的数字发往云端，不上传题干、答案、原图或设备标识；结果不落库。
+      </Banner>
       <ActionButton
         label={isSummarizing ? '正在生成…' : '生成薄弱点总结'}
         onPress={handleSummarize}
         disabled={isSummarizing || dashboard === null}
         tone="secondary"
+        isDarkMode={isDarkMode}
       />
       {weakPointSummary !== null ? (
-        <Card isDarkMode={isDarkMode}>
+        <Card isDarkMode={isDarkMode} tone="success">
           <Text style={[applicationStyles.message, { color: palette.text }]}>
             {weakPointSummary}
           </Text>
@@ -287,18 +376,24 @@ export default function StatisticsScreen({
           onValueChange={setIncludeAnswers}
           isDarkMode={isDarkMode}
         />
-        <MessageText isDarkMode={isDarkMode}>
+        <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
           导出内容按大题分组，含 LaTeX 公式块与题目原图引用。请自行把导出的 .md 与 attachments 目录一起复制到其它设备。
-        </MessageText>
+        </Text>
       </Card>
       <ActionButton
         label={isExporting ? '正在导出…' : '导出本机错题 Markdown'}
         onPress={handleExport}
         disabled={isExporting}
+        isDarkMode={isDarkMode}
       />
 
       {localMessage !== null ? (
-        <MessageText isDarkMode={isDarkMode}>{localMessage}</MessageText>
+        <Banner
+          tone={localMessageTone}
+          icon={localMessageTone === 'success' ? '✓' : '!'}
+          isDarkMode={isDarkMode}>
+          {localMessage}
+        </Banner>
       ) : null}
     </ScrollView>
   );

@@ -207,6 +207,8 @@ export const applicationStyles = StyleSheet.create({
     overflow: 'hidden',
   },
   progressFill: { height: 8, borderRadius: RADIUS.pill },
+  /** 统计行：标题行 + 进度条 + 补充说明共用一组固定间距。 */
+  metricRow: { gap: SPACING.small },
   emptyState: { alignItems: 'center', gap: SPACING.small, paddingVertical: 28 },
   emptyStateIcon: { fontSize: 32 },
   emptyStateTitle: { fontSize: FONT_SIZE.label, fontWeight: '700' },

@@ -400,13 +400,15 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **组件层**：`src/app/components.tsx` 提供 `BrandLogo`、`ScreenHeader`、`PageHeader`、`StatCard`、`Pill`、`Banner`、`ProgressBar`、`EmptyState`、`QuickAction` 与升级后的 `Card` / `ActionButton` / `ChoiceChip` / `ToggleRow`。`ActionButton` 的 `secondary` 从绿色实心改为白底描边，`tone` 增加 `success` / `ghost`；未显式传 `isDarkMode` 时回落到 `useColorScheme()`。`ChoiceChip` 选中态改为品牌色实心。
 
-**信息架构**：首页改为品牌头 + 主录入 CTA + 四格统计（累计错题、今日待练、已掌握、今日复习）+ 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息；权限与云端配置提示收进语义色卡片，识别进度带计时、进度条与取消入口。底部导航从六项改为五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步移到设置页入口，`activeTab === 'synchronization'` 时底部仍高亮「设置」。错题库列表卡改为 pill 标签 + 题干 + 正确答案 + 掌握度摘要。
+**信息架构**：首页改为品牌头 + 主录入 CTA + 四格统计（累计错题、今日待练、已掌握、今日复习）+ 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息；权限与云端配置提示收进语义色卡片，识别进度带计时、进度条与取消入口。统计页同样用四格指标卡（累计作答、累计答对、总正确率、涉及题目）承载总数，`AccuracyRow` / `DayRow` 用语义色 pill + `ProgressBar` 展示知识点、难度与最近 14 天正确率，正确率 ≥ 85% 走绿色、60% 到 85% 走品牌紫、低于 60% 走红色；空数据用 `EmptyState`，薄弱点总结与导出结果用 `Banner`/`Card` 语义卡。底部导航从六项改为五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步移到设置页入口，`activeTab === 'synchronization'` 时底部仍高亮「设置」。错题库列表卡改为 pill 标签 + 题干 + 正确答案 + 掌握度摘要。
 
 **品牌资源**：`assets/brand/logo.svg` 是矢量源稿（紫色渐变圆角底 + 打开的书 + 绿色对勾徽章 + 黄色星芒）。`scripts/generate_brand_assets.py`（Python 3 + Pillow，4 倍超采样后 LANCZOS 缩小）生成 `logo-1024.png`、`logo-mark-1024.png`、`play-store-512.png`、`adaptive-foreground-432.png`，以及 `mipmap-mdpi` 到 `mipmap-xxxhdpi` 五档 `ic_launcher.png` / `ic_launcher_round.png`（48/72/96/144/192 px）。Android 8.0+ 走 `mipmap-anydpi-v26/` 的 adaptive icon，背景 `@color/ic_launcher_background`（`#6C4CF1`），前景 `drawable/ic_launcher_foreground.xml` 是 108dp viewport 的 vector drawable，图形落在中心 66dp 安全区。`strings.xml` 的 `app_name` 改为「错题工作台」，`styles.xml` 写入品牌 `colorPrimary` / `colorPrimaryDark` / `colorAccent`。App 内的 `BrandLogo` 用纯 View 按 `size` 绘制，不依赖图片资源，也不参与 Metro 打包。
 
 **静态预览**：`docs/ui-preview.html` 用 HTML/CSS 还原首页、错题库、统计、校对四屏与色板；生成脚本会把 `logo-1024.png` 以内嵌 data URI 写进页面，因此预览页是单文件自包含，脱离仓库目录、在预览面板或离线打开都能显示 Logo，无需编译 App。
 
 **同步边界**：品牌形状存在三份手工维护的表达——`scripts/generate_brand_assets.py` 的绘制函数与 SVG 字符串、`drawable/ic_launcher_foreground.xml` 的 path、`components.tsx` 的 `BrandLogo`。改形状时三处都要改；`adaptive-foreground-432.png` 只作参考，不参与 Android 构建。
+
+**发布边界**：改完形状先跑生成脚本，确认五档 `mipmap-*` 图标、品牌 PNG、`logo.svg` 和预览页内嵌图一起变更后提交，再在 main 的最新提交上打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，tag 若落后于 main，产出的 APK 会带旧图标。`GET /releases/latest` 只返回非 draft、非 prerelease 的 Release，资产上传完成前可能仍指向上一版；发布后应同时核对 `/releases/latest`、`/releases/tags/{tag}` 与 `releases/download/{tag}/version.json`。
 
 ## 7. 功能清单与分期
 
@@ -431,7 +433,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 | 已实现 |
 | P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、重画题界 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算 | 已实现；真机多题试卷校准仍待实拍验证 |
 | P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、失败不再二次请求 | 取消后立即返回，超时不翻倍等待 | 已实现 |
-| Android 首期 | 产品级界面与品牌 | 设计令牌、组件库、首页信息架构、五项底部导航、语义状态卡 | 深浅色两套色板，typecheck / lint / 测试通过，静态预览页可查看 | 已实现 |
+| Android 首期 | 产品级界面与品牌 | 设计令牌、组件库、首页与统计页信息架构、五项底部导航、语义状态卡与正确率进度条 | 深浅色两套色板，typecheck / lint / 测试通过，静态预览页与 App 五个 tab 视觉一致 | 已实现 |
 | Android 首期 | App Logo 与启动图标 | 矢量源稿、五档密度 PNG、adaptive icon、中文应用名 | 启动器显示新图标，覆盖升级保留本地数据 | 已实现；真机图标显示待确认 |
 | P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX | 已实现 |
 | P1 | 同步前 SQLite 自动快照 | 每次同步前本机快照 | 同步异常可回滚 | 未实现；改用设置页手动导出备份 |
