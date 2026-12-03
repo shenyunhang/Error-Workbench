@@ -8,6 +8,7 @@ import {
 import { hasApiKey } from '../../data/secure_storage';
 import { STRUCTURE_PROBLEM_SYSTEM_PROMPT } from '../../feature/artificial_intelligence/prompts';
 import {
+  DEFAULT_GITHUB_REPOSITORY,
   DEFAULT_PROVIDER_IDENTIFIER,
   readRepositorySettings,
   saveCloudProviderSettings,
@@ -62,7 +63,7 @@ export default function SettingsScreen({
   });
   const [repositoryForm, setRepositoryForm] = useState({
     owner: 'shenyunhang',
-    repository: 'error-workbench',
+    repository: DEFAULT_GITHUB_REPOSITORY,
   });
   const [backupFiles, setBackupFiles] = useState<string[]>([]);
   const [selectedBackupFile, setSelectedBackupFile] = useState<string | null>(

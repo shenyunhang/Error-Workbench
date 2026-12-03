@@ -9,7 +9,8 @@ import { STRUCTURE_PROBLEM_SYSTEM_PROMPT } from '../artificial_intelligence/prom
 
 export const DEFAULT_PROVIDER_IDENTIFIER = 'default-cloud-provider';
 export const DEFAULT_GITHUB_OWNER = 'shenyunhang';
-export const DEFAULT_GITHUB_REPOSITORY = 'error-workbench';
+/** 仓库已改名为 Error-Workbench；用规范大小写可避免 API 请求走 301 重定向。 */
+export const DEFAULT_GITHUB_REPOSITORY = 'Error-Workbench';
 
 export interface ProviderSettingsInput {
   baseUrl: string;
