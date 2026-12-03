@@ -8,6 +8,8 @@ import { storeApiKey } from '../../data/secure_storage';
 import { STRUCTURE_PROBLEM_SYSTEM_PROMPT } from '../artificial_intelligence/prompts';
 
 export const DEFAULT_PROVIDER_IDENTIFIER = 'default-cloud-provider';
+export const DEFAULT_GITHUB_OWNER = 'shenyunhang';
+export const DEFAULT_GITHUB_REPOSITORY = 'error-workbench';
 
 export interface ProviderSettingsInput {
   baseUrl: string;
@@ -60,7 +62,26 @@ export function saveRepositorySettings(owner: string, repository: string): void 
 
 export function readRepositorySettings(): { owner: string; repository: string } {
   return {
-    owner: getSetting('github_repository_owner') ?? '',
-    repository: getSetting('github_repository_name') ?? 'error-workbench',
+    owner:
+      getSetting('github_repository_owner') ?? DEFAULT_GITHUB_OWNER,
+    repository:
+      getSetting('github_repository_name') ?? DEFAULT_GITHUB_REPOSITORY,
+  };
+}
+
+/** 首个版本开箱即可检查更新：仓库默认值指向本项目，versionCode 从原生模块读取。 */
+export async function readReleaseCheckConfiguration(): Promise<{
+  owner: string;
+  repository: string;
+  currentVersionCode: number;
+  cachedEtag: string | undefined;
+}> {
+  const { owner, repository } = readRepositorySettings();
+  const storedVersionCode = Number(getSetting('current_version_code') ?? '0');
+  return {
+    owner,
+    repository,
+    currentVersionCode: storedVersionCode > 0 ? storedVersionCode : 1,
+    cachedEtag: getSetting('release_etag') ?? undefined,
   };
 }

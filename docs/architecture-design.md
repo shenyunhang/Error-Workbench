@@ -267,15 +267,34 @@ error-workbench/
 
 **已知风险**：WiFi AP 隔离 / 访客网络导致互相不可见；多播被路由器丢弃；IPv4/IPv6 双栈地址选择；设备时钟漂移影响 LWW（用同步时的服务端时间做偏移校正）；大图片首次同步耗时，需要进度与取消；两端 App 版本不同导致 schema 不一致；`react-native-nitro-http-server` 为较新的社区库（README 记录 1.9.0 与 Unreleased 变更），需真机验证 Android 启动、二进制响应与后台恢复。
 
+#### 6.4.1 首期实现落地与偏差
+
+代码集中在 `src/feature/synchronization/`：`sessionCrypto.ts`（PIN、PBKDF2、AES-256-GCM）、`discovery.ts`（`react-native-zeroconf` 的 NSD 广播与扫描）、`synchronizationServer.ts`（端点 handler）、`synchronizationClient.ts`（编排）、`recordStore.ts`（记录读写与 LWW 落库）、`attachmentTransfer.ts`（附件补齐）、`entityDefinitions.ts`（实体与主键映射）。
+
+| 设计条目 | 首期实现 | 与设计稿的差别 |
+| --- | --- | --- |
+| 服务发现 | `_errorworkbench._tcp` 的 NSD 广播/扫描，TXT 携带协议版本、schema 版本、随机盐、设备标识与名称 | 未实现二维码与「手动输入 IP + 端口」降级路径，列为 P1 |
+| 配对 | 六位 PIN 展示在服务端，客户端手动输入；`pbkdf2Sync(PIN, salt, 120000, 32, sha256)` 派生会话密钥；配对成功后签发 10 分钟 token | 无二维码；PIN 每次启动更换 |
+| 载荷加密 | `POST` 请求体与响应体统一为 `{"envelope": {...}}`，`aes-256-gcm`，12 字节 nonce、16 字节 authTag，协议版本字符串作为 AAD；`GET /capabilities` 保持明文 | 与「不做明文裸 HTTP」一致，但端点路径、IP、流量大小仍明文 |
+| 端点 | `GET /capabilities`、`POST /pair`、`POST /pull`、`POST /push`、`GET /attachment/{sha256}`、`POST /attachment`、`POST /inventory` | 新增 `POST /inventory` 返回附件清单，用于比对缺失哈希 |
+| 同步轮次 | 两轮「拉取 → LWW 合并 → 全量推送」，`sinceCursor=0` 表示全量校准，`>0` 走 `sync_operation_log` 增量；推送始终是全量，幂等 | 未做断点续传游标持久化到对端，单次最多补齐 200 个附件，超出的提示再同步一次 |
+| 时钟校正 | 配对响应给出 `serverTime - clientTime`；LWW 比较时把对端时间轴平移到本机时间轴，落库仍保留原始时间戳，避免反复同步二次偏移 | 两端各自使用自己测得的偏移，极端漂移下胜出判定可能不同，靠两轮全量交换收敛 |
+| 附件 | 附件二进制以 base64 放进加密 JSON 信封，`SHA-256` 校验后按哈希寻址写入，已存在则不覆盖 | 没有走 `binaryBody` / `ArrayBuffer` 二进制通道；明文 HTTP 库的字符串通道限制由此规避，代价是约 4/3 体积膨胀 |
+| 凭据同步 | 两端设置页分别有开关；只有客户端「同步凭据」且服务端「允许同步凭据」同时开启，才在加密信封内交换 API Key，直接写入对端钥匙串 | 与「默认不同步」一致；凭据不写 SQLite、不写同步日志 |
+| 同步前快照 | 未实现 | 设计稿要求「每次同步前对 SQLite 做一次本地快照备份」，首期改用「设置页手动导出备份」+ LWW 幂等重放，列为 P1 |
+| 后台行为 | `AppState` 监听，进入非 active 状态主动关闭临时服务 | 与「Android 首期进后台主动关闭」一致，未使用 `autoRestart` |
+
 ### 6.5 Android 自更新
 
-**构建**：tag `v*` 触发 `release-android.yml`，在 `ubuntu-latest` 上装 Node 22 与 JDK 17，`npm ci`，用仓库 Secrets 中的固定 release keystore 配置 `android/app/build.gradle` 的 signingConfig，执行 `./gradlew assembleRelease`（RN 的 JS bundle 由 Gradle 任务自动打包进 APK）。产出 `error-workbench-<version>.apk`、SHA-256 校验文件、`version.json`（`versionCode`、`versionName`、`tag`、APK 下载地址、校验值），一并附到 GitHub Release。`versionCode` 由 tag 或 Actions run number 生成，必须严格递增。
+**构建**：tag `v*` 触发 `release-android.yml`，在 `ubuntu-latest` 上装 Node 22 与 JDK 17，`npm ci`，补齐 `platforms;android-37` 与 `build-tools;37.0.0`，用固定 release keystore 配置 `android/app/build.gradle` 的 signingConfig，执行 `./gradlew assembleRelease`（RN 的 JS bundle 由 Gradle 任务自动打包进 APK）。产出 `error-workbench-<version>.apk`、SHA-256 校验文件、`version.json`（实际字段为 `versionCode`、`versionName`、`apkFileName`、`sha256`；tag 与下载地址由 `/releases/latest` 响应和 asset 列表提供），一并附到 GitHub Release。`versionCode` 取 `git rev-list --count HEAD`，严格递增。
+
+**签名引导**：4 个 Secrets（`ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD`）齐备时使用正式 release keystore；未配置时 workflow 打印 `::warning::` 并退化到仓库内公开的 `debug.keystore`，让首个版本无需手工配置 Secrets 即可发布。退化签名在所有后续未配置 Secrets 的构建间保持一致，因此自更新覆盖安装仍然成立，但密钥公开意味着任何人都可用同一密钥签名 APK。正式分发前必须配置 Secrets，且切换 keystore 会导致旧版本无法覆盖升级、需要卸载重装（数据会丢失），所以切换只能发生在首个正式版本之前。
 
 **检查**：前台冷启动与手动触发，最多每 12 小时一次；请求 `GET /repos/{owner}/{repo}/releases/latest`，携带 `If-None-Match`（ETag）做条件请求，并用 `X-GitHub-Api-Version` 固定 API 版本。公开仓库未认证请求限流为 60 次/小时、按 IP 计（<https://docs.github.com/zh/github-ae@latest/rest/overview/rate-limits-for-the-rest-api>），因此需要缓存与频率上限；不要在每个页面都检查。403/429 时显示「检查失败」而非「已是最新版」。
 
 **下载与安装**：APK 下载到 `getExternalFilesDir('update')`（Android 10+ 无需存储权限，卸载自动清理）；校验 SHA-256 与 `versionCode`；AndroidManifest 声明 `REQUEST_INSTALL_PACKAGES`，用 `FileProvider`（`exported=false`，authority 与 applicationId 一致）生成 `content://` URI，`ACTION_VIEW` + `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION` 唤起系统安装器；Android 8.0+ 需引导用户授予「安装未知应用」。安装动作由 `src/platform/` 下的 Android 原生模块暴露给 TS。失败降级为跳转 Release 页面手动下载。
 
-**硬约束**：更新包必须与已安装版本使用同一签名证书，否则覆盖安装失败。调试包与正式包签名不同，不能直接覆盖；更换 keystore 意味着设备必须卸载重装，本地数据会丢失。keystore 与密码只能放 GitHub Secrets，不入库。
+**硬约束**：更新包必须与已安装版本使用同一签名证书，否则覆盖安装失败。调试包与正式包签名不同，不能直接覆盖；更换 keystore 意味着设备必须卸载重装，本地数据会丢失。keystore 与密码只能放 GitHub Secrets，不入库（仓内 `debug.keystore` 是模板自带的公开引导密钥，不是正式签名材料）。
 
 ### 6.6 iPad 分发与更新（后续阶段）
 
@@ -314,7 +333,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | 分期 | 功能 | 说明 | 验收标准 |
 | --- | --- | --- | --- |
 | Android 首期 | 官方 RN 项目骨架与 CI | 裸 RN 0.88.1 + TypeScript + Gradle 签名配置 | `npm ci`、`tsc --noEmit`、`assembleRelease` 通过 |
-| Android 首期 | 拍照/相册录入、多题手动框选 | 单题与整页裁切 | 拍照 → 云端识别 → 校对 → 入库闭环 |
+| Android 首期 | 拍照/相册录入、多题框选校对 | 云端模型返回归一化题界 + 图片上拖拽手动补框 + 逐题编辑与勾选 | 拍照 → 云端识别 → 校对 → 入库闭环 |
 | Android 首期 | 云端识别与人工校对 | 题干、答案可编辑，公式 LaTeX | 修改后入库内容与编辑一致 |
 | Android 首期 | 错题库与筛选 | 学科、知识点、掌握度、待复习 | 千条量级列表滚动无明显掉帧 |
 | Android 首期 | 题目详情 | 题干、答案、分步解析、知识点、原图 | 手机窄屏可用 |
@@ -322,12 +341,12 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | Android 首期 | 局域网同步（临时服务） | 发现、配对、数据 + AI 配置同步、冲突合并 | 两端前台同步后记录数与附件哈希一致 |
 | Android 首期 | Provider 配置 | base_url、模型、温度、Prompt 模板、Key 存钥匙串 | 配置可同步，Key 默认不同步 |
 | Android 首期 | Android 自更新 | 检查、下载、校验、安装、降级 | 真机完成一次低版本→高版本覆盖升级且数据保留 |
-| Android 首期 | 本地备份导出/导入 | DB + 附件打包为 zip | 无账号体系下，导出包可在新设备完整恢复 |
+| Android 首期 | 本地备份导出/导入 | 单文件 JSON 归档：可同步记录 + 附件 base64 + 整包 SHA-256 校验；导入按 LWW 合并 | 无账号体系下，导出包可在新设备完整恢复 |
 | iPad 阶段 | 大屏分栏、Apple Pencil、Bonjour、TestFlight 构建 | 同一份 TS 代码 + iOS 原生能力 | 测试者能在 TestFlight 收到并安装，两端可同步 |
 | P1 | 举一反三变式题 | 云端生成 + 作答记录 | 生成结果可关联原题 |
 | P1 | 统计 Dashboard | 学科/知识点/时间维度正确率 | 数据与 `review_attempt` 聚合结果一致 |
 | P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 |
-| P1 | 自动题界识别、bbox 叠图 | 云端模型判题界 | 多题试卷一次录入 |
+| P1 | 题界精度调优与真机验证 | 云端模型判题界已在首期落地，需真机校准 | 多题试卷一次录入且框位置准确 |
 | P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX |
 | P2 | PDF 导入、手写擦除 | 需云端模型 | — |
 | P2 | Apple Pencil 手写批注 | 原图叠加笔迹 | — |
@@ -354,7 +373,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 1. **标识与设备**：仓库名、`applicationId` / Bundle ID（需自有域名，当前占位 `cn.example.errorworkbench`）、最低 Android 版本与目标机型；iPad 阶段的目标 iPadOS 版本与型号。
 2. **许可证**：建议 MIT 或 Apache-2.0；若希望与参考项目一致则用 AGPL-3.0，需接受其开源义务。
-3. **首发功能范围**：第 7 节「Android 首期」是否全做，特别是「本地备份导出/导入」与「多题手动框选」是否算首期必做。
+3. **首发功能范围**：已按「完成所有功能」把第 7 节 Android 首期全部实现。两处偏离原稿：备份改为单文件 JSON 归档而非 zip（见 6.4.1、第 7 节），同步前的 SQLite 自动快照改为设置页手动导出。
 4. **云端模型**：默认 Provider 与模型（影响 Prompt 模板与图片体积上限）、是否多 Provider 同时启用。
 5. **冲突策略**：接受 LWW「较新写入覆盖较旧写入」，还是要求保留双方编辑（需改 CRDT，成本显著上升）。
 

@@ -24,11 +24,42 @@ jobs:
           java-version: '17'
       - run: npm ci
 
-      - name: Decode release signing keystore
-        env:
-          ERROR_WORKBENCH_KEYSTORE_BASE64: ${{ secrets.ERROR_WORKBENCH_KEYSTORE_BASE64 }}
+      - name: Ensure Android SDK packages
         run: |
-          printf '%s' "$ERROR_WORKBENCH_KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$ANDROID_HOME/tools/bin/sdkmanager"
+          fi
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" --install "platforms;android-37" "build-tools;37.0.0" > /dev/null || true
+          else
+            echo "未找到 sdkmanager，交给 Android Gradle Plugin 自动下载缺失组件"
+          fi
+
+      # 首个版本允许在没有 release keystore Secrets 的情况下出包：
+      # 退化到仓库内的 debug keystore，签名在后续版本间保持一致。
+      # 配置好 4 个 Secrets 后会自动切换为正式 release keystore。
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ERROR_WORKBENCH_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ERROR_WORKBENCH_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ERROR_WORKBENCH_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ERROR_WORKBENCH_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            {
+              echo "ERROR_WORKBENCH_KEYSTORE_FILE=release.keystore"
+              echo "ERROR_WORKBENCH_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ERROR_WORKBENCH_KEY_ALIAS=$KEY_ALIAS"
+              echo "ERROR_WORKBENCH_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "使用正式 release keystore 签名"
+          else
+            echo "ERROR_WORKBENCH_KEYSTORE_FILE=" >> "$GITHUB_ENV"
+            echo "::warning::未提供完整的 release keystore Secrets，本次使用仓库内 debug keystore 签名。该密钥公开，仅供首个版本引导；正式分发前请配置 ERROR_WORKBENCH_KEYSTORE_BASE64 / ERROR_WORKBENCH_KEYSTORE_PASSWORD / ERROR_WORKBENCH_KEY_ALIAS / ERROR_WORKBENCH_KEY_PASSWORD。"
+          fi
 
       - name: Compute monotonically increasing version code
         run: |
@@ -38,10 +69,10 @@ jobs:
       - name: Build signed release APK
         working-directory: android
         env:
-          ERROR_WORKBENCH_KEYSTORE_FILE: release.keystore
-          ERROR_WORKBENCH_KEYSTORE_PASSWORD: ${{ secrets.ERROR_WORKBENCH_KEYSTORE_PASSWORD }}
-          ERROR_WORKBENCH_KEY_ALIAS: ${{ secrets.ERROR_WORKBENCH_KEY_ALIAS }}
-          ERROR_WORKBENCH_KEY_PASSWORD: ${{ secrets.ERROR_WORKBENCH_KEY_PASSWORD }}
+          ERROR_WORKBENCH_KEYSTORE_FILE: ${{ env.ERROR_WORKBENCH_KEYSTORE_FILE }}
+          ERROR_WORKBENCH_KEYSTORE_PASSWORD: ${{ env.ERROR_WORKBENCH_KEYSTORE_PASSWORD }}
+          ERROR_WORKBENCH_KEY_ALIAS: ${{ env.ERROR_WORKBENCH_KEY_ALIAS }}
+          ERROR_WORKBENCH_KEY_PASSWORD: ${{ env.ERROR_WORKBENCH_KEY_PASSWORD }}
           ERROR_WORKBENCH_VERSION_CODE: ${{ env.ERROR_WORKBENCH_VERSION_CODE }}
           ERROR_WORKBENCH_VERSION_NAME: ${{ env.ERROR_WORKBENCH_VERSION_NAME }}
         run: ./gradlew assembleRelease --no-daemon

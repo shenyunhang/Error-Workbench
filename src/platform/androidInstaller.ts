@@ -3,6 +3,7 @@ import { NativeModules, Platform } from 'react-native';
 interface ApkInstallerNativeModule {
   install(apkPath: string): Promise<boolean>;
   canInstallUnknownSources(): Promise<boolean>;
+  getVersionCode(): Promise<number>;
   openUnknownSourcesSettings(): void;
 }
 
@@ -34,4 +35,8 @@ export function openUnknownSourcesSettings(): void {
 
 export async function installApk(apkPath: string): Promise<boolean> {
   return requireInstaller().install(apkPath);
+}
+
+export async function getInstalledVersionCode(): Promise<number> {
+  return requireInstaller().getVersionCode();
 }

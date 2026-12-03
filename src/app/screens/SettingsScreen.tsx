@@ -1,0 +1,326 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { ScrollView, Text, TouchableOpacity } from 'react-native';
+import {
+  getDeviceIdentifier,
+  getEnabledProviderConfiguration,
+  getSetting,
+} from '../../data/database/repository';
+import { hasApiKey } from '../../data/secure_storage';
+import { STRUCTURE_PROBLEM_SYSTEM_PROMPT } from '../../feature/artificial_intelligence/prompts';
+import {
+  DEFAULT_PROVIDER_IDENTIFIER,
+  readRepositorySettings,
+  saveCloudProviderSettings,
+  saveRepositorySettings,
+} from '../../feature/settings/providerSettings';
+import {
+  BACKUP_DIRECTORY,
+  exportBackupArchive,
+  getBackupStatus,
+  importBackupArchive,
+  listBackupFiles,
+} from '../../feature/backup/backupArchive';
+import {
+  ActionButton,
+  Card,
+  MessageText,
+  SectionTitle,
+  StatusLine,
+  TextField,
+  usePalette,
+} from '../components';
+import { applicationStyles } from '../styles';
+
+interface SettingsScreenProps {
+  isDarkMode: boolean;
+  onMessage: (message: string) => void;
+}
+
+export default function SettingsScreen({
+  isDarkMode,
+  onMessage,
+}: SettingsScreenProps) {
+  const palette = usePalette(isDarkMode);
+  const [providerForm, setProviderForm] = useState({
+    baseUrl: '',
+    modelName: '',
+    apiKey: '',
+    temperature: '0.2',
+  });
+  const [repositoryForm, setRepositoryForm] = useState({
+    owner: 'shenyunhang',
+    repository: 'error-workbench',
+  });
+  const [backupFiles, setBackupFiles] = useState<string[]>([]);
+  const [selectedBackupFile, setSelectedBackupFile] = useState<string | null>(
+    null,
+  );
+  const [isExporting, setIsExporting] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
+  const [localMessage, setLocalMessage] = useState<string | null>(null);
+  const [hasCredential, setHasCredential] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<ReturnType<
+    typeof getBackupStatus
+  > | null>(null);
+
+  const refresh = useCallback(() => {
+    const provider = getEnabledProviderConfiguration();
+    setProviderForm(current => ({
+      ...current,
+      baseUrl: provider?.baseUrl ?? current.baseUrl,
+      modelName: provider?.modelName ?? current.modelName,
+      temperature:
+        provider === undefined || provider === null
+          ? current.temperature
+          : String(provider.temperature),
+    }));
+    setRepositoryForm(readRepositorySettings());
+    setBackupStatus(getBackupStatus());
+    hasApiKey(provider?.identifier ?? DEFAULT_PROVIDER_IDENTIFIER)
+      .then(setHasCredential)
+      .catch(() => setHasCredential(false));
+    listBackupFiles()
+      .then(setBackupFiles)
+      .catch(() => setBackupFiles([]));
+  }, []);
+
+  useEffect(() => {
+    refresh();
+  }, [refresh]);
+
+  const handleSaveProvider = useCallback(async () => {
+    try {
+      await saveCloudProviderSettings({
+        baseUrl: providerForm.baseUrl,
+        modelName: providerForm.modelName,
+        apiKey: providerForm.apiKey,
+      });
+      setLocalMessage('模型配置已保存，API Key 存入系统钥匙串');
+      setProviderForm(current => ({ ...current, apiKey: '' }));
+      refresh();
+      onMessage('云端模型配置已更新');
+    } catch (error) {
+      setLocalMessage(error instanceof Error ? error.message : '配置保存失败');
+    }
+  }, [onMessage, providerForm, refresh]);
+
+  const handleSaveRepository = useCallback(() => {
+    saveRepositorySettings(repositoryForm.owner, repositoryForm.repository);
+    setLocalMessage('GitHub 仓库信息已保存，首页可直接检查更新');
+    onMessage('GitHub 仓库信息已更新');
+  }, [onMessage, repositoryForm]);
+
+  const handleExport = useCallback(async () => {
+    setIsExporting(true);
+    try {
+      const result = await exportBackupArchive();
+      setLocalMessage(
+        `已导出 ${result.recordCount} 条记录、${result.attachmentCount} 个附件到 ${result.filePath}`,
+      );
+      refresh();
+    } catch (error) {
+      setLocalMessage(error instanceof Error ? error.message : '导出失败');
+    } finally {
+      setIsExporting(false);
+    }
+  }, [refresh]);
+
+  const handleImport = useCallback(async () => {
+    if (selectedBackupFile === null) {
+      setLocalMessage('请先选择一个备份文件');
+      return;
+    }
+    setIsImporting(true);
+    try {
+      const result = await importBackupArchive(selectedBackupFile);
+      setLocalMessage(
+        `导入完成：读取 ${result.recordCount} 条记录，LWW 写入 ${result.writtenRecordCount} 条，写入附件 ${result.writtenAttachmentCount} 个`,
+      );
+      refresh();
+      onMessage('备份导入完成');
+    } catch (error) {
+      setLocalMessage(error instanceof Error ? error.message : '导入失败');
+    } finally {
+      setIsImporting(false);
+    }
+  }, [onMessage, refresh, selectedBackupFile]);
+
+  return (
+    <ScrollView
+      style={[applicationStyles.container, { backgroundColor: palette.background }]}
+      contentContainerStyle={applicationStyles.content}>
+      <Text style={[applicationStyles.title, { color: palette.text }]}>
+        设置
+      </Text>
+
+      <SectionTitle isDarkMode={isDarkMode}>云端模型</SectionTitle>
+      <TextField
+        label="服务地址（OpenAI 兼容 /v1，或完整 chat/completions 地址）"
+        value={providerForm.baseUrl}
+        onChangeText={baseUrl =>
+          setProviderForm(current => ({ ...current, baseUrl }))
+        }
+        placeholder="https://api.example.com/v1"
+        keyboardType="url"
+        isDarkMode={isDarkMode}
+      />
+      <TextField
+        label="模型名称"
+        value={providerForm.modelName}
+        onChangeText={modelName =>
+          setProviderForm(current => ({ ...current, modelName }))
+        }
+        placeholder="多模态模型名称"
+        isDarkMode={isDarkMode}
+      />
+      <TextField
+        label="API Key（留空表示沿用已保存凭据）"
+        value={providerForm.apiKey}
+        onChangeText={apiKey =>
+          setProviderForm(current => ({ ...current, apiKey }))
+        }
+        secureTextEntry
+        isDarkMode={isDarkMode}
+      />
+      <Card isDarkMode={isDarkMode}>
+        <StatusLine
+          label="凭据状态"
+          value={hasCredential ? '已保存' : '未保存'}
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine label="温度" value={providerForm.temperature} isDarkMode={isDarkMode} />
+        <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+          当前系统提示词（可同步配置，节选）：{STRUCTURE_PROBLEM_SYSTEM_PROMPT.slice(0, 80)}…
+        </Text>
+      </Card>
+      <ActionButton label="保存模型配置" onPress={handleSaveProvider} />
+
+      <SectionTitle isDarkMode={isDarkMode}>GitHub 自更新</SectionTitle>
+      <TextField
+        label="仓库所有者"
+        value={repositoryForm.owner}
+        onChangeText={owner =>
+          setRepositoryForm(current => ({ ...current, owner }))
+        }
+        isDarkMode={isDarkMode}
+      />
+      <TextField
+        label="仓库名"
+        value={repositoryForm.repository}
+        onChangeText={repository =>
+          setRepositoryForm(current => ({ ...current, repository }))
+        }
+        isDarkMode={isDarkMode}
+      />
+      <ActionButton label="保存仓库信息" onPress={handleSaveRepository} />
+      <Card isDarkMode={isDarkMode}>
+        <StatusLine
+          label="已安装 versionCode"
+          value={getSetting('current_version_code') ?? '1'}
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="Release ETag"
+          value={getSetting('release_etag') ?? '未缓存'}
+          isDarkMode={isDarkMode}
+        />
+        <MessageText isDarkMode={isDarkMode}>
+          检查、下载、SHA-256 校验与安装都在「首页 → 版本更新」完成。更新包必须使用同一签名，否则无法覆盖安装。
+        </MessageText>
+      </Card>
+
+      <SectionTitle isDarkMode={isDarkMode}>本地备份</SectionTitle>
+      <Card isDarkMode={isDarkMode}>
+        <StatusLine
+          label="同步游标"
+          value={String(backupStatus?.cursor ?? 0)}
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="上次导出"
+          value={
+            backupStatus?.lastExportedAt == null
+              ? '从未'
+              : new Date(backupStatus.lastExportedAt).toLocaleString()
+          }
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="上次导入"
+          value={
+            backupStatus?.lastImportedAt == null
+              ? '从未'
+              : new Date(backupStatus.lastImportedAt).toLocaleString()
+          }
+          isDarkMode={isDarkMode}
+        />
+        <MessageText isDarkMode={isDarkMode}>
+          备份目录：{BACKUP_DIRECTORY}
+        </MessageText>
+        <MessageText isDarkMode={isDarkMode}>
+          归档为单个 JSON 文件（记录 + 附件 base64），导入按 LWW 合并而非整库覆盖。请自行把文件复制到其它设备或网盘。
+        </MessageText>
+      </Card>
+      <ActionButton
+        label={isExporting ? '正在导出…' : '导出本机备份'}
+        onPress={handleExport}
+        disabled={isExporting}
+      />
+      {backupFiles.length === 0 ? (
+        <MessageText isDarkMode={isDarkMode}>备份目录里还没有归档文件</MessageText>
+      ) : (
+        backupFiles.map(filePath => (
+          <TouchableOpacity
+            key={filePath}
+            style={[
+              applicationStyles.listItem,
+              {
+                backgroundColor: palette.surface,
+                borderColor:
+                  selectedBackupFile === filePath
+                    ? palette.primary
+                    : palette.border,
+              },
+            ]}
+            onPress={() => setSelectedBackupFile(filePath)}>
+            <Text
+              style={[applicationStyles.listItemMeta, { color: palette.text }]}
+              numberOfLines={1}
+              ellipsizeMode="middle">
+              {filePath}
+            </Text>
+          </TouchableOpacity>
+        ))
+      )}
+      <ActionButton
+        label={isImporting ? '正在导入…' : '导入选中的备份'}
+        onPress={handleImport}
+        disabled={isImporting || selectedBackupFile === null}
+        tone="secondary"
+      />
+
+      <SectionTitle isDarkMode={isDarkMode}>本机信息</SectionTitle>
+      <Card isDarkMode={isDarkMode}>
+        <StatusLine label="设备标识" value={getDeviceIdentifier()} isDarkMode={isDarkMode} />
+        <StatusLine
+          label="最近同步"
+          value={
+            getSetting('last_synchronization_at') === null
+              ? '从未'
+              : new Date(
+                  Number(getSetting('last_synchronization_at')),
+                ).toLocaleString()
+          }
+          isDarkMode={isDarkMode}
+        />
+        <MessageText isDarkMode={isDarkMode}>
+          数据全部保存在本机，没有账号体系和云端数据库。API Key 只存系统钥匙串，不写入 SQLite，也不写同步日志。
+        </MessageText>
+      </Card>
+
+      {localMessage !== null ? (
+        <MessageText isDarkMode={isDarkMode}>{localMessage}</MessageText>
+      ) : null}
+    </ScrollView>
+  );
+}

@@ -1,23 +1,43 @@
 import { randomUUIDv7 } from 'react-native-quick-crypto';
+import {
+  logLocalChange,
+  type LocalOperation,
+} from './changeLog';
 import { openDatabaseClient, type SqlParameter } from './client';
 import { TABLE_NAMES } from './schema';
+import {
+  scheduleNextReview,
+  type ReviewScheduleState,
+} from '../../feature/review/reviewScheduler';
 import type { ProviderConfiguration } from '../../feature/artificial_intelligence/types';
 
 export function generateIdentifier(): string {
   return randomUUIDv7();
 }
 
-interface SettingRow extends Record<string, unknown> {
+type DatabaseRow = Record<string, unknown>;
+
+interface SettingRow extends DatabaseRow {
   value: string;
 }
 
-interface CountRow extends Record<string, unknown> {
+interface CountRow extends DatabaseRow {
   count: number;
 }
 
+/** 这些设置只描述本机状态，不参与局域网同步。 */
+function isLocalOnlySetting(key: string): boolean {
+  return (
+    key === 'device_identifier' ||
+    key === 'release_etag' ||
+    key === 'current_version_code' ||
+    key === 'last_synchronization_at' ||
+    key.startsWith('local_')
+  );
+}
+
 export function getDeviceIdentifier(): string {
-  const database = openDatabaseClient();
-  const rows = database.query<SettingRow>(
+  const rows = openDatabaseClient().query<SettingRow>(
     `SELECT value FROM ${TABLE_NAMES.applicationSetting} WHERE key = ?`,
     ['device_identifier'],
   );
@@ -39,7 +59,8 @@ export function getSetting(key: string): string | null {
 
 export function setSetting(key: string, value: string): void {
   const now = Date.now();
-  const deviceIdentifier = key === 'device_identifier' ? value : getSettingUnsafe();
+  const deviceIdentifier =
+    key === 'device_identifier' ? value : getSettingUnsafe();
   openDatabaseClient().execute(
     `INSERT INTO ${TABLE_NAMES.applicationSetting}
       (key, value, updated_at, modified_by_device_id, version, deleted_at)
@@ -48,13 +69,26 @@ export function setSetting(key: string, value: string): void {
        value = excluded.value,
        updated_at = excluded.updated_at,
        modified_by_device_id = excluded.modified_by_device_id,
-       version = ${TABLE_NAMES.applicationSetting}.version + 1`,
+       version = ${TABLE_NAMES.applicationSetting}.version + 1,
+       deleted_at = NULL`,
     [key, value, now, deviceIdentifier],
   );
+  if (!isLocalOnlySetting(key)) {
+    logLocalChange(TABLE_NAMES.applicationSetting, key, 'update');
+  }
 }
 
 function getSettingUnsafe(): string {
   return getSetting('device_identifier') ?? 'unpaired-device';
+}
+
+export interface ProblemAttachmentInput {
+  sha256: string;
+  mimeType: string;
+  byteLength: number;
+  sourceType: string;
+  boundingBox?: string | null;
+  pageIndex?: number | null;
 }
 
 export interface NewProblemInput {
@@ -68,15 +102,59 @@ export interface NewProblemInput {
   source: string;
   modelName: string;
   promptVersion: string;
+  attachment?: ProblemAttachmentInput;
 }
 
-export interface ProblemRecord extends Record<string, unknown> {
+export interface ProblemRecord extends DatabaseRow {
   id: string;
   stem_text: string;
   answer: string | null;
   analysis: string | null;
   mastery_level: number;
+  difficulty: number;
+  knowledge_point_ids: string;
   updated_at: number;
+  due_at?: number;
+}
+
+export interface ProblemDetail {
+  identifier: string;
+  stemText: string;
+  stemLatex: string;
+  answer: string;
+  analysis: string;
+  source: string;
+  difficulty: number;
+  masteryLevel: number;
+  knowledgePoints: string[];
+  errorCause: string;
+  stepByStepSolution: string;
+  modelName: string;
+  promptVersion: string;
+  dueAt: number | null;
+  repetitionCount: number;
+  intervalDays: number;
+  attachments: ProblemAttachmentRecord[];
+  updatedAt: number;
+}
+
+export interface ProblemAttachmentRecord {
+  sha256: string;
+  relativePath: string;
+  mimeType: string;
+  boundingBox: string | null;
+}
+
+function relativePathForAttachment(input: ProblemAttachmentInput): string {
+  const extensionByMimeType: Record<string, string> = {
+    'image/jpeg': 'jpg',
+    'image/png': 'png',
+    'image/webp': 'webp',
+    'image/heic': 'heic',
+    'application/pdf': 'pdf',
+  };
+  const extension = extensionByMimeType[input.mimeType] ?? 'bin';
+  return `${input.sha256.slice(0, 2)}/${input.sha256}.${extension}`;
 }
 
 export function insertProblem(input: NewProblemInput): string {
@@ -87,7 +165,7 @@ export function insertProblem(input: NewProblemInput): string {
   const dueAt = now + 24 * 60 * 60 * 1000;
   const commonParameters: SqlParameter[] = [now, deviceIdentifier];
 
-  database.runInTransaction([
+  const statements = [
     {
       statement: `INSERT INTO ${TABLE_NAMES.problem}
         (id, stem_text, stem_latex, answer, analysis, source, difficulty,
@@ -127,12 +205,53 @@ export function insertProblem(input: NewProblemInput): string {
         VALUES (?, ?, 1, 0, 2.5, NULL, ?, ?, 1, NULL)`,
       parameters: [problemIdentifier, dueAt, ...commonParameters],
     },
-    {
-      statement: `INSERT INTO ${TABLE_NAMES.synchronizationOperationLog}
-        (entity_name, entity_identifier, operation, occurred_at) VALUES (?, ?, ?, ?)`,
-      parameters: [TABLE_NAMES.problem, problemIdentifier, 'insert', now],
-    },
-  ]);
+  ];
+
+  if (input.attachment !== undefined) {
+    const attachment = input.attachment;
+    statements.push({
+      statement: `INSERT OR IGNORE INTO ${TABLE_NAMES.attachment}
+        (sha256, relative_path, mime_type, width, height, source_type, byte_length, created_at)
+        VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)`,
+      parameters: [
+        attachment.sha256,
+        relativePathForAttachment(attachment),
+        attachment.mimeType,
+        attachment.sourceType,
+        attachment.byteLength,
+        now,
+      ],
+    });
+    statements.push({
+      statement: `INSERT OR REPLACE INTO ${TABLE_NAMES.problemAttachment}
+        (problem_id, sha256, bounding_box, page_index, updated_at,
+         modified_by_device_id, version, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, 1, NULL)`,
+      parameters: [
+        problemIdentifier,
+        attachment.sha256,
+        attachment.boundingBox ?? null,
+        attachment.pageIndex ?? null,
+        ...commonParameters,
+      ],
+    });
+  }
+
+  database.runInTransaction(statements);
+  for (const entityName of [
+    TABLE_NAMES.problem,
+    TABLE_NAMES.artificialIntelligenceResult,
+    TABLE_NAMES.reviewSchedule,
+  ]) {
+    logLocalChange(entityName, problemIdentifier, 'insert');
+  }
+  if (input.attachment !== undefined) {
+    logLocalChange(
+      TABLE_NAMES.problemAttachment,
+      `${problemIdentifier}\u001f${input.attachment.sha256}`,
+      'insert',
+    );
+  }
 
   return problemIdentifier;
 }
@@ -144,17 +263,6 @@ export function countProblems(): number {
   return rows[0]?.count ?? 0;
 }
 
-export function listProblems(limit = 50, offset = 0): ProblemRecord[] {
-  return openDatabaseClient().query<ProblemRecord>(
-    `SELECT id, stem_text, answer, analysis, mastery_level, updated_at
-     FROM ${TABLE_NAMES.problem}
-     WHERE deleted_at IS NULL
-     ORDER BY updated_at DESC
-     LIMIT ? OFFSET ?`,
-    [limit, offset],
-  );
-}
-
 export function countDueReviews(now: number = Date.now()): number {
   const rows = openDatabaseClient().query<CountRow>(
     `SELECT COUNT(*) AS count
@@ -163,6 +271,415 @@ export function countDueReviews(now: number = Date.now()): number {
     [now],
   );
   return rows[0]?.count ?? 0;
+}
+
+export function getWorkbenchStatistics(): {
+  totalProblems: number;
+  dueReviews: number;
+  reviewedToday: number;
+  masteryDistribution: number[];
+} {
+  const database = openDatabaseClient();
+  const masteryRows = database.query<DatabaseRow>(
+    `SELECT mastery_level AS mastery_level, COUNT(*) AS count
+     FROM ${TABLE_NAMES.problem} WHERE deleted_at IS NULL GROUP BY mastery_level`,
+  );
+  const masteryDistribution = Array.from({ length: 6 }, () => 0);
+  for (const row of masteryRows) {
+    const level = Math.max(0, Math.min(5, Number(row.mastery_level)));
+    masteryDistribution[level] = Number(row.count);
+  }
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const reviewedRows = database.query<CountRow>(
+    `SELECT COUNT(*) AS count FROM ${TABLE_NAMES.reviewAttempt}
+     WHERE answered_at >= ?`,
+    [startOfToday.getTime()],
+  );
+  return {
+    totalProblems: countProblems(),
+    dueReviews: countDueReviews(),
+    reviewedToday: reviewedRows[0]?.count ?? 0,
+    masteryDistribution,
+  };
+}
+
+export interface ProblemSearchFilters {
+  query?: string;
+  masteryLevel?: number | null;
+  dueOnly?: boolean;
+  knowledgePoint?: string;
+  limit?: number;
+  offset?: number;
+}
+
+export function searchProblems(
+  filters: ProblemSearchFilters = {},
+): ProblemRecord[] {
+  const conditions = ['p.deleted_at IS NULL'];
+  const parameters: SqlParameter[] = [];
+  if (filters.query !== undefined && filters.query.trim().length > 0) {
+    conditions.push('(p.stem_text LIKE ? OR p.answer LIKE ? OR p.analysis LIKE ?)');
+    const pattern = `%${filters.query.trim()}%`;
+    parameters.push(pattern, pattern, pattern);
+  }
+  if (filters.masteryLevel !== undefined && filters.masteryLevel !== null) {
+    conditions.push('p.mastery_level = ?');
+    parameters.push(filters.masteryLevel);
+  }
+  if (filters.knowledgePoint !== undefined && filters.knowledgePoint.length > 0) {
+    conditions.push('p.knowledge_point_ids LIKE ?');
+    parameters.push(`%${filters.knowledgePoint}%`);
+  }
+  if (filters.dueOnly === true) {
+    conditions.push('r.deleted_at IS NULL AND r.due_at <= ?');
+    parameters.push(Date.now());
+  }
+  parameters.push(filters.limit ?? 100, filters.offset ?? 0);
+
+  return openDatabaseClient().query<ProblemRecord>(
+    `SELECT p.id, p.stem_text, p.answer, p.analysis, p.mastery_level,
+            p.difficulty, p.knowledge_point_ids, p.updated_at, r.due_at
+     FROM ${TABLE_NAMES.problem} p
+     LEFT JOIN ${TABLE_NAMES.reviewSchedule} r ON r.problem_id = p.id
+     WHERE ${conditions.join(' AND ')}
+     ORDER BY p.updated_at DESC
+     LIMIT ? OFFSET ?`,
+    parameters,
+  );
+}
+
+export function listDueReviewProblems(
+  now: number = Date.now(),
+  limit = 50,
+): ProblemRecord[] {
+  return openDatabaseClient().query<ProblemRecord>(
+    `SELECT p.id, p.stem_text, p.answer, p.analysis, p.mastery_level,
+            p.difficulty, p.knowledge_point_ids, p.updated_at, r.due_at
+     FROM ${TABLE_NAMES.reviewSchedule} r
+     JOIN ${TABLE_NAMES.problem} p ON p.id = r.problem_id
+     WHERE r.deleted_at IS NULL AND p.deleted_at IS NULL AND r.due_at <= ?
+     ORDER BY r.due_at ASC LIMIT ?`,
+    [now, limit],
+  );
+}
+
+export function getProblemById(identifier: string): ProblemDetail | null {
+  const database = openDatabaseClient();
+  const problemRows = database.query<DatabaseRow>(
+    `SELECT * FROM ${TABLE_NAMES.problem} WHERE id = ?`,
+    [identifier],
+  );
+  const problem = problemRows[0];
+  if (problem === undefined) {
+    return null;
+  }
+  const resultRows = database.query<DatabaseRow>(
+    `SELECT * FROM ${TABLE_NAMES.artificialIntelligenceResult} WHERE problem_id = ?`,
+    [identifier],
+  );
+  const scheduleRows = database.query<DatabaseRow>(
+    `SELECT * FROM ${TABLE_NAMES.reviewSchedule} WHERE problem_id = ?`,
+    [identifier],
+  );
+  const attachmentRows = database.query<DatabaseRow>(
+    `SELECT pa.sha256, pa.bounding_box, a.relative_path, a.mime_type
+     FROM ${TABLE_NAMES.problemAttachment} pa
+     LEFT JOIN ${TABLE_NAMES.attachment} a ON a.sha256 = pa.sha256
+     WHERE pa.problem_id = ? AND pa.deleted_at IS NULL`,
+    [identifier],
+  );
+
+  const result = resultRows[0];
+  const schedule = scheduleRows[0];
+  return {
+    identifier,
+    stemText: String(problem.stem_text ?? ''),
+    stemLatex: String(problem.stem_latex ?? ''),
+    answer: String(problem.answer ?? ''),
+    analysis: String(problem.analysis ?? ''),
+    source: String(problem.source ?? ''),
+    difficulty: Number(problem.difficulty ?? 0),
+    masteryLevel: Number(problem.mastery_level ?? 0),
+    knowledgePoints: parseStringArray(problem.knowledge_point_ids),
+    errorCause: String(result?.error_cause ?? ''),
+    stepByStepSolution: String(result?.step_by_step_solution ?? ''),
+    modelName: String(result?.model_name ?? ''),
+    promptVersion: String(result?.prompt_version ?? ''),
+    dueAt: schedule === undefined ? null : Number(schedule.due_at),
+    repetitionCount:
+      schedule === undefined ? 0 : Number(schedule.repetition_count),
+    intervalDays: schedule === undefined ? 1 : Number(schedule.interval_days),
+    attachments: attachmentRows.map(row => ({
+      sha256: String(row.sha256),
+      relativePath:
+        row.relative_path === null ? '' : String(row.relative_path),
+      mimeType: String(row.mime_type ?? ''),
+      boundingBox:
+        row.bounding_box === null ? null : String(row.bounding_box),
+    })),
+    updatedAt: Number(problem.updated_at ?? 0),
+  };
+}
+
+function parseStringArray(value: unknown): string[] {
+  if (typeof value !== 'string') {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export interface EditableProblemFields {
+  stemText: string;
+  stemLatex: string;
+  answer: string;
+  analysis: string;
+  errorCause: string;
+  stepByStepSolution: string;
+  knowledgePoints: string[];
+  difficulty: number;
+  masteryLevel: number;
+}
+
+/** 人工校对：一次事务内写 problem 与 ai_result，两个实体都登记同步日志。 */
+export function updateProblemEditableFields(
+  identifier: string,
+  fields: EditableProblemFields,
+): void {
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  const knowledgePointsJson = JSON.stringify(fields.knowledgePoints);
+  openDatabaseClient().runInTransaction([
+    {
+      statement: `UPDATE ${TABLE_NAMES.problem} SET
+        stem_text = ?, stem_latex = ?, answer = ?, analysis = ?,
+        difficulty = ?, mastery_level = ?, knowledge_point_ids = ?,
+        updated_at = ?, modified_by_device_id = ?, version = version + 1
+       WHERE id = ?`,
+      parameters: [
+        fields.stemText,
+        fields.stemLatex,
+        fields.answer,
+        fields.analysis,
+        fields.difficulty,
+        fields.masteryLevel,
+        knowledgePointsJson,
+        now,
+        deviceIdentifier,
+        identifier,
+      ],
+    },
+    {
+      statement: `INSERT INTO ${TABLE_NAMES.artificialIntelligenceResult}
+        (problem_id, error_cause, step_by_step_solution, knowledge_points,
+         model_name, prompt_version, updated_at, modified_by_device_id, version, deleted_at)
+        VALUES (?, ?, ?, ?, '', '', ?, ?, 1, NULL)
+        ON CONFLICT(problem_id) DO UPDATE SET
+          error_cause = excluded.error_cause,
+          step_by_step_solution = excluded.step_by_step_solution,
+          knowledge_points = excluded.knowledge_points,
+          updated_at = excluded.updated_at,
+          modified_by_device_id = excluded.modified_by_device_id,
+          version = ${TABLE_NAMES.artificialIntelligenceResult}.version + 1`,
+      parameters: [
+        identifier,
+        fields.errorCause,
+        fields.stepByStepSolution,
+        knowledgePointsJson,
+        now,
+        deviceIdentifier,
+      ],
+    },
+  ]);
+  logLocalChange(TABLE_NAMES.problem, identifier);
+  logLocalChange(TABLE_NAMES.artificialIntelligenceResult, identifier);
+}
+
+export function updateProblemStepByStepSolution(
+  identifier: string,
+  solution: string,
+  modelName: string,
+): void {
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  openDatabaseClient().execute(
+    `UPDATE ${TABLE_NAMES.artificialIntelligenceResult} SET
+       step_by_step_solution = ?, model_name = ?, updated_at = ?,
+       modified_by_device_id = ?, version = version + 1
+     WHERE problem_id = ?`,
+    [solution, modelName, now, deviceIdentifier, identifier],
+  );
+  logLocalChange(TABLE_NAMES.artificialIntelligenceResult, identifier);
+}
+
+export function updateProblemErrorCause(
+  identifier: string,
+  errorCause: string,
+): void {
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  openDatabaseClient().execute(
+    `UPDATE ${TABLE_NAMES.artificialIntelligenceResult} SET
+       error_cause = ?, updated_at = ?, modified_by_device_id = ?,
+       version = version + 1
+     WHERE problem_id = ?`,
+    [errorCause, now, deviceIdentifier, identifier],
+  );
+  logLocalChange(TABLE_NAMES.artificialIntelligenceResult, identifier);
+}
+
+/** 软删除保留墓碑，保证两端同步后删除动作也能传播。 */
+export function softDeleteProblem(identifier: string): void {
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  openDatabaseClient().runInTransaction([
+    {
+      statement: `UPDATE ${TABLE_NAMES.problem} SET deleted_at = ?,
+        updated_at = ?, modified_by_device_id = ?, version = version + 1
+       WHERE id = ?`,
+      parameters: [now, now, deviceIdentifier, identifier],
+    },
+    {
+      statement: `UPDATE ${TABLE_NAMES.artificialIntelligenceResult} SET deleted_at = ?,
+        updated_at = ?, modified_by_device_id = ?, version = version + 1
+       WHERE problem_id = ?`,
+      parameters: [now, now, deviceIdentifier, identifier],
+    },
+    {
+      statement: `UPDATE ${TABLE_NAMES.reviewSchedule} SET deleted_at = ?,
+        updated_at = ?, modified_by_device_id = ?, version = version + 1
+       WHERE problem_id = ?`,
+      parameters: [now, now, deviceIdentifier, identifier],
+    },
+  ]);
+  for (const entityName of [
+    TABLE_NAMES.problem,
+    TABLE_NAMES.artificialIntelligenceResult,
+    TABLE_NAMES.reviewSchedule,
+  ]) {
+    logLocalChange(entityName, identifier, 'delete');
+  }
+}
+
+export interface ReviewAnswerInput {
+  problemIdentifier: string;
+  isCorrect: boolean;
+  answeredAt?: number;
+}
+
+export function recordReviewAnswer(input: ReviewAnswerInput): void {
+  const database = openDatabaseClient();
+  const now = input.answeredAt ?? Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  const scheduleRows = database.query<DatabaseRow>(
+    `SELECT * FROM ${TABLE_NAMES.reviewSchedule} WHERE problem_id = ?`,
+    [input.problemIdentifier],
+  );
+  const schedule = scheduleRows[0];
+  if (schedule === undefined) {
+    throw new Error('该题目没有复习排程');
+  }
+
+  const state: ReviewScheduleState = {
+    problemIdentifier: input.problemIdentifier,
+    dueAt: Number(schedule.due_at),
+    intervalDays: Number(schedule.interval_days),
+    repetitionCount: Number(schedule.repetition_count),
+    easeFactor: Number(schedule.ease_factor),
+    lastReviewedAt:
+      schedule.last_reviewed_at === null
+        ? null
+        : Number(schedule.last_reviewed_at),
+  };
+  const next = scheduleNextReview(state, {
+    problemIdentifier: input.problemIdentifier,
+    isCorrect: input.isCorrect,
+    answeredAt: now,
+  });
+
+  const problemRows = database.query<DatabaseRow>(
+    `SELECT mastery_level FROM ${TABLE_NAMES.problem} WHERE id = ?`,
+    [input.problemIdentifier],
+  );
+  const currentMastery = Number(problemRows[0]?.mastery_level ?? 0);
+  const nextMastery = Math.max(
+    0,
+    Math.min(5, currentMastery + (input.isCorrect ? 1 : -1)),
+  );
+  const attemptIdentifier = generateIdentifier();
+
+  database.runInTransaction([
+    {
+      statement: `UPDATE ${TABLE_NAMES.reviewSchedule} SET
+        due_at = ?, interval_days = ?, repetition_count = ?,
+        last_reviewed_at = ?, updated_at = ?, modified_by_device_id = ?,
+        version = version + 1
+       WHERE problem_id = ?`,
+      parameters: [
+        next.dueAt,
+        next.intervalDays,
+        next.repetitionCount,
+        next.lastReviewedAt,
+        now,
+        deviceIdentifier,
+        input.problemIdentifier,
+      ],
+    },
+    {
+      statement: `INSERT INTO ${TABLE_NAMES.reviewAttempt}
+        (id, problem_id, is_correct, answered_at, device_id,
+         updated_at, modified_by_device_id, version, deleted_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
+      parameters: [
+        attemptIdentifier,
+        input.problemIdentifier,
+        input.isCorrect ? 1 : 0,
+        now,
+        deviceIdentifier,
+        now,
+        deviceIdentifier,
+      ],
+    },
+    {
+      statement: `UPDATE ${TABLE_NAMES.problem} SET
+        mastery_level = ?, updated_at = ?, modified_by_device_id = ?,
+        version = version + 1
+       WHERE id = ?`,
+      parameters: [
+        nextMastery,
+        now,
+        deviceIdentifier,
+        input.problemIdentifier,
+      ],
+    },
+  ]);
+  logLocalChange(TABLE_NAMES.reviewSchedule, input.problemIdentifier);
+  logLocalChange(TABLE_NAMES.reviewAttempt, attemptIdentifier, 'insert');
+  logLocalChange(TABLE_NAMES.problem, input.problemIdentifier);
+}
+
+function mapProviderRow(row: DatabaseRow): ProviderConfiguration {
+  return {
+    identifier: String(row.id),
+    providerName: String(row.provider_name),
+    baseUrl: String(row.base_url),
+    modelName: String(row.model_name),
+    temperature: Number(row.temperature),
+    promptTemplate:
+      row.prompt_template === null ? null : String(row.prompt_template),
+    isEnabled: Number(row.is_enabled) === 1,
+    updatedAt: Number(row.updated_at),
+    modifiedByDeviceId: String(row.modified_by_device_id),
+    version: Number(row.version),
+    deletedAt: row.deleted_at === null ? null : Number(row.deleted_at),
+  };
 }
 
 export function saveProviderConfiguration(
@@ -200,30 +717,76 @@ export function saveProviderConfiguration(
       deviceIdentifier,
     ],
   );
+  logLocalChange(
+    TABLE_NAMES.artificialIntelligenceProviderConfiguration,
+    configuration.identifier,
+  );
 }
 
 export function getEnabledProviderConfiguration(): ProviderConfiguration | null {
-  const rows = openDatabaseClient().query<Record<string, unknown>>(
+  const rows = openDatabaseClient().query<DatabaseRow>(
     `SELECT * FROM ${TABLE_NAMES.artificialIntelligenceProviderConfiguration}
      WHERE is_enabled = 1 AND deleted_at IS NULL
      ORDER BY updated_at DESC LIMIT 1`,
   );
-  const row = rows[0];
-  if (row === undefined) {
-    return null;
-  }
-  return {
-    identifier: String(row.id),
-    providerName: String(row.provider_name),
-    baseUrl: String(row.base_url),
-    modelName: String(row.model_name),
-    temperature: Number(row.temperature),
-    promptTemplate:
-      row.prompt_template === null ? null : String(row.prompt_template),
-    isEnabled: Number(row.is_enabled) === 1,
-    updatedAt: Number(row.updated_at),
-    modifiedByDeviceId: String(row.modified_by_device_id),
-    version: Number(row.version),
-    deletedAt: row.deleted_at === null ? null : Number(row.deleted_at),
-  };
+  return rows[0] === undefined ? null : mapProviderRow(rows[0]);
+}
+
+export function listProviderConfigurations(): ProviderConfiguration[] {
+  return openDatabaseClient()
+    .query<DatabaseRow>(
+      `SELECT * FROM ${TABLE_NAMES.artificialIntelligenceProviderConfiguration}
+       WHERE deleted_at IS NULL ORDER BY updated_at DESC`,
+    )
+    .map(mapProviderRow);
+}
+
+export interface PairedDeviceRecord {
+  deviceIdentifier: string;
+  displayName: string;
+  fingerprint: string;
+  pairedAt: number;
+  lastSyncedAt: number | null;
+}
+
+export function upsertPairedDevice(
+  deviceIdentifier: string,
+  displayName: string,
+  fingerprint: string,
+  pairedAt: number,
+): void {
+  openDatabaseClient().execute(
+    `INSERT INTO ${TABLE_NAMES.pairedDevice}
+      (device_id, display_name, public_key_fingerprint, paired_at, last_synced_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(device_id) DO UPDATE SET
+       display_name = excluded.display_name,
+       public_key_fingerprint = excluded.public_key_fingerprint,
+       paired_at = excluded.paired_at,
+       last_synced_at = excluded.last_synced_at`,
+    [deviceIdentifier, displayName, fingerprint, pairedAt, pairedAt],
+  );
+}
+
+export function listPairedDevices(): PairedDeviceRecord[] {
+  return openDatabaseClient()
+    .query<DatabaseRow>(
+      `SELECT * FROM ${TABLE_NAMES.pairedDevice} ORDER BY paired_at DESC`,
+    )
+    .map(row => ({
+      deviceIdentifier: String(row.device_id),
+      displayName: String(row.display_name),
+      fingerprint: String(row.public_key_fingerprint),
+      pairedAt: Number(row.paired_at),
+      lastSyncedAt:
+        row.last_synced_at === null ? null : Number(row.last_synced_at),
+    }));
+}
+
+export function markLocalChange(
+  entityName: string,
+  identifier: string,
+  operation: LocalOperation = 'update',
+): void {
+  logLocalChange(entityName, identifier, operation);
 }

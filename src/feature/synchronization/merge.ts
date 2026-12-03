@@ -38,6 +38,45 @@ export function resolveConflict(
   return compareByLastWriteWins(existing, incoming) < 0 ? incoming : existing;
 }
 
+/**
+ * 对端时钟可能漂移。offset = 对端 serverTime - 本机 clientTime，
+ * 正数表示对端时钟偏快；比较时把对端记录的时间轴拉回本机时间轴。
+ * 只调整比较用的副本，落库仍保留原始时间戳，避免反复同步造成二次偏移。
+ */
+export function normalizeIncomingClock(
+  record: SynchronizedRecord,
+  clockOffsetMilliseconds: number,
+): SynchronizedRecord {
+  if (clockOffsetMilliseconds === 0) {
+    return record;
+  }
+  return {
+    ...record,
+    updatedAt: record.updatedAt - clockOffsetMilliseconds,
+    deletedAt:
+      record.deletedAt === null
+        ? null
+        : record.deletedAt - clockOffsetMilliseconds,
+  };
+}
+
+export function resolveConflictWithClockOffset(
+  existing: SynchronizedRecord | undefined,
+  incoming: SynchronizedRecord,
+  clockOffsetMilliseconds = 0,
+): SynchronizedRecord {
+  if (existing === undefined) {
+    return incoming;
+  }
+  const normalizedIncoming = normalizeIncomingClock(
+    incoming,
+    clockOffsetMilliseconds,
+  );
+  return compareByLastWriteWins(existing, normalizedIncoming) < 0
+    ? incoming
+    : existing;
+}
+
 export function isAppendOnly(entityName: SynchronizedEntityName): boolean {
   return APPEND_ONLY_ENTITY_NAMES.includes(entityName);
 }

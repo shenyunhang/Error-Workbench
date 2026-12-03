@@ -1,6 +1,8 @@
 import {
   DIAGNOSE_MISTAKE_SYSTEM_PROMPT,
   EXPLAIN_SOLUTION_SYSTEM_PROMPT,
+  STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT,
+  STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT,
   STRUCTURE_PROBLEM_SYSTEM_PROMPT,
   STRUCTURE_PROBLEM_USER_PROMPT,
 } from './prompts';
@@ -9,6 +11,9 @@ import {
   type CloudClient,
   type CloudRequestOptions,
   type MistakeDiagnosisResult,
+  type MultipleProblemsResult,
+  type NormalizedBoundingBox,
+  type ProblemCandidateResult,
   type ProblemImageInput,
   type SolutionExplanationResult,
   type StructuredProblemResult,
@@ -137,6 +142,43 @@ function requireStringArray(value: unknown): string[] {
     : [];
 }
 
+function mapStructuredProblemResult(
+  result: Record<string, unknown>,
+): StructuredProblemResult {
+  return {
+    stemText: requireString(result.stemText),
+    stemLatex: requireString(result.stemLatex),
+    answer: requireString(result.answer),
+    analysis: requireString(result.analysis),
+    knowledgePoints: requireStringArray(result.knowledgePoints),
+    difficulty: typeof result.difficulty === 'number' ? result.difficulty : 0,
+    errorCause: requireString(result.errorCause),
+  };
+}
+
+function clampUnitInterval(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+function requireBoundingBox(value: unknown): NormalizedBoundingBox | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return null;
+  }
+  const candidate = value as Record<string, unknown>;
+  const numbers = ['x', 'y', 'width', 'height'].map(key => candidate[key]);
+  if (numbers.some(number => typeof number !== 'number' || !Number.isFinite(number))) {
+    return null;
+  }
+  const [x, y, width, height] = numbers as number[];
+  const normalized: NormalizedBoundingBox = {
+    x: clampUnitInterval(x),
+    y: clampUnitInterval(y),
+    width: clampUnitInterval(width),
+    height: clampUnitInterval(height),
+  };
+  return normalized.width <= 0 || normalized.height <= 0 ? null : normalized;
+}
+
 export const cloudClient: CloudClient = {
   async structureProblem(
     options: CloudRequestOptions,
@@ -161,16 +203,48 @@ export const cloudClient: CloudClient = {
       content,
     )) as Record<string, unknown>;
 
-    return {
-      stemText: requireString(result.stemText),
-      stemLatex: requireString(result.stemLatex),
-      answer: requireString(result.answer),
-      analysis: requireString(result.analysis),
-      knowledgePoints: requireStringArray(result.knowledgePoints),
-      difficulty:
-        typeof result.difficulty === 'number' ? result.difficulty : 0,
-      errorCause: requireString(result.errorCause),
-    };
+    return mapStructuredProblemResult(result);
+  },
+
+  async structureMultipleProblems(
+    options: CloudRequestOptions,
+    image: ProblemImageInput,
+    supplementaryText?: string,
+  ): Promise<MultipleProblemsResult> {
+    const content: Array<Record<string, unknown>> = [
+      {
+        type: 'image_url',
+        image_url: { url: `data:${image.mimeType};base64,${image.base64Data}` },
+      },
+      {
+        type: 'text',
+        text: supplementaryText
+          ? `${STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT}\n补充信息：${supplementaryText}`
+          : STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT,
+      },
+    ];
+    const result = (await requestChatCompletion(
+      options,
+      STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT,
+      content,
+    )) as Record<string, unknown>;
+    const rawProblems = Array.isArray(result.problems) ? result.problems : [];
+    const problems: ProblemCandidateResult[] = rawProblems
+      .filter(
+        (item): item is Record<string, unknown> =>
+          item !== null && typeof item === 'object' && !Array.isArray(item),
+      )
+      .map(item => ({
+        ...mapStructuredProblemResult(item),
+        boundingBox: requireBoundingBox(item.boundingBox),
+      }));
+    if (problems.length === 0) {
+      throw new CloudRequestError(
+        'response-shape-invalid',
+        '云端未返回任何可识别的题目',
+      );
+    }
+    return { problems };
   },
 
   async diagnoseMistake(

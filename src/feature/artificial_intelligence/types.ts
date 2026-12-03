@@ -36,6 +36,22 @@ export interface StructuredProblemResult {
   errorCause: string;
 }
 
+/** 归一化坐标，0 到 1，相对于整张图片。 */
+export interface NormalizedBoundingBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface ProblemCandidateResult extends StructuredProblemResult {
+  boundingBox: NormalizedBoundingBox | null;
+}
+
+export interface MultipleProblemsResult {
+  problems: ProblemCandidateResult[];
+}
+
 export interface MistakeDiagnosisResult {
   errorCause: string;
   faultyStep: string;
@@ -76,6 +92,12 @@ export interface CloudClient {
     image: ProblemImageInput,
     supplementaryText?: string,
   ): Promise<StructuredProblemResult>;
+
+  structureMultipleProblems(
+    options: CloudRequestOptions,
+    image: ProblemImageInput,
+    supplementaryText?: string,
+  ): Promise<MultipleProblemsResult>;
 
   diagnoseMistake(
     options: CloudRequestOptions,

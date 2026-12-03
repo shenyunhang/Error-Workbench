@@ -10,6 +10,7 @@ export const SYNCHRONIZATION_ENDPOINTS = {
   push: { method: 'POST', path: '/push' },
   attachment: { method: 'GET', path: '/attachment' },
   uploadAttachment: { method: 'POST', path: '/attachment' },
+  inventory: { method: 'POST', path: '/inventory' },
 } as const;
 
 export type SynchronizedEntityName = Extract<
@@ -38,6 +39,19 @@ export interface SynchronizedRecord {
   deletedAt: number | null;
 }
 
+export const SESSION_TOKEN_HEADER = 'x-session-token';
+export const ENCRYPTED_PAYLOAD_FIELD = 'envelope';
+export const MAXIMUM_ATTACHMENTS_PER_SYNCHRONIZATION = 200;
+
+/** NSD / Bonjour TXT 记录内容，全部为字符串。 */
+export interface ServiceAnnouncement {
+  protocolVersion: string;
+  schemaVersion: string;
+  pairingSalt: string;
+  deviceIdentifier: string;
+  displayName: string;
+}
+
 export interface DeviceCapabilities {
   protocolVersion: number;
   schemaVersion: number;
@@ -45,12 +59,19 @@ export interface DeviceCapabilities {
   displayName: string;
   attachmentCount: number;
   serverTime: number;
+  pairingSalt: string;
+}
+
+export interface ProviderCredentialPayload {
+  providerIdentifier: string;
+  apiKey: string;
 }
 
 export interface PairingRequest {
   deviceIdentifier: string;
   displayName: string;
   pairingCode: string;
+  clientTime: number;
 }
 
 export interface PairingResponse {
@@ -62,23 +83,56 @@ export interface PairingResponse {
 export interface PullRequest {
   sinceCursor: number;
   entityNames?: SynchronizedEntityName[];
+  includeCredentials?: boolean;
 }
 
 export interface PullResponse {
   records: SynchronizedRecord[];
   nextCursor: number;
   serverTime: number;
+  /** 仅在客户端显式勾选「同步凭据」时返回，且只在加密信封内传输。 */
+  credentials?: ProviderCredentialPayload[];
 }
 
 export interface PushRequest {
   records: SynchronizedRecord[];
   includeCredentials: boolean;
+  credentials?: ProviderCredentialPayload[];
 }
 
 export interface PushResponse {
   acceptedIdentifiers: string[];
   rejectedIdentifiers: string[];
   nextCursor: number;
+}
+
+export interface AttachmentPullRequest {
+  sha256: string;
+}
+
+export interface AttachmentPushResponse {
+  sha256: string;
+  accepted: boolean;
+}
+
+export interface AttachmentInventoryResponse {
+  attachments: AttachmentDescriptor[];
+}
+
+export interface AttachmentDescriptor {
+  sha256: string;
+  mimeType: string;
+  byteLength: number;
+}
+
+/** 除 GET /capabilities 外，请求体与响应体都套一层加密信封。 */
+export interface EncryptedEnvelopeMessage {
+  envelope: unknown;
+}
+
+export interface SynchronizationErrorResponse {
+  error: SynchronizationFailureReason;
+  message: string;
 }
 
 export type SynchronizationFailureReason =

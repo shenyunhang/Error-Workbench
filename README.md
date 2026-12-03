@@ -2,11 +2,11 @@
 
 基于 React Native 的 AI 错题工作台。首期交付 Android：拍照录入后由云端多模态模型结构化，题干、答案、解析与复习排程存本地 SQLite；同一 WiFi 下两台设备前台点对点同步；Android 从 GitHub Releases 自更新，iPad 后续通过 TestFlight 分发。
 
-架构、数据模型、同步协议、更新链路与约束见 [docs/architecture-design.md](docs/architecture-design.md)。
+架构、数据模型、同步协议、更新链路、实现偏差与约束见 [docs/architecture-design.md](docs/architecture-design.md)。
 
 ## 环境
 
-- Node.js 22 或更高、JDK 17、Android SDK
+- Node.js 22 或更高、JDK 17、Android SDK（API 37 / build-tools 37 / NDK 27.1.12297006）
 - React Native 0.88.1、React 19.3.0
 
 ## 本地校验
@@ -26,10 +26,23 @@ npm run android
 
 `.github/workflows/verify.yml` 在推送与 PR 时跑类型检查、lint 和测试。`release-android.yml` 在 tag `v*` 时构建签名 APK，并把 APK、`version.json` 与 SHA-256 校验文件附到 GitHub Release；签名材料通过仓库 Secrets 注入。App 内检查 `/releases/latest`，用 ETag 条件请求控制频率，下载后校验哈希并唤起系统安装器。
 
-## 当前状态
+## 首期功能
 
-已落地：数据层、云端识别与录入流水线、复习排程、同步协议与冲突合并、同步服务端封装、版本检查与 APK 安装、Android 原生安装模块、CI。
+| 模块 | 落地内容 |
+| --- | --- |
+| 录入 | 拍照/相册取图压缩到长边 1600px，云端模型一次返回多道题的题干、公式、答案、解析、知识点、难度、错因与归一化题界；结果先进入校对页，可在原图上拖拽补框、逐题编辑、勾选，确认后才入库 |
+| 存储 | SQLite（`app_setting` 表存设置，`attachment` 表按 SHA-256 内容寻址），API Key 只存 `react-native-keychain`，不入库、不同步 |
+| 错题库 | 关键词搜索、待复习/待巩固/已掌握筛选、题目详情编辑、原图与题界叠图、云端错因诊断与分步解析 |
+| 复习 | SM-2 简化排程 1/2/4/7/15/30 天，答错重置第一档，复习记录 append-only |
+| 局域网同步 | `_errorworkbench._tcp` 发现、六位 PIN 配对、PBKDF2 + AES-256-GCM 会话加密、字段级 LWW + 墓碑 + 游标增量、两轮全量收敛、附件按哈希补齐、可选的凭据同步；进后台主动关闭临时服务 |
+| 自更新 | 读取真实 `versionCode`，ETag 条件请求，下载 APK 到 `getExternalFilesDir/update`，校验 SHA-256，`FileProvider` 唤起系统安装器 |
+| 备份 | 导出/导入单文件 JSON 归档（记录 + 附件 base64 + 整包 SHA-256），导入按 LWW 合并而非整库覆盖 |
 
-未完成：局域网发现配对与 pull/push 端点、AES-GCM 会话加密、多题框选与校对界面、错题库与复习界面、备份导出导入、Gradle 真机构建验证、iPad 阶段。
+## 已知边界
+
+- 全部 AI 调用出设备：题目原图会发往用户配置的第三方模型服务；断网时只能查阅与复习已入库内容。
+- 局域网同步需要两台设备同时前台、同一 WiFi 且路由器未开启 AP 隔离。明文 HTTP 上的机密性由应用层 AES-GCM 保证，端点路径与流量大小仍可见。
+- 附件走加密 JSON 的 base64 通道，单次同步最多补齐 200 个附件；同步前的 SQLite 自动快照尚未实现，请先从设置页导出备份。
+- Gradle 真机构建、覆盖升级与 iPad 阶段仍需真机验证；设计稿与实现的逐条偏差记录在 6.4.1 节。
 
 许可证待定。

@@ -41,6 +41,19 @@ class ApkInstallerModule(private val reactContext: ReactApplicationContext) :
         reactContext.startActivity(intent)
     }
 
+    /** 自更新要用真实 versionCode 与 GitHub Release 的 version.json 比较。 */
+    @ReactMethod
+    @Suppress("DEPRECATION")
+    fun getVersionCode(promise: Promise) {
+        try {
+            val packageInfo = reactContext.packageManager
+                .getPackageInfo(reactContext.packageName, 0)
+            promise.resolve(packageInfo.versionCode)
+        } catch (error: Exception) {
+            promise.reject("VERSION_CODE_LOOKUP_FAILED", error.message, error)
+        }
+    }
+
     @ReactMethod
     fun install(apkPath: String, promise: Promise) {
         try {

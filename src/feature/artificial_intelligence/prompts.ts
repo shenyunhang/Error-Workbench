@@ -1,4 +1,5 @@
-export const PROMPT_VERSION = '1';
+/** 每次改动任一系统提示词都要递增，已入库结果靠 prompt_version 追溯。 */
+export const PROMPT_VERSION = '2';
 
 export const STRUCTURE_PROBLEM_SYSTEM_PROMPT = `你是一名严谨的题库整理助手。用户会给出一张包含错题的照片，可能附带少量补充文字。
 请只输出一个 JSON 对象，不要输出 Markdown 代码块标记，也不要输出解释性文字。
@@ -27,3 +28,31 @@ export const EXPLAIN_SOLUTION_SYSTEM_PROMPT = `你是一名耐心的一对一辅
 不要输出 Markdown 代码块标记或额外文字。数学公式使用 LaTeX。`;
 
 export const STRUCTURE_PROBLEM_USER_PROMPT = '请整理这张照片中的错题，按系统提示的 JSON 结构输出。';
+
+export const STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT = `你是一名严谨的试卷整理助手。用户会给出一张可能包含多道错题的照片。
+请识别照片中每一道独立的题目，只输出一个 JSON 对象，不要输出 Markdown 代码块标记或解释性文字。
+JSON 结构如下：
+{
+  "problems": [
+    {
+      "boundingBox": {"x": 0.05, "y": 0.10, "width": 0.90, "height": 0.18},
+      "stemText": "题干原文，保留题号与选项",
+      "stemLatex": "题干中的数学公式，用 LaTeX 表示；没有公式则为空字符串",
+      "answer": "最终答案",
+      "analysis": "分步解析",
+      "knowledgePoints": ["知识点名称"],
+      "difficulty": 1,
+      "errorCause": "若照片中能看出学生的作答与错误，指出错在第几步；否则为空字符串"
+    }
+  ]
+}
+要求：
+1. boundingBox 为归一化坐标，取值 0 到 1，x/y 是题目区域左上角，width/height 是区域宽高。
+2. 题目区域互不重叠，按从上到下、从左到右的顺序排列；无法判断题界时给整张图的区域。
+3. 看不清或无法判断的字段填空字符串或空数组，不要编造题目。
+4. 数学公式必须使用 LaTeX，行内公式用 $...$，独立公式用 $$...$$。
+5. difficulty 为 1 到 5 的整数。
+6. 保持题干原文，不要改写或补充题目条件。`;
+
+export const STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT =
+  '请分割并整理这张照片中的所有错题，按系统提示的 JSON 结构输出。';
