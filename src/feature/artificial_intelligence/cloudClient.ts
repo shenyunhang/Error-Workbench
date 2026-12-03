@@ -1,4 +1,11 @@
 import {
+  hasChatCompletionResponseShape,
+  readChatCompletionError,
+  readChoiceAnyText,
+  readFinishReason,
+  readFirstChatCompletionChoice,
+} from './chatCompletionContent';
+import {
   DIAGNOSE_MISTAKE_SYSTEM_PROMPT,
   EXPLAIN_SOLUTION_SYSTEM_PROMPT,
   GENERATE_VARIATIONS_SYSTEM_PROMPT,
@@ -28,31 +35,11 @@ import {
   type WeakPointSummaryResult,
 } from './types';
 
-interface ChatCompletionResponse {
-  choices?: Array<{
-    message?: { content?: string | Array<{ text?: string }> };
-  }>;
-}
-
 function normalizeBaseUrl(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, '');
   return trimmed.endsWith('/chat/completions')
     ? trimmed
     : `${trimmed}/chat/completions`;
-}
-
-function extractTextContent(content: unknown): string {
-  if (typeof content === 'string') {
-    return content;
-  }
-  if (Array.isArray(content)) {
-    return content
-      .map(part =>
-        typeof part?.text === 'string' ? (part.text as string) : '',
-      )
-      .join('');
-  }
-  return '';
 }
 
 function stripCodeFences(raw: string): string {
@@ -121,11 +108,34 @@ async function requestChatCompletion(
       );
     }
 
-    const payload = (await response.json()) as ChatCompletionResponse;
-    const content = payload.choices?.[0]?.message?.content;
-    const text = extractTextContent(content);
-    if (text.length === 0) {
-      throw new CloudRequestError('response-shape-invalid', '云端返回内容为空');
+    const payload: unknown = await response.json();
+    const embeddedError = readChatCompletionError(payload);
+    if (embeddedError !== null) {
+      throw new CloudRequestError(
+        'response-shape-invalid',
+        `云端服务在 HTTP 200 中返回错误：${embeddedError}`,
+      );
+    }
+    if (!hasChatCompletionResponseShape(payload)) {
+      throw new CloudRequestError(
+        'response-shape-invalid',
+        '云端响应缺少有效的 choices[0]，不是 chat/completions 格式',
+      );
+    }
+    // 推理型模型可能把答案放在 reasoning / reasoning_content 而把 content 置空，
+    // readChoiceAnyText 优先取可见答案，取不到才降级到推理字段。
+    const choice = readFirstChatCompletionChoice(payload);
+    const text = choice === null ? '' : readChoiceAnyText(choice);
+    if (text.trim().length === 0) {
+      const finishReason = readFinishReason(payload);
+      const hint =
+        finishReason === 'length'
+          ? '（输出 token 上限被推理内容耗尽，请换用非推理模型或提高上限）'
+          : '';
+      throw new CloudRequestError(
+        'response-shape-invalid',
+        `云端返回内容为空${hint}`,
+      );
     }
     return parseJsonObject<unknown>(text);
   } catch (error) {

@@ -1,6 +1,7 @@
 import {
   buildExplanationConversation,
   buildStreamingChatRequestBody,
+  describeStreamingHttpError,
   extractStreamingDelta,
   normalizeStreamingChatUrl,
   parseServerSentEventBuffer,
@@ -58,11 +59,67 @@ describe('extractStreamingDelta', () => {
     ).toBe('完整讲解');
   });
 
+  it('推理型模型只给 delta.reasoning 时也能拿到文字', () => {
+    expect(
+      extractStreamingDelta(
+        JSON.stringify({
+          choices: [{ delta: { content: null, reasoning: '先分析题意' } }],
+        }),
+      ),
+    ).toBe('先分析题意');
+    expect(
+      extractStreamingDelta(
+        JSON.stringify({
+          choices: [{ delta: { reasoning_content: '推理增量' } }],
+        }),
+      ),
+    ).toBe('推理增量');
+  });
+
+  it('兼容旧版 choices[0].text 与数组 content', () => {
+    expect(
+      extractStreamingDelta(
+        JSON.stringify({ choices: [{ text: '旧版增量' }] }),
+      ),
+    ).toBe('旧版增量');
+    expect(
+      extractStreamingDelta(
+        JSON.stringify({
+          choices: [
+            { delta: { content: [{ text: '第' }, { text: '一步' }] } },
+          ],
+        }),
+      ),
+    ).toBe('第一步');
+  });
+
   it('[DONE]、空负载与非法 JSON 都返回空字符串', () => {
     expect(extractStreamingDelta('[DONE]')).toBe('');
     expect(extractStreamingDelta('')).toBe('');
     expect(extractStreamingDelta('not json')).toBe('');
     expect(extractStreamingDelta('{}')).toBe('');
+  });
+});
+
+describe('describeStreamingHttpError', () => {
+  it('从 error.message 提取可读原因', () => {
+    expect(
+      describeStreamingHttpError(
+        400,
+        '{"error":{"message":"temperature is not supported for this model","code":400}}',
+      ),
+    ).toBe(
+      '云端服务返回 HTTP 400：temperature is not supported for this model',
+    );
+  });
+
+  it('响应体不是 JSON 时保留原文，空响应只给状态码', () => {
+    expect(describeStreamingHttpError(502, 'Bad Gateway')).toBe(
+      '云端服务返回 HTTP 502：Bad Gateway',
+    );
+    expect(describeStreamingHttpError(401, '  ')).toBe(
+      '云端服务返回 HTTP 401',
+    );
   });
 });
 

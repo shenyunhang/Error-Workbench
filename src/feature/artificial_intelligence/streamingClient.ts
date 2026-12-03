@@ -1,6 +1,7 @@
 import type { CloudRequestOptions } from './types';
 import {
   buildStreamingChatRequestBody,
+  describeStreamingHttpError,
   extractStreamingDelta,
   normalizeStreamingChatUrl,
   parseServerSentEventBuffer,
@@ -161,7 +162,11 @@ export function startStreamingChatCompletion(
       }
     }
     if (request.status >= 400) {
-      settle(new Error(`云端服务返回 HTTP ${request.status}`));
+      settle(
+        new Error(
+          describeStreamingHttpError(request.status, request.responseText),
+        ),
+      );
       return;
     }
     if (accumulatedText.length === 0) {

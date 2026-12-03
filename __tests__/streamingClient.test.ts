@@ -154,6 +154,23 @@ describe('startStreamingChatCompletion', () => {
     await expect(emptySession.promise).rejects.toThrow('内容为空');
   });
 
+  it('HTTP 400 的错误体会带进错误信息，便于定位参数不兼容', async () => {
+    const request = new FakeXmlHttpRequest();
+    const session = startStreamingChatCompletion(
+      OPTIONS,
+      MESSAGES,
+      () => undefined,
+      { createXmlHttpRequest: () => request },
+    );
+    request.status = 400;
+    request.responseText =
+      '{"error":{"message":"temperature is not supported for this model"}}';
+    request.finish();
+    await expect(session.promise).rejects.toThrow(
+      'temperature is not supported for this model',
+    );
+  });
+
   it('abort 会结束 promise 并报告已停止', async () => {
     const request = new FakeXmlHttpRequest();
     const session = startStreamingChatCompletion(

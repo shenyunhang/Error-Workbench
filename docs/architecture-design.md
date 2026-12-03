@@ -354,7 +354,9 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 ### 6.9 云端诊断、P1 能力与 schema 2
 
-**连通性测试**：`connectivityTest.ts` 是不依赖 React Native 的纯逻辑层，向 OpenAI 兼容 `/chat/completions` 发一条 `max_tokens=16` 的纯文本请求，不上传图片、不写业务数据、不要求模型返回业务 JSON。配置缺失不发网络请求；15 秒超时用 `AbortController` 主动取消。失败按配置缺失、网络不可达、超时、401、403、404、429、5xx、响应格式异常分类，设置页展示耗时、HTTP 状态、请求与返回模型、接口地址、返回内容摘要。`cloudConfiguration.ts` 的 `inspectCloudConfiguration()` 只读检查 SQLite 配置与钥匙串凭据，供录入入口在打开相机前调用；`testConfiguredCloudModel()` 负责编排。
+**连通性测试**：`connectivityTest.ts` 是不依赖 React Native 的纯逻辑层，向 OpenAI 兼容 `/chat/completions` 发一条 `max_tokens=64` 的纯文本请求，不上传图片、不写业务数据、不要求模型返回业务 JSON，也不传 `temperature`（部分推理模型会拒绝该参数）。配置缺失不发网络请求；15 秒超时用 `AbortController` 主动取消。失败按配置缺失、网络不可达、超时、401、403、404、429、5xx、响应格式异常分类，设置页展示耗时、HTTP 状态、请求与返回模型、结束原因、接口地址、返回内容摘要。`cloudConfiguration.ts` 的 `inspectCloudConfiguration()` 只读检查 SQLite 配置与钥匙串凭据，供录入入口在打开相机前调用；`testConfiguredCloudModel()` 负责编排。
+
+**响应兼容边界**：`chatCompletionContent.ts` 是连通性探测、题目结构化识别、流式讲解共用的纯解析层，负责判断响应是否为合法 chat/completions 结构，并按 `message.content` → `delta.content` → `choices[0].text` → `reasoning_content` / `reasoning` 的顺序取文字。判定连通成功的条件是「HTTP 200 + 合法候选结构」，不要求返回可见文字：Chat Completions 的 `max_tokens` 由推理与可见输出共享，推理型模型耗尽预算时会返回 `content: null` 与 `finish_reason: "length"`，此时地址、鉴权与模型路由均已验证通过。只有 HTTP 200 但响应体带 `error`、不是合法 JSON、或缺少有效 `choices[0]` 才归类为响应格式异常。流式请求的 4xx/5xx 会把响应体里的 `error.message` 带进错误提示，便于定位参数不兼容。
 
 **schema 2**：新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张带同步元数据与墓碑的表，登记进 `SYNCHRONIZED_TABLE_NAMES` 与 `entityDefinitions.ts`；`variation_attempt`、`ai_conversation_message` 归入 append-only。建表语句带 `IF NOT EXISTS`，`openDatabaseClient()` 每次冷启动执行，升级安装自动补齐，不需要数据迁移。`parseBackupArchive()` 允许 `schemaVersion <= 当前版本`，并按归档里记录的版本计算 checksum，因此 schema 1 的备份仍可导入。同步协议要求两端 `schemaVersion` 一致，混用版本会被拒绝同步。
 

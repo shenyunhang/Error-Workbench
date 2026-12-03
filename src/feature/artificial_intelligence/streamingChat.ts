@@ -1,3 +1,8 @@
+import {
+  readChatCompletionError,
+  readChoiceAnyText,
+  readFirstChatCompletionChoice,
+} from './chatCompletionContent';
 import type { CloudRequestOptions } from './types';
 
 /**
@@ -52,30 +57,12 @@ export function parseServerSentEventBuffer(
   return { events, remainder };
 }
 
-interface StreamingChoice {
-  delta?: { content?: unknown };
-  message?: { content?: unknown };
-}
-
-function readContent(value: unknown): string {
-  if (typeof value === 'string') {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value
-      .map(part =>
-        typeof (part as { text?: unknown })?.text === 'string'
-          ? (part as { text: string }).text
-          : '',
-      )
-      .join('');
-  }
-  return '';
-}
-
 /**
- * 单个 SSE data 负载 → 文本增量。兼容流式 delta、非流式 message.content，
- * 以及服务不支持 stream 时直接返回完整 JSON 的降级情况。
+ * 单个 SSE data 负载 → 文本增量。兼容流式 delta、非流式 message.content、
+ * 旧版 choices[0].text，以及服务不支持 stream 时直接返回完整 JSON 的降级情况。
+ * 字段抽取与识别链路、连通性测试共用 chatCompletionContent.ts；
+ * 推理型模型只给 reasoning / reasoning_content 时也会作为最后的兜底，
+ * 避免 AI 对话页在整段流里都拿不到文字而一直空白。
  */
 export function extractStreamingDelta(payload: string): string {
   const trimmed = payload.trim();
@@ -88,18 +75,11 @@ export function extractStreamingDelta(payload: string): string {
   } catch {
     return '';
   }
-  if (parsed === null || typeof parsed !== 'object') {
+  const choice = readFirstChatCompletionChoice(parsed);
+  if (choice === null) {
     return '';
   }
-  const choices = (parsed as { choices?: unknown }).choices;
-  if (!Array.isArray(choices) || choices.length === 0) {
-    return '';
-  }
-  const firstChoice = choices[0] as StreamingChoice;
-  return (
-    readContent(firstChoice?.delta?.content) ||
-    readContent(firstChoice?.message?.content)
-  );
+  return readChoiceAnyText(choice);
 }
 
 export function normalizeStreamingChatUrl(baseUrl: string): string {
@@ -107,6 +87,31 @@ export function normalizeStreamingChatUrl(baseUrl: string): string {
   return trimmed.endsWith('/chat/completions')
     ? trimmed
     : `${trimmed}/chat/completions`;
+}
+
+/**
+ * 把 HTTP 4xx/5xx 的响应体压缩成一句可诊断的错误。
+ * 推理型模型常因 temperature 等参数不被支持返回 400，只显示状态码无法定位，
+ * 因此优先取 error.message，其次保留响应体前 200 个字符。
+ */
+export function describeStreamingHttpError(
+  status: number,
+  responseText: string,
+): string {
+  const base = `云端服务返回 HTTP ${status}`;
+  const trimmed = responseText.trim();
+  if (trimmed.length === 0) {
+    return base;
+  }
+  let parsed: unknown = null;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    parsed = null;
+  }
+  const detail =
+    readChatCompletionError(parsed) ?? trimmed.slice(0, 200);
+  return detail.length > 0 ? `${base}：${detail}` : base;
 }
 
 export function buildStreamingChatRequestBody(

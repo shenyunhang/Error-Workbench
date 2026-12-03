@@ -137,4 +137,86 @@ describe('整页多题识别', () => {
     );
     expect(JSON.stringify(body.messages[1])).toContain('重点看第三题');
   });
+
+  test('推理模型把业务 JSON 放在 reasoning_content 时仍能解析', async () => {
+    setFetchMock(
+      jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            choices: [
+              {
+                message: {
+                  content: null,
+                  reasoning_content: JSON.stringify({
+                    problems: [{ stemText: '推理字段里的题目' }],
+                  }),
+                },
+                finish_reason: 'stop',
+              },
+            ],
+          };
+        },
+      }) as unknown as typeof fetch,
+    );
+    const result = await cloudClient.structureMultipleProblems(OPTIONS, IMAGE);
+    expect(result.problems).toHaveLength(1);
+    expect(result.problems[0].stemText).toBe('推理字段里的题目');
+  });
+
+  test('content 为空且 finish_reason=length 时给出可诊断的错误', async () => {
+    setFetchMock(
+      jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        async json() {
+          return {
+            choices: [
+              { message: { content: null }, finish_reason: 'length' },
+            ],
+          };
+        },
+      }) as unknown as typeof fetch,
+    );
+    await expect(
+      cloudClient.structureMultipleProblems(OPTIONS, IMAGE),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('输出 token 上限'),
+    });
+  });
+
+  test('HTTP 200 里包着 error 对象时不当作成功响应解析', async () => {
+    setFetchMock(
+      jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        async json() {
+          return { error: { message: '模型配额不足' } };
+        },
+      }) as unknown as typeof fetch,
+    );
+    await expect(
+      cloudClient.structureMultipleProblems(OPTIONS, IMAGE),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('模型配额不足'),
+    });
+  });
+
+  test('响应不是 chat/completions 结构时给出明确错误', async () => {
+    setFetchMock(
+      jest.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        async json() {
+          return { result: 'ok' };
+        },
+      }) as unknown as typeof fetch,
+    );
+    await expect(
+      cloudClient.structureMultipleProblems(OPTIONS, IMAGE),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('choices[0]'),
+    });
+  });
 });

@@ -1,4 +1,6 @@
 import {
+  CONNECTIVITY_TEST_EMPTY_VISIBLE_TEXT_NOTE,
+  CONNECTIVITY_TEST_MAXIMUM_TOKENS,
   CONNECTIVITY_TEST_SYSTEM_PROMPT,
   buildConnectivityRequestBody,
   classifyHttpFailure,
@@ -69,20 +71,29 @@ describe('normalizeChatCompletionsUrl', () => {
 });
 
 describe('buildConnectivityRequestBody', () => {
-  it('不含图片、不含业务数据、关闭 stream 并限制 token', () => {
+  it('不含图片与业务数据，关闭 stream，给推理留出足额 token', () => {
     const body = JSON.parse(buildConnectivityRequestBody(OPTIONS)) as Record<
       string,
       unknown
     >;
     expect(body.model).toBe('vision-model');
     expect(body.stream).toBe(false);
-    expect(body.max_tokens).toBe(16);
-    expect(body.temperature).toBe(0);
+    expect(body.max_tokens).toBe(CONNECTIVITY_TEST_MAXIMUM_TOKENS);
+    expect(CONNECTIVITY_TEST_MAXIMUM_TOKENS).toBeGreaterThan(16);
     expect(JSON.stringify(body)).not.toContain('image_url');
     expect(JSON.stringify(body)).not.toContain('data:image');
     const messages = body.messages as Array<Record<string, string>>;
     expect(messages[0].content).toBe(CONNECTIVITY_TEST_SYSTEM_PROMPT);
     expect(messages[1].content).toBe('ping');
+  });
+
+  it('不传 temperature，避免推理模型因参数不支持返回 400', () => {
+    const body = JSON.parse(buildConnectivityRequestBody(OPTIONS)) as Record<
+      string,
+      unknown
+    >;
+    expect(body.temperature).toBeUndefined();
+    expect('temperature' in body).toBe(false);
   });
 });
 
@@ -167,12 +178,136 @@ describe('runConnectivityTest', () => {
     expect(result.reason).toBe('response-shape-invalid');
   });
 
-  it('choices 无内容归为响应格式异常', async () => {
+  it('choices[0] 不是有效候选时归为响应格式异常', async () => {
     const { fetchImplementation } = buildFetch(
       buildResponse({ json: async () => ({ choices: [{}] }) }),
     );
     const result = await runConnectivityTest(OPTIONS, { fetchImplementation });
     expect(result.reason).toBe('response-shape-invalid');
+    expect(result.message).toContain('chat/completions 结构');
+  });
+
+  it('响应体不是 chat/completions 结构时归为响应格式异常', async () => {
+    const { fetchImplementation } = buildFetch(
+      buildResponse({ json: async () => ({ status: 'ok', result: 'pong' }) }),
+    );
+    const result = await runConnectivityTest(OPTIONS, { fetchImplementation });
+    expect(result.reason).toBe('response-shape-invalid');
+  });
+
+  it('HTTP 200 里带 error 时不算连接成功', async () => {
+    const { fetchImplementation } = buildFetch(
+      buildResponse({
+        json: async () => ({
+          error: { message: '模型配额不足', code: 429 },
+        }),
+      }),
+    );
+    const result = await runConnectivityTest(OPTIONS, { fetchImplementation });
+    expect(result.isSuccess).toBe(false);
+    expect(result.reason).toBe('response-shape-invalid');
+    expect(result.message).toContain('模型配额不足');
+  });
+
+  it('推理模型 content 为 null、reasoning 耗尽 max_tokens 时判定连接成功', async () => {
+    const { fetchImplementation } = buildFetch(
+      buildResponse({
+        json: async () => ({
+          id: 'gen-1',
+          object: 'chat.completion',
+          model: 'deepseek/deepseek-v4.1-flash-1017',
+          choices: [
+            {
+              index: 0,
+              message: {
+                role: 'assistant',
+                content: null,
+                reasoning: '先确认请求是否可达，再组织简短回答。',
+              },
+              finish_reason: 'length',
+            },
+          ],
+          usage: { completion_tokens: 64, completion_tokens_details: { reasoning_tokens: 64 } },
+        }),
+      }),
+    );
+    const result = await runConnectivityTest(OPTIONS, { fetchImplementation });
+    expect(result.isSuccess).toBe(true);
+    expect(result.reason).toBeNull();
+    expect(result.httpStatus).toBe(200);
+    expect(result.respondedModelName).toBe(
+      'deepseek/deepseek-v4.1-flash-1017',
+    );
+    expect(result.finishReason).toBe('length');
+    expect(result.responsePreview).toContain('先确认请求是否可达');
+    expect(result.message).toContain('连接成功');
+    expect(result.message).toContain(CONNECTIVITY_TEST_EMPTY_VISIBLE_TEXT_NOTE);
+    expect(result.message).toContain('finish_reason=length');
+  });
+
+  it('content 为 null 且完全没有文字时仍判定连接成功并说明原因', async () => {
+    const { fetchImplementation } = buildFetch(
+      buildResponse({
+        json: async () => ({
+          choices: [
+            { message: { content: null }, finish_reason: 'stop' },
+          ],
+        }),
+      }),
+    );
+    const result = await runConnectivityTest(OPTIONS, { fetchImplementation });
+    expect(result.isSuccess).toBe(true);
+    expect(result.responsePreview).toContain(
+      CONNECTIVITY_TEST_EMPTY_VISIBLE_TEXT_NOTE,
+    );
+    expect(result.message).toContain('finish_reason=stop');
+  });
+
+  it('兼容 reasoning_content 字段与旧版 choices[0].text', async () => {
+    const reasoningResponse = buildFetch(
+      buildResponse({
+        json: async () => ({
+          choices: [
+            { message: { content: '', reasoning_content: '推理摘要' } },
+          ],
+        }),
+      }),
+    );
+    const reasoningResult = await runConnectivityTest(OPTIONS, {
+      fetchImplementation: reasoningResponse.fetchImplementation,
+    });
+    expect(reasoningResult.isSuccess).toBe(true);
+    expect(reasoningResult.responsePreview).toBe('推理摘要');
+
+    const legacyResponse = buildFetch(
+      buildResponse({
+        json: async () => ({ choices: [{ text: 'ok' }] }),
+      }),
+    );
+    const legacyResult = await runConnectivityTest(OPTIONS, {
+      fetchImplementation: legacyResponse.fetchImplementation,
+    });
+    expect(legacyResult.isSuccess).toBe(true);
+    expect(legacyResult.responsePreview).toBe('ok');
+  });
+
+  it('多模态数组 content 也能作为连接成功依据', async () => {
+    const { fetchImplementation } = buildFetch(
+      buildResponse({
+        json: async () => ({
+          choices: [
+            {
+              message: {
+                content: [{ type: 'text', text: 'o' }, { type: 'text', text: 'k' }],
+              },
+            },
+          ],
+        }),
+      }),
+    );
+    const result = await runConnectivityTest(OPTIONS, { fetchImplementation });
+    expect(result.isSuccess).toBe(true);
+    expect(result.responsePreview).toBe('ok');
   });
 
   it('网络异常归为 network-unavailable 并保留原始错误', async () => {

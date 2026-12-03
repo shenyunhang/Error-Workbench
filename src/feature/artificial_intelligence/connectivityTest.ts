@@ -1,3 +1,13 @@
+import {
+  extractChatCompletionTextContent,
+  hasChatCompletionResponseShape,
+  readChatCompletionError,
+  readChoiceReasoningText,
+  readChoiceVisibleText,
+  readFinishReason,
+  readFirstChatCompletionChoice,
+  readRespondedModelName,
+} from './chatCompletionContent';
 import type { CloudRequestOptions } from './types';
 
 /**
@@ -6,6 +16,10 @@ import type { CloudRequestOptions } from './types';
  * 这里刻意不 import React Native、SQLite 或钥匙串：配置读取由
  * cloudConfiguration.ts 负责，本文件只做一次最小的 chat/completions 探测。
  * 探测不上传图片、不写业务数据、不产生复习记录，也不要求模型返回 JSON。
+ *
+ * 判定标准是「HTTP 200 + 合法的 chat/completions 响应结构」，不是「返回了文字」。
+ * 推理型模型会把 max_tokens 预算消耗在 reasoning 上，返回 content: null 或空串，
+ * 这仍然证明地址、鉴权与模型路由都是通的。
  */
 
 export type ConnectivityFailureReason =
@@ -28,6 +42,7 @@ export interface ConnectivityTestResult {
   durationMilliseconds: number;
   requestedModelName: string;
   respondedModelName: string | null;
+  finishReason: string | null;
   responsePreview: string | null;
   endpoint: string;
   testedAt: number;
@@ -39,18 +54,16 @@ export interface ConnectivityTestDependencies {
 }
 
 export const CONNECTIVITY_TEST_TIMEOUT_MILLISECONDS = 15_000;
-export const CONNECTIVITY_TEST_MAXIMUM_TOKENS = 16;
+/**
+ * 64 而不是 16：Chat Completions 里 max_tokens 是推理与可见输出的共享预算，
+ * 16 个 token 很容易被推理型模型全部用完，导致 content 为空。
+ */
+export const CONNECTIVITY_TEST_MAXIMUM_TOKENS = 64;
 export const CONNECTIVITY_TEST_SYSTEM_PROMPT =
   'You are a connectivity probe for an OpenAI-compatible API. Reply with exactly the two lowercase letters: ok';
 export const CONNECTIVITY_TEST_USER_PROMPT = 'ping';
-
-interface ProbeChatCompletionResponse {
-  model?: unknown;
-  choices?: Array<{
-    message?: { content?: unknown };
-    delta?: { content?: unknown };
-  }>;
-}
+export const CONNECTIVITY_TEST_EMPTY_VISIBLE_TEXT_NOTE =
+  '模型未返回可见文字（推理型模型常把输出放在 reasoning 字段，或把 max_tokens 消耗在推理上），但接口已正确响应';
 
 interface FailureInput {
   reason: ConnectivityFailureReason;
@@ -72,6 +85,7 @@ function buildFailureResult(input: FailureInput): ConnectivityTestResult {
     durationMilliseconds: input.durationMilliseconds,
     requestedModelName: input.options.modelName,
     respondedModelName: input.respondedModelName ?? null,
+    finishReason: null,
     responsePreview: null,
     endpoint: input.endpoint,
     testedAt: input.testedAt,
@@ -89,9 +103,10 @@ export function normalizeChatCompletionsUrl(baseUrl: string): string {
 export function buildConnectivityRequestBody(
   options: CloudRequestOptions,
 ): string {
+  // 不传 temperature：不少推理模型只接受默认值，显式传 0 会直接返回 400。
+  // 连通性探测不需要确定性，参数越少越不容易撞上厂商差异。
   return JSON.stringify({
     model: options.modelName,
-    temperature: 0,
     max_tokens: CONNECTIVITY_TEST_MAXIMUM_TOKENS,
     stream: false,
     messages: [
@@ -143,25 +158,7 @@ export function classifyHttpFailure(status: number): {
 
 /** 兼容纯文本 content 与多模态数组 content，两种都只取文字部分。 */
 export function extractConnectivityText(content: unknown): string {
-  if (typeof content === 'string') {
-    return content.trim();
-  }
-  if (Array.isArray(content)) {
-    return content
-      .map(part => {
-        if (
-          part !== null &&
-          typeof part === 'object' &&
-          typeof (part as { text?: unknown }).text === 'string'
-        ) {
-          return (part as { text: string }).text;
-        }
-        return '';
-      })
-      .join('')
-      .trim();
-  }
-  return '';
+  return extractChatCompletionTextContent(content).trim();
 }
 
 export function describeConnectivityResult(
@@ -250,17 +247,11 @@ export async function runConnectivityTest(
       });
     }
 
-    const parsed = payload as ProbeChatCompletionResponse;
-    const firstChoice = Array.isArray(parsed.choices)
-      ? parsed.choices[0]
-      : undefined;
-    const content =
-      firstChoice?.message?.content ?? firstChoice?.delta?.content;
-    const text = extractConnectivityText(content);
-    if (text.length === 0) {
+    const embeddedError = readChatCompletionError(payload);
+    if (embeddedError !== null) {
       return buildFailureResult({
         reason: 'response-shape-invalid',
-        message: 'HTTP 200，但 choices[0] 里没有文字内容；请确认服务实现了 OpenAI 兼容格式',
+        message: `HTTP 200，但响应体带 error：${embeddedError}`,
         options,
         endpoint,
         testedAt: startedAt,
@@ -269,30 +260,54 @@ export async function runConnectivityTest(
       });
     }
 
-    return {
-      isSuccess: true,
-      reason: null,
-      message: describeConnectivityResult({
-        isSuccess: true,
-        reason: null,
-        message: '',
-        httpStatus: response.status,
-        durationMilliseconds: elapsedMilliseconds,
-        requestedModelName: options.modelName,
-        respondedModelName:
-          typeof parsed.model === 'string' ? parsed.model : null,
-        responsePreview: text.slice(0, 120),
+    if (!hasChatCompletionResponseShape(payload)) {
+      return buildFailureResult({
+        reason: 'response-shape-invalid',
+        message:
+          'HTTP 200，但响应体没有 chat/completions 结构（缺少有效的 choices[0]）；服务地址可能指向网页或代理',
+        options,
         endpoint,
         testedAt: startedAt,
-      }),
+        durationMilliseconds: elapsedMilliseconds,
+        httpStatus: response.status,
+      });
+    }
+
+    const choice = readFirstChatCompletionChoice(payload);
+    const visibleText = choice === null ? '' : readChoiceVisibleText(choice).trim();
+    const reasoningText =
+      choice === null ? '' : readChoiceReasoningText(choice).trim();
+    const respondedModelName = readRespondedModelName(payload);
+    const finishReason = readFinishReason(payload);
+    const previewSource =
+      visibleText.length > 0 ? visibleText : reasoningText;
+    const responsePreview =
+      previewSource.length > 0
+        ? previewSource.slice(0, 120)
+        : `（${CONNECTIVITY_TEST_EMPTY_VISIBLE_TEXT_NOTE}）`;
+
+    const successResult: ConnectivityTestResult = {
+      isSuccess: true,
+      reason: null,
+      message: '',
       httpStatus: response.status,
       durationMilliseconds: elapsedMilliseconds,
       requestedModelName: options.modelName,
-      respondedModelName:
-        typeof parsed.model === 'string' ? parsed.model : null,
-      responsePreview: text.slice(0, 120),
+      respondedModelName,
+      finishReason,
+      responsePreview,
       endpoint,
       testedAt: startedAt,
+    };
+
+    const emptyTextNote =
+      visibleText.length === 0
+        ? `；${CONNECTIVITY_TEST_EMPTY_VISIBLE_TEXT_NOTE}${finishReason !== null ? `（finish_reason=${finishReason}）` : ''}`
+        : '';
+
+    return {
+      ...successResult,
+      message: `${describeConnectivityResult(successResult)}${emptyTextNote}`,
     };
   } catch (error) {
     const elapsedMilliseconds = Math.max(0, now() - startedAt);

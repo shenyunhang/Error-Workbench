@@ -365,6 +365,11 @@ export default function SettingsScreen({
             isDarkMode={isDarkMode}
           />
           <StatusLine
+            label="结束原因"
+            value={connectivityResult.finishReason ?? '未返回'}
+            isDarkMode={isDarkMode}
+          />
+          <StatusLine
             label="失败分类"
             value={connectivityResult.reason ?? '无'}
             isDarkMode={isDarkMode}

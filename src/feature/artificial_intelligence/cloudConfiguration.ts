@@ -139,6 +139,7 @@ export async function testConfiguredCloudModel(): Promise<ConnectivityTestResult
       durationMilliseconds: 0,
       requestedModelName: status.modelName ?? '',
       respondedModelName: null,
+      finishReason: null,
       responsePreview: null,
       endpoint: status.baseUrl ?? '',
       testedAt: Date.now(),
