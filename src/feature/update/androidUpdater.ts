@@ -9,6 +9,13 @@ import { extractApkFileName } from './backgroundDownloadState';
 
 export const UPDATE_DIRECTORY = `${RNFS.ExternalDirectoryPath}/update`;
 
+/**
+ * 系统 DownloadManager 在 remove() 时会删除自己写入的文件，所以后台下载完成后
+ * 必须先把 APK 挪到这里，再从这条路径校验与安装。路径仍在 update/ 目录内，
+ * FileProvider 的 external-files-path 配置可以直接覆盖。
+ */
+export const INSTALLABLE_UPDATE_APK_PATH = `${UPDATE_DIRECTORY}/error-workbench-install.apk`;
+
 export type UpdateInstallationResult =
   | { status: 'installed' }
   | { status: 'permission-required' }
@@ -43,6 +50,13 @@ async function hasVerifiedApk(
   } catch {
     return false;
   }
+}
+
+/** 已经搬到安装路径且校验通过的包可以直接复用，避免权限引导或重试后重新下载。 */
+export async function hasVerifiedInstallableUpdateApk(
+  expectedSha256: string,
+): Promise<boolean> {
+  return hasVerifiedApk(INSTALLABLE_UPDATE_APK_PATH, expectedSha256);
 }
 
 export async function downloadAndInstall(

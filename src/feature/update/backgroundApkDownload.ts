@@ -9,6 +9,8 @@ import {
 } from '../../platform/systemDownloadManager';
 import {
   downloadAndInstall,
+  hasVerifiedInstallableUpdateApk,
+  INSTALLABLE_UPDATE_APK_PATH,
   UPDATE_DIRECTORY,
   verifyDownloadedApkAndInstall,
   type UpdateInstallationResult,
@@ -65,23 +67,59 @@ function reportProgress(
   });
 }
 
+function pathFromDestinationSubPath(destinationSubPath: string): string {
+  return `${RNFS.ExternalDirectoryPath}/${destinationSubPath}`;
+}
+
+/**
+ * DownloadManager.remove() 会删掉它自己写入的文件，而且文件清理由系统服务异步完成。
+ * 因此成功后先把 APK 挪到系统下载器不再管理的安装路径，再移除下载记录。
+ * 搬迁失败时返回 false，调用方会跳过 remove() 并直接从原路径安装，避免把包装没了。
+ */
+async function relocateApkForInstallation(
+  downloadedApkPath: string,
+): Promise<boolean> {
+  await RNFS.unlink(INSTALLABLE_UPDATE_APK_PATH).catch(() => undefined);
+  try {
+    await RNFS.moveFile(downloadedApkPath, INSTALLABLE_UPDATE_APK_PATH);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 发现新版后把下载交给系统 DownloadManager。
  * - 同一版本已有挂起任务时直接附着，不重复入队；
  * - 下载期间可以退出 App，回来后从挂起状态恢复、继续轮询；
- * - 完成后重新校验 SHA-256 再唤起系统安装器；
+ * - 完成后先把包挪出系统下载器管理的路径（remove() 会删文件），
+ *   再移除系统下载记录，最后重新校验 SHA-256 并唤起系统安装器；
+ * - 已校验的安装包会被复用，权限引导或重试不需要重新下载；
  * - 原生模块缺失或入队失败时退回原来的 RNFS 前台下载。
  */
 export async function downloadAndInstallInBackground(
   release: ReleaseInformation,
   options: BackgroundDownloadOptions,
 ): Promise<UpdateInstallationResult> {
+  // 上一次已下完并校验通过（例如用户去开启「安装未知应用」后回来），直接复用。
+  if (await hasVerifiedInstallableUpdateApk(release.sha256)) {
+    const stale = readPendingBackgroundDownload();
+    if (stale !== null) {
+      await removeSystemDownload(stale.downloadId);
+      writePendingBackgroundDownload(null);
+    }
+    return verifyDownloadedApkAndInstall(
+      INSTALLABLE_UPDATE_APK_PATH,
+      release.sha256,
+    );
+  }
+
   if (!isSystemDownloadManagerAvailable()) {
     return downloadAndInstall(release, options.onProgress);
   }
 
   const destinationSubPath = buildDestinationSubPath(release.apkDownloadUrl);
-  const apkPath = `${UPDATE_DIRECTORY}/${destinationSubPath.split('/').pop()}`;
+  const apkPath = pathFromDestinationSubPath(destinationSubPath);
   let pending = readPendingBackgroundDownload();
 
   const ensureDownloadId = async (): Promise<number | null> => {
@@ -89,13 +127,16 @@ export async function downloadAndInstallInBackground(
       return pending.downloadId;
     }
     if (pending !== null) {
-      // 版本换了：旧任务与旧包都不再需要。
+      // 版本换了：旧任务与旧的那个版本包都不再需要。
       await removeSystemDownload(pending.downloadId);
       writePendingBackgroundDownload(null);
+      await RNFS.unlink(pathFromDestinationSubPath(pending.destinationSubPath))
+        .catch(() => undefined);
       pending = null;
-      await RNFS.unlink(apkPath).catch(() => undefined);
     }
     try {
+      // 目标文件若还在，系统下载器可能拒绝覆盖；入队前一律清掉。
+      await RNFS.unlink(apkPath).catch(() => undefined);
       await RNFS.mkdir(UPDATE_DIRECTORY);
       const downloadId = await enqueueSystemDownload({
         url: release.apkDownloadUrl,
@@ -139,9 +180,15 @@ export async function downloadAndInstallInBackground(
     }
 
     if (status.state === 'successful') {
-      await removeSystemDownload(downloadId);
+      // remove() 会连同已下载文件一起删除，且清理可能异步发生。先把包挪到
+      // 系统下载器不再管理的安装路径，再移除系统下载记录，最后才校验安装。
+      const relocated = await relocateApkForInstallation(apkPath);
+      const installablePath = relocated ? INSTALLABLE_UPDATE_APK_PATH : apkPath;
+      if (relocated) {
+        await removeSystemDownload(downloadId);
+      }
       writePendingBackgroundDownload(null);
-      return verifyDownloadedApkAndInstall(apkPath, release.sha256);
+      return verifyDownloadedApkAndInstall(installablePath, release.sha256);
     }
 
     if (isBackgroundDownloadActive(status.state)) {
@@ -157,6 +204,7 @@ export async function downloadAndInstallInBackground(
     await removeSystemDownload(downloadId);
     writePendingBackgroundDownload(null);
     pending = null;
+    await RNFS.unlink(apkPath).catch(() => undefined);
     if (retries >= BACKGROUND_DOWNLOAD_MAXIMUM_RETRIES) {
       return { status: 'download-failed', message };
     }
