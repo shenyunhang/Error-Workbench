@@ -20,6 +20,7 @@ import {
 import { inspectCloudConfiguration } from '../feature/artificial_intelligence/cloudConfiguration';
 import { refreshInstalledVersionCode } from '../feature/update/updateFlow';
 import { useAutomaticUpdate } from './useAutomaticUpdate';
+import { useRealtimeSynchronization } from './useRealtimeSynchronization';
 import { useDimensions } from './DimensionContext';
 import { DimensionFilterBar } from './DimensionFilterBar';
 import { MessageText, usePalette } from './components';
@@ -121,6 +122,11 @@ export default function WorkbenchApp() {
   }, [notifyDataChanged]);
 
   const automaticUpdate = useAutomaticUpdate(startupReady);
+  // 配对一次之后，前台持续自动同步；进后台自动暂停，回前台自动恢复。
+  const realtimeSynchronization = useRealtimeSynchronization({
+    enabled: startupReady,
+    onDataChanged: notifyDataChanged,
+  });
 
   // 识别等待期间每秒刷新已用时，让用户知道请求仍在进行、还剩多少上限。
   useEffect(() => {
@@ -330,8 +336,8 @@ export default function WorkbenchApp() {
         return (
           <SynchronizationScreen
             isDarkMode={isDarkMode}
-            onDataChanged={notifyDataChanged}
             onMessage={setMessage}
+            realtime={realtimeSynchronization}
           />
         );
       case 'dimensions':
@@ -351,6 +357,7 @@ export default function WorkbenchApp() {
             onAutomaticUpdateSettingsChanged={automaticUpdate.checkNow}
             onOpenSynchronization={handleOpenSynchronization}
             onOpenDimensionManagement={handleOpenDimensionManagement}
+            automaticUpdate={automaticUpdate}
           />
         );
       default:
@@ -366,9 +373,6 @@ export default function WorkbenchApp() {
             onCapture={handleCapture}
             onManualCapture={handleManualCapture}
             onMessage={setMessage}
-            onOpenPermissionGuide={() => setActiveTab('settings')}
-            onOpenProviderSettings={() => setActiveTab('settings')}
-            automaticUpdate={automaticUpdate}
           />
         );
     }

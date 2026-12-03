@@ -14,6 +14,11 @@ import {
 } from './attachmentTransfer';
 import { publishSynchronizationService } from './discovery';
 import {
+  getOrCreateLocalPairingIdentity,
+  listPairedPeers,
+  savePairedPeer,
+} from './pairingIdentity';
+import {
   buildJsonResponse,
   parseJsonRequest,
   startSynchronizationServer,
@@ -21,12 +26,16 @@ import {
 } from './localServer';
 import { applyIncomingRecords, readRecordsSince } from './recordStore';
 import {
+  isPairingSecretValid,
+  resolvePairingMode,
+} from './realtimeSynchronization';
+import {
   SESSION_LIFETIME_MILLISECONDS,
   buildKeyFingerprint,
   decryptEnvelope,
-  deriveSessionKeyMaterial,
+  derivePersistentSessionKey,
+  deriveSessionKey,
   encryptEnvelope,
-  generatePairingCode,
   generateSessionToken,
 } from './sessionCrypto';
 import {
@@ -38,6 +47,7 @@ import {
   type AttachmentPushResponse,
   type DeviceCapabilities,
   type EncryptedEnvelopeMessage,
+  type PairingMode,
   type PairingRequest,
   type PairingResponse,
   type ProviderCredentialPayload,
@@ -51,14 +61,13 @@ import {
 
 export interface StartHostSessionOptions {
   displayName: string;
-  /** 服务端是否允许把本机模型凭据发给对端，或接受对端凭据写入本机钥匙串。 */
-  allowCredentialSynchronization?: boolean;
   onEvent?: (message: string) => void;
 }
 
 export interface SynchronizationHostSession {
   port: number;
   pairingCode: string;
+  pairingMode: PairingMode;
   displayName: string;
   stop(): Promise<void>;
 }
@@ -67,11 +76,13 @@ interface HostSessionState {
   sessionKey: string;
   pairingSalt: string;
   pairingCode: string;
+  /** 本机长期密钥；persistent 模式下用它派生会话密钥并下发给对端。 */
+  pairingSecret: string;
+  pairingMode: PairingMode;
   displayName: string;
   sessionToken: string | null;
   expiresAt: number;
   pairedDeviceIdentifier: string | null;
-  allowCredentialSynchronization: boolean;
   emit: (message: string) => void;
 }
 
@@ -137,12 +148,15 @@ async function readLocalCredentials(): Promise<ProviderCredentialPayload[]> {
 }
 
 async function writeRemoteCredentials(
-  credentials: readonly ProviderCredentialPayload[],
+  credentials: readonly ProviderCredentialPayload[] | undefined,
 ): Promise<number> {
+  if (!Array.isArray(credentials)) {
+    return 0;
+  }
   let written = 0;
   for (const credential of credentials) {
     if (
-      typeof credential.providerIdentifier !== 'string' ||
+      typeof credential?.providerIdentifier !== 'string' ||
       typeof credential.apiKey !== 'string' ||
       credential.providerIdentifier.length === 0 ||
       credential.apiKey.length === 0
@@ -163,6 +177,7 @@ export function createSynchronizationRequestHandler(
     schemaVersion: SCHEMA_VERSION,
     deviceIdentifier: getDeviceIdentifier(),
     displayName: state.displayName,
+    pairingMode: state.pairingMode,
     attachmentCount: 0,
     serverTime: Date.now(),
     pairingSalt: state.pairingSalt,
@@ -186,14 +201,32 @@ export function createSynchronizationRequestHandler(
     if (method === 'POST' && path === SYNCHRONIZATION_ENDPOINTS.pair.path) {
       const pairing = readEnvelope<PairingRequest>(request, state.sessionKey);
       if (pairing === null) {
-        return failure(401, 'decryption-failed', '配对码不正确或会话盐已变化');
+        return failure(401, 'decryption-failed', '配对凭据不正确，请重新配对');
       }
+      const hasValidIdentity =
+        typeof pairing.deviceIdentifier === 'string' &&
+        pairing.deviceIdentifier.length > 0 &&
+        typeof pairing.displayName === 'string';
+      const accepted =
+        state.pairingMode === 'persistent'
+          ? pairing.pairingSecret === state.pairingSecret
+          : pairing.pairingCode === state.pairingCode;
+      if (!hasValidIdentity || !accepted) {
+        return failure(401, 'pairing-required', '配对凭据不正确，请重新配对');
+      }
+
       if (
-        typeof pairing.deviceIdentifier !== 'string' ||
-        typeof pairing.displayName !== 'string' ||
-        pairing.pairingCode !== state.pairingCode
+        isPairingSecretValid(pairing.clientPairingSecret) &&
+        typeof pairing.clientPairingSalt === 'string' &&
+        pairing.clientPairingSalt.length >= 16
       ) {
-        return failure(401, 'pairing-required', '配对请求不合法');
+        savePairedPeer({
+          deviceIdentifier: pairing.deviceIdentifier,
+          displayName: pairing.displayName,
+          pairingSecret: pairing.clientPairingSecret,
+          pairingSalt: pairing.clientPairingSalt,
+          pairedAt: Date.now(),
+        });
       }
 
       const serverTime = Date.now();
@@ -214,6 +247,10 @@ export function createSynchronizationRequestHandler(
         clockOffsetMilliseconds:
           serverTime -
           (typeof pairing.clientTime === 'number' ? pairing.clientTime : serverTime),
+        pairingSecret: state.pairingSecret,
+        pairingSalt: state.pairingSalt,
+        deviceIdentifier: capabilities.deviceIdentifier,
+        displayName: state.displayName,
       };
       return encryptedSuccess(response, state.sessionKey);
     }
@@ -239,13 +276,8 @@ export function createSynchronizationRequestHandler(
         records: batch.records,
         nextCursor: batch.nextCursor,
         serverTime: Date.now(),
+        credentials: await readLocalCredentials(),
       };
-      if (
-        state.allowCredentialSynchronization &&
-        pull.includeCredentials === true
-      ) {
-        response.credentials = await readLocalCredentials();
-      }
       state.emit(`响应拉取请求，返回 ${batch.records.length} 条记录`);
       return encryptedSuccess(response, state.sessionKey);
     }
@@ -256,14 +288,7 @@ export function createSynchronizationRequestHandler(
         return failure(400, 'decryption-failed', '无法解密推送请求');
       }
       const result = applyIncomingRecords(push.records);
-      let credentialCount = 0;
-      if (
-        state.allowCredentialSynchronization &&
-        push.includeCredentials === true &&
-        Array.isArray(push.credentials)
-      ) {
-        credentialCount = await writeRemoteCredentials(push.credentials);
-      }
+      const credentialCount = await writeRemoteCredentials(push.credentials);
       state.emit(
         `接收 ${push.records.length} 条记录，写入 ${result.writtenCount} 条，凭据 ${credentialCount} 条`,
       );
@@ -337,19 +362,26 @@ export function createSynchronizationRequestHandler(
 export async function startHostSession(
   options: StartHostSessionOptions,
 ): Promise<SynchronizationHostSession> {
-  const pairingCode = generatePairingCode();
-  const { salt, sessionKey } = deriveSessionKeyMaterial(pairingCode);
+  const identity = getOrCreateLocalPairingIdentity();
+  const pairingMode = resolvePairingMode(listPairedPeers().length);
+  const sessionKey =
+    pairingMode === 'persistent'
+      ? derivePersistentSessionKey(
+          identity.pairingSecret,
+          identity.pairingSalt,
+        )
+      : deriveSessionKey(identity.pairingCode, identity.pairingSalt);
   const emit = options.onEvent ?? (() => undefined);
   const state: HostSessionState = {
     sessionKey,
-    pairingSalt: salt,
-    pairingCode,
+    pairingSalt: identity.pairingSalt,
+    pairingCode: identity.pairingCode,
+    pairingSecret: identity.pairingSecret,
+    pairingMode,
     displayName: options.displayName,
     sessionToken: null,
     expiresAt: 0,
     pairedDeviceIdentifier: null,
-    allowCredentialSynchronization:
-      options.allowCredentialSynchronization ?? false,
     emit,
   };
 
@@ -365,7 +397,8 @@ export async function startHostSession(
       port: server.port,
       deviceIdentifier,
       displayName: options.displayName,
-      pairingSalt: salt,
+      pairingSalt: identity.pairingSalt,
+      pairingMode,
       schemaVersion: SCHEMA_VERSION,
     });
   } catch (error) {
@@ -375,11 +408,20 @@ export async function startHostSession(
     );
   }
 
-  emit(`同步服务已启动，端口 ${server.port}，配对码 ${pairingCode}`);
+  if (pairingMode === 'persistent') {
+    emit(
+      `同步服务已启动（端口 ${server.port}），已配对设备会自动同步，无需再输入配对码`,
+    );
+  } else {
+    emit(
+      `同步服务已启动（端口 ${server.port}），首次配对码 ${identity.pairingCode}`,
+    );
+  }
 
   return {
     port: server.port,
-    pairingCode,
+    pairingCode: identity.pairingCode,
+    pairingMode,
     displayName: options.displayName,
     async stop() {
       await publication?.stop();

@@ -64,12 +64,15 @@ jest.mock('react-native-quick-crypto', () => {
 });
 
 import {
+  PAIRING_SECRET_BYTE_LENGTH,
   buildKeyFingerprint,
   decryptEnvelope,
+  derivePersistentSessionKey,
   deriveSessionKey,
   deriveSessionKeyMaterial,
   encryptEnvelope,
   generatePairingCode,
+  generatePairingSecret,
   generateSessionSalt,
   generateSessionToken,
   type EncryptedEnvelope,
@@ -161,5 +164,45 @@ describe('AES-256-GCM 加密信封', () => {
       authTag: '',
     };
     expect(decryptEnvelope(malformed, sessionKey)).toBeNull();
+  });
+});
+
+describe('一次配对之后的长期密钥', () => {
+  test('长期密钥是 256 位随机十六进制串', () => {
+    expect(PAIRING_SECRET_BYTE_LENGTH).toBe(32);
+    const first = generatePairingSecret();
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    expect(first).not.toBe(generatePairingSecret());
+  });
+
+  test('长期密钥派生稳定，且与一次性配对码派生的密钥不同', () => {
+    const salt = generateSessionSalt();
+    const secret = generatePairingSecret();
+    const first = derivePersistentSessionKey(secret, salt);
+    expect(first).toMatch(/^[0-9a-f]{64}$/);
+    expect(derivePersistentSessionKey(secret, salt)).toBe(first);
+    expect(derivePersistentSessionKey(generatePairingSecret(), salt)).not.toBe(
+      first,
+    );
+    expect(derivePersistentSessionKey(secret, generateSessionSalt())).not.toBe(
+      first,
+    );
+    expect(deriveSessionKey('123456', salt)).not.toBe(first);
+  });
+
+  test('长期密钥派生的会话密钥可直接用于加密信封', () => {
+    const salt = generateSessionSalt();
+    const sessionKey = derivePersistentSessionKey(
+      generatePairingSecret(),
+      salt,
+    );
+    const payload = { credentials: [{ providerIdentifier: 'p', apiKey: 'x' }] };
+    const envelope = encryptEnvelope(payload, sessionKey);
+    expect(decryptEnvelope<typeof payload>(envelope, sessionKey)).toEqual(
+      payload,
+    );
+    expect(
+      decryptEnvelope(envelope, deriveSessionKey('123456', salt)),
+    ).toBeNull();
   });
 });

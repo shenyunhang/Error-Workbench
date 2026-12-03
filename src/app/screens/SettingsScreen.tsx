@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import Clipboard from '@react-native-clipboard/clipboard';
 import {
   getDeviceIdentifier,
   getEnabledProviderConfiguration,
   getSetting,
 } from '../../data/database/repository';
-import { hasApiKey } from '../../data/secure_storage';
+import { readApiKey } from '../../data/secure_storage';
 import {
   inspectCloudConfiguration,
   testConfiguredCloudModel,
@@ -22,10 +23,18 @@ import {
 import {
   DEFAULT_GITHUB_REPOSITORY,
   DEFAULT_PROVIDER_IDENTIFIER,
+  applyProviderConfigurationTransfer,
+  readProviderConfigurationTransfer,
   readRepositorySettings,
   saveCloudProviderSettings,
   saveRepositorySettings,
 } from '../../feature/settings/providerSettings';
+import {
+  describeAutomaticUpdateBadge,
+  describeAutomaticUpdatePhase,
+  isAutomaticUpdateAvailable,
+} from '../updateStatus';
+import type { AutomaticUpdateViewState } from '../useAutomaticUpdate';
 import {
   DEFAULT_AUTOMATIC_UPDATE_PREFERENCES,
   type AutomaticUpdatePreferences,
@@ -49,6 +58,7 @@ import {
   ChoiceChip,
   MessageText,
   PageHeader,
+  Pill,
   SectionTitle,
   StatusLine,
   TextField,
@@ -64,16 +74,19 @@ interface SettingsScreenProps {
   onAutomaticUpdateSettingsChanged: () => void;
   onOpenSynchronization: () => void;
   onOpenDimensionManagement: () => void;
+  automaticUpdate: AutomaticUpdateViewState;
 }
 
 export default function SettingsScreen({
   isDarkMode,
+  automaticUpdate,
   onMessage,
   onAutomaticUpdateSettingsChanged,
   onOpenSynchronization,
   onOpenDimensionManagement,
 }: SettingsScreenProps) {
   const palette = usePalette(isDarkMode);
+  const updateBadge = describeAutomaticUpdateBadge(automaticUpdate);
   const [providerForm, setProviderForm] = useState({
     baseUrl: '',
     modelName: '',
@@ -139,8 +152,15 @@ export default function SettingsScreen({
           ? '从未'
           : new Date(Number(lastSynchronization)).toLocaleString(),
     });
-    hasApiKey(provider?.identifier ?? DEFAULT_PROVIDER_IDENTIFIER)
-      .then(setHasCredential)
+    // 凭据明文回填到输入框：用户能直接看到并编辑已保存的 API Key。
+    readApiKey(provider?.identifier ?? DEFAULT_PROVIDER_IDENTIFIER)
+      .then(savedKey => {
+        setHasCredential(savedKey !== null);
+        setProviderForm(current => ({
+          ...current,
+          apiKey: savedKey ?? current.apiKey,
+        }));
+      })
       .catch(() => setHasCredential(false));
     inspectCloudConfiguration()
       .then(setCloudStatus)
@@ -174,8 +194,7 @@ export default function SettingsScreen({
         modelName: providerForm.modelName,
         apiKey: providerForm.apiKey,
       });
-      setLocalMessage('模型配置已保存，API Key 存入系统钥匙串');
-      setProviderForm(current => ({ ...current, apiKey: '' }));
+      setLocalMessage('模型配置已保存，API Key 明文显示在输入框中');
       setConnectivityResult(null);
       refresh();
       onMessage('云端模型配置已更新');
@@ -183,6 +202,36 @@ export default function SettingsScreen({
       setLocalMessage(error instanceof Error ? error.message : '配置保存失败');
     }
   }, [onMessage, providerForm, refresh]);
+
+  const handleCopyProviderConfiguration = useCallback(async () => {
+    try {
+      const serialized = await readProviderConfigurationTransfer();
+      Clipboard.setString(serialized);
+      setLocalMessage(
+        '大模型配置（含 API Key 明文）已复制到剪贴板；剪贴板是系统共享区域，请注意不要粘贴到不受信任的地方',
+      );
+      onMessage('大模型配置已复制到剪贴板');
+    } catch (error) {
+      setLocalMessage(error instanceof Error ? error.message : '配置导出失败');
+    }
+  }, [onMessage]);
+
+  const handlePasteProviderConfiguration = useCallback(async () => {
+    try {
+      const text = await Clipboard.getString();
+      const transfer = await applyProviderConfigurationTransfer(text);
+      setLocalMessage(
+        `已导入大模型配置：${transfer.modelName}${
+          transfer.apiKey.trim().length > 0 ? '（含 API Key）' : '（未包含 API Key）'
+        }`,
+      );
+      setConnectivityResult(null);
+      refresh();
+      onMessage('大模型配置已从剪贴板导入');
+    } catch (error) {
+      setLocalMessage(error instanceof Error ? error.message : '配置导入失败');
+    }
+  }, [onMessage, refresh]);
 
   const handleTestConnectivity = useCallback(async () => {
     setIsTestingConnectivity(true);
@@ -207,7 +256,7 @@ export default function SettingsScreen({
 
   const handleSaveRepository = useCallback(() => {
     saveRepositorySettings(repositoryForm.owner, repositoryForm.repository);
-    setLocalMessage('GitHub 仓库信息已保存，首页可直接检查更新');
+    setLocalMessage('GitHub 仓库信息已保存，可在本页直接检查更新');
     onMessage('GitHub 仓库信息已更新');
   }, [onMessage, repositoryForm]);
 
@@ -301,7 +350,7 @@ export default function SettingsScreen({
       <SectionTitle isDarkMode={isDarkMode}>局域网同步</SectionTitle>
       <Card isDarkMode={isDarkMode} compact tone="info">
         <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
-          同一 WiFi 下临时启服务，用六位 PIN 配对后同步错题、复习记录与附件；两端需保持前台运行。
+          首次输入一次六位配对码，之后两台设备都在前台时自动保持同步；题目、附件、学科与学生档案、大模型配置（含 API Key）都会一起同步。
         </Text>
         <ActionButton
           label="打开局域网同步"
@@ -333,18 +382,17 @@ export default function SettingsScreen({
         isDarkMode={isDarkMode}
       />
       <TextField
-        label="API Key（留空表示沿用已保存凭据）"
+        label="API Key（明文显示，已保存的凭据会自动回填）"
         value={providerForm.apiKey}
         onChangeText={apiKey =>
           setProviderForm(current => ({ ...current, apiKey }))
         }
-        secureTextEntry
         isDarkMode={isDarkMode}
       />
       <Card isDarkMode={isDarkMode}>
         <StatusLine
           label="凭据状态"
-          value={hasCredential ? '已保存' : '未保存'}
+          value={hasCredential ? '已保存 · 明文显示于上方' : '未保存'}
           isDarkMode={isDarkMode}
         />
         <StatusLine label="温度" value={providerForm.temperature} isDarkMode={isDarkMode} />
@@ -353,6 +401,25 @@ export default function SettingsScreen({
         </Text>
       </Card>
       <ActionButton label="保存模型配置" onPress={handleSaveProvider} />
+      <View style={applicationStyles.compactButtonRow}>
+        <ActionButton
+          label="复制配置到剪贴板"
+          onPress={handleCopyProviderConfiguration}
+          tone="secondary"
+          size="small"
+          isDarkMode={isDarkMode}
+        />
+        <ActionButton
+          label="从剪贴板导入配置"
+          onPress={handlePasteProviderConfiguration}
+          tone="secondary"
+          size="small"
+          isDarkMode={isDarkMode}
+        />
+      </View>
+      <MessageText isDarkMode={isDarkMode}>
+        导出内容是包含 API Key 明文的 JSON，可用系统剪贴板粘到另一台设备再导入；剪贴板由所有应用共享，用完建议复制其它内容覆盖。局域网同步也会把配置与凭据一起经加密信封发给已配对设备。
+      </MessageText>
 
       <SectionTitle isDarkMode={isDarkMode}>识别超时</SectionTitle>
       <Card isDarkMode={isDarkMode}>
@@ -505,7 +572,7 @@ export default function SettingsScreen({
         />
         <ToggleRow
           label="发现新版本后自动下载"
-          description="关闭后只在首页提示，由你手动点下载"
+          description="关闭后只在本页提示，由你手动点下载"
           value={automaticUpdatePreferences.automaticDownloadEnabled}
           onValueChange={value =>
             handleAutomaticUpdateChange({ automaticDownloadEnabled: value })
@@ -553,6 +620,59 @@ export default function SettingsScreen({
           isDarkMode={isDarkMode}
         />
       </Card>
+      <Card isDarkMode={isDarkMode}>
+        <View style={applicationStyles.statusLine}>
+          <Text
+            style={[
+              applicationStyles.label,
+              applicationStyles.flexFill,
+              { color: palette.mutedText },
+            ]}>
+            {describeAutomaticUpdatePhase(automaticUpdate)}
+          </Text>
+          <Pill
+            label={updateBadge.label}
+            tone={updateBadge.tone}
+            isDarkMode={isDarkMode}
+          />
+        </View>
+        <ActionButton
+          label={automaticUpdate.isBusy ? '处理中…' : '立即检查 GitHub 最新版本'}
+          onPress={automaticUpdate.checkNow}
+          disabled={automaticUpdate.isBusy}
+          tone="secondary"
+          isDarkMode={isDarkMode}
+        />
+        {isAutomaticUpdateAvailable(automaticUpdate) ? (
+          <ActionButton
+            label={
+              automaticUpdate.phase === 'downloading'
+                ? `下载中… ${automaticUpdate.progressPercent ?? 0}%`
+                : `下载并安装 ${automaticUpdate.release?.versionName ?? ''}`
+            }
+            onPress={automaticUpdate.installNow}
+            disabled={automaticUpdate.isBusy}
+            isDarkMode={isDarkMode}
+          />
+        ) : null}
+        {isAutomaticUpdateAvailable(automaticUpdate) ? (
+          <ActionButton
+            label="跳过此版本"
+            onPress={automaticUpdate.skipRelease}
+            disabled={automaticUpdate.isBusy}
+            tone="ghost"
+            size="small"
+            isDarkMode={isDarkMode}
+          />
+        ) : null}
+      </Card>
+      {automaticUpdate.message !== null ? (
+        <MessageText
+          isDarkMode={isDarkMode}
+          tone={automaticUpdate.phase === 'failed' ? 'error' : 'normal'}>
+          {automaticUpdate.message}
+        </MessageText>
+      ) : null}
       <ActionButton
         label="清除跳过的版本并重新检查"
         onPress={handleClearSkippedVersion}
@@ -645,7 +765,7 @@ export default function SettingsScreen({
           isDarkMode={isDarkMode}
         />
         <MessageText isDarkMode={isDarkMode}>
-          数据全部保存在本机，没有账号体系和云端数据库。API Key 只存系统钥匙串，不写入 SQLite，也不写同步日志。
+          数据全部保存在本机，没有账号体系和云端数据库。API Key 只存系统钥匙串，不写入 SQLite，也不写同步日志；已配对设备之间会经加密会话同步凭据。
         </MessageText>
       </Card>
 

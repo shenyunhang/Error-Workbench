@@ -4,8 +4,13 @@ import {
   saveProviderConfiguration,
   setSetting,
 } from '../../data/database/repository';
-import { storeApiKey } from '../../data/secure_storage';
+import { readApiKey, storeApiKey } from '../../data/secure_storage';
 import { STRUCTURE_PROBLEM_SYSTEM_PROMPT } from '../artificial_intelligence/prompts';
+import {
+  parseProviderConfiguration,
+  serializeProviderConfiguration,
+  type ProviderConfigurationTransfer,
+} from './providerConfigTransfer';
 
 export const DEFAULT_PROVIDER_IDENTIFIER = 'default-cloud-provider';
 export const DEFAULT_GITHUB_OWNER = 'shenyunhang';
@@ -54,6 +59,50 @@ export async function saveCloudProviderSettings(
   if (input.apiKey.trim().length > 0) {
     await storeApiKey(identifier, input.apiKey.trim());
   }
+}
+
+/** 读取当前生效的完整配置（含钥匙串里的 API Key 明文），用于剪贴板导出。 */
+export async function readProviderConfigurationTransfer(): Promise<string> {
+  const provider = getEnabledProviderConfiguration();
+  const identifier = provider?.identifier ?? DEFAULT_PROVIDER_IDENTIFIER;
+  let apiKey = '';
+  try {
+    apiKey = (await readApiKey(identifier)) ?? '';
+  } catch {
+    apiKey = '';
+  }
+  const transfer: ProviderConfigurationTransfer = {
+    baseUrl: provider?.baseUrl ?? '',
+    modelName: provider?.modelName ?? '',
+    temperature: provider?.temperature ?? 0.2,
+    promptTemplate:
+      provider?.promptTemplate ?? STRUCTURE_PROBLEM_SYSTEM_PROMPT,
+    apiKey,
+  };
+  return serializeProviderConfiguration(transfer);
+}
+
+/** 校验剪贴板文本后落库；API Key 为空时不覆盖已有凭据。 */
+export async function applyProviderConfigurationTransfer(
+  text: string,
+): Promise<ProviderConfigurationTransfer> {
+  const transfer = parseProviderConfiguration(text);
+  const identifier =
+    getEnabledProviderConfiguration()?.identifier ??
+    DEFAULT_PROVIDER_IDENTIFIER;
+  saveProviderConfiguration({
+    identifier,
+    providerName: 'OpenAI-compatible',
+    baseUrl: transfer.baseUrl,
+    modelName: transfer.modelName,
+    temperature: transfer.temperature,
+    promptTemplate: transfer.promptTemplate,
+    isEnabled: true,
+  });
+  if (transfer.apiKey.trim().length > 0) {
+    await storeApiKey(identifier, transfer.apiKey.trim());
+  }
+  return transfer;
 }
 
 export function saveRepositorySettings(owner: string, repository: string): void {

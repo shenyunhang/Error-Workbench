@@ -258,11 +258,7 @@
             <div><div class="qi" style="background:#E7F8F1;color:#0A7353">✎</div>手动录入</div>
             <div><div class="qi" style="background:#F1ECFF;color:#6C4CF1">⚡</div>快速入库</div>
           </div>
-          <div class="section"><span class="bar"></span>版本更新<span class="trail">已开启</span></div>
-          <div class="card">
-            <div class="row"><span class="muted">已开启：冷启动 / 回前台自动检查</span><span class="pill neutral">已开启</span></div>
-            <div class="btn outline">立即检查 GitHub 最新版本</div>
-          </div>
+          <div class="banner">权限、云端模型、版本更新与备份统一收在「设置」；首页只保留录入与统计，避免各 tab 重复展示同一功能。</div>
         </div>
         <div class="tabbar">
           <div class="tab on"><div class="ti">⌂</div>首页</div>
@@ -496,6 +492,96 @@
             <div class="row"><span class="muted">题目数</span><span class="muted">24</span></div>
             <div class="chips" style="margin-top:6px"><span class="chip">编辑</span><span class="chip">删除</span></div>
           </div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><div class="ti">⌂</div>首页</div>
+          <div class="tab"><div class="ti">▤</div>错题库</div>
+          <div class="tab"><div class="ti">↻</div>复习</div>
+          <div class="tab"><div class="ti">▥</div>统计</div>
+          <div class="tab on"><div class="ti">⚙</div>设置</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 设置与更新 -->
+    <div class="phone-wrap">
+      <p class="phone-label">06 / 设置与更新</p>
+      <div class="phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="page-header"><span class="bar"></span><span class="name">设置</span></div>
+          <div class="tag muted" style="display:block;margin:-10px 0 12px">档案管理 · 云端模型 · 更新 · 备份 · 权限</div>
+          <div class="section"><span class="bar"></span>权限与系统设置</div>
+          <div class="card note">◇ 只列出「已开启」和「需要开启」；系统托管、无需授权与本设备不适用的条目不占版面。</div>
+          <div class="card" style="padding:10px">
+            <div class="row"><span class="strong">安装未知应用</span><span class="pill amber">需要开启</span></div>
+            <div class="muted">用途：安装校验通过的更新包</div>
+            <div class="btn outline" style="margin-top:8px">去开启</div>
+          </div>
+          <div class="section"><span class="bar"></span>云端模型</div>
+          <div class="card" style="padding:10px">
+            <div class="form-label">服务地址</div>
+            <div class="search" style="margin:0">https://api.example.com/v1</div>
+            <div class="form-label">模型名称</div>
+            <div class="search" style="margin:0">vision-model</div>
+            <div class="form-label">API Key（明文显示，已保存的凭据会自动回填）</div>
+            <div class="search" style="margin:0">sk-example-1234567890abcd</div>
+            <div class="row"><span class="muted">凭据状态</span><span class="muted">已保存 · 明文显示于上方</span></div>
+          </div>
+          <div class="btn primary">保存模型配置</div>
+          <div class="row" style="margin-top:8px">
+            <div class="btn outline" style="flex:1">复制配置到剪贴板</div>
+            <div class="btn outline" style="flex:1">从剪贴板导入配置</div>
+          </div>
+          <div class="banner">导出内容是包含 API Key 明文的 JSON；剪贴板由所有应用共享，用完建议复制其它内容覆盖。</div>
+          <div class="section"><span class="bar"></span>GitHub 自更新</div>
+          <div class="card">
+            <div class="row"><span class="muted">发现 0.6.0（v0.6.0）</span><span class="pill mint">有新版</span></div>
+            <div class="btn outline">立即检查 GitHub 最新版本</div>
+            <div class="btn primary" style="margin-top:8px">下载并安装 0.6.0</div>
+            <div class="btn outline" style="margin-top:8px">跳过此版本</div>
+          </div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><div class="ti">⌂</div>首页</div>
+          <div class="tab"><div class="ti">▤</div>错题库</div>
+          <div class="tab"><div class="ti">↻</div>复习</div>
+          <div class="tab"><div class="ti">▥</div>统计</div>
+          <div class="tab on"><div class="ti">⚙</div>设置</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 局域网同步 -->
+    <div class="phone-wrap">
+      <p class="phone-label">07 / 局域网同步</p>
+      <div class="phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="page-header"><span class="bar"></span><span class="name">局域网同步</span></div>
+          <div class="tag muted" style="display:block;margin:-10px 0 12px">配对一次 · 前台实时同步</div>
+          <div class="banner">首次输入一次六位配对码，之后两台设备都在前台时自动保持同步。配置与 API Key 一起同步；进后台暂停，回前台自动恢复。</div>
+          <div class="section"><span class="bar"></span>实时同步状态</div>
+          <div class="card" style="padding:10px">
+            <div class="row"><span class="muted">临时服务</span><span class="muted">监听端口 41237</span></div>
+            <div class="row"><span class="muted">配对模式</span><span class="pill mint">已配对 · 免码自动同步</span></div>
+            <div class="row"><span class="muted">已配对设备</span><span class="muted">1 台</span></div>
+            <div class="row"><span class="muted">自动同步</span><span class="muted">空闲（每 10 秒检查一次）</span></div>
+            <div class="row"><span class="muted">最近同步</span><span class="muted">12/03 09:41</span></div>
+          </div>
+          <div class="section"><span class="bar"></span>附近设备与首次配对</div>
+          <div class="card" style="padding:10px">
+            <div class="strong">客厅平板</div>
+            <div class="muted">http://192.168.1.24:41237 · 已配对模式</div>
+          </div>
+          <div class="btn primary" style="margin-top:8px">立即同步一次</div>
+          <div class="card note">◇ 同步内容包含题目、复习记录、档案、附件、大模型配置以及钥匙串里的 API Key，全部走配对会话的加密信封。</div>
+          <div class="section"><span class="bar"></span>已配对设备</div>
+          <div class="card" style="padding:10px">
+            <div class="row"><span class="muted">名称</span><span class="muted">客厅平板</span></div>
+            <div class="row"><span class="muted">最近同步</span><span class="muted">12/03 09:41</span></div>
+          </div>
+          <div class="btn outline" style="margin-top:8px">清除全部配对记录</div>
         </div>
         <div class="tabbar">
           <div class="tab"><div class="ti">⌂</div>首页</div>

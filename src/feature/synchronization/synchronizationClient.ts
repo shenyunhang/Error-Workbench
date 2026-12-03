@@ -15,10 +15,20 @@ import {
   type AttachmentDescriptor,
 } from './attachmentTransfer';
 import type { DiscoveredSynchronizationService } from './discovery';
+import {
+  getOrCreateLocalPairingIdentity,
+  getPairedPeer,
+  savePairedPeer,
+} from './pairingIdentity';
 import { applyIncomingRecords, readAllRecords } from './recordStore';
+import {
+  isPairingCodeComplete,
+  isPairingSecretValid,
+} from './realtimeSynchronization';
 import {
   buildKeyFingerprint,
   decryptEnvelope,
+  derivePersistentSessionKey,
   deriveSessionKey,
   encryptEnvelope,
 } from './sessionCrypto';
@@ -31,6 +41,7 @@ import {
   type AttachmentPushResponse,
   type DeviceCapabilities,
   type EncryptedEnvelopeMessage,
+  type PairingMode,
   type PairingRequest,
   type PairingResponse,
   type ProviderCredentialPayload,
@@ -47,9 +58,9 @@ const REQUEST_TIMEOUT_MILLISECONDS = 120_000;
 
 export interface SynchronizeWithHostOptions {
   service: DiscoveredSynchronizationService;
-  pairingCode: string;
+  /** code 模式（首次配对）必填；persistent 模式忽略。 */
+  pairingCode?: string;
   displayName: string;
-  includeCredentials?: boolean;
   maximumAttachments?: number;
   onEvent?: (message: string) => void;
   fetchImplementation?: typeof fetch;
@@ -59,6 +70,7 @@ export interface SynchronizeWithHostOptions {
 export interface SynchronizationSummary {
   peerDeviceIdentifier: string;
   peerDisplayName: string;
+  peerPairingMode: PairingMode;
   pulledRecordCount: number;
   pushedRecordCount: number;
   writtenRecordCount: number;
@@ -128,7 +140,7 @@ async function readEncryptedResponse<T>(
   const body = (await response.json()) as EncryptedEnvelopeMessage;
   const decrypted = decryptEnvelope<T>(body.envelope, sessionKey);
   if (decrypted === null) {
-    throw new Error('同步服务响应无法解密，两端配对码或会话盐可能不一致');
+    throw new Error('同步服务响应无法解密，两端配对凭据可能不一致');
   }
   return decrypted;
 }
@@ -228,7 +240,7 @@ async function collectLocalCredentials(): Promise<
 async function storeRemoteCredentials(
   credentials: readonly ProviderCredentialPayload[] | undefined,
 ): Promise<number> {
-  if (credentials === undefined || !Array.isArray(credentials)) {
+  if (!Array.isArray(credentials)) {
     return 0;
   }
   let written = 0;
@@ -248,17 +260,17 @@ async function storeRemoteCredentials(
 
 /**
  * 客户端主导的双向同步：
- * 1. 协商版本、用配对码派生会话密钥、配对取会话令牌；
- * 2. 两轮「按游标拉取 → LWW 合并 → 全量推送」，让两端收敛到同一记录集合；
- * 3. 比对附件清单，按 SHA-256 补齐缺失文件；
- * 4. 可选同步模型凭据（只走加密信封，落钥匙串，不写 SQLite）。
+ * 1. 协商版本；code 模式用一次性六位配对码、persistent 模式用长期配对密钥派生会话密钥；
+ * 2. 配对成功后交换并持久化彼此的长期密钥，之后免码自动重连；
+ * 3. 两轮「按游标拉取 → LWW 合并 → 全量推送」，让两端收敛到同一记录集合；
+ * 4. 比对附件清单，按 SHA-256 补齐缺失文件；
+ * 5. 大模型配置与 API Key 始终随数据在加密信封内同步，落钥匙串，不写 SQLite。
  */
 export async function synchronizeWithHost(
   options: SynchronizeWithHostOptions,
 ): Promise<SynchronizationSummary> {
   const emit = options.onEvent ?? (() => undefined);
   const fetchImplementation = options.fetchImplementation ?? fetch;
-  const includeCredentials = options.includeCredentials ?? false;
   const maximumAttachments =
     options.maximumAttachments ?? MAXIMUM_ATTACHMENTS_PER_SYNCHRONIZATION;
   const { baseUrl, announcement } = options.service;
@@ -270,13 +282,37 @@ export async function synchronizeWithHost(
     options.signal,
   );
   const pairingSalt = capabilities.pairingSalt || announcement.pairingSalt;
-  const sessionKey = deriveSessionKey(options.pairingCode, pairingSalt);
+  const pairingMode: PairingMode =
+    capabilities.pairingMode ?? announcement.pairingMode ?? 'code';
+  const identity = getOrCreateLocalPairingIdentity();
+
+  let sessionKey: string;
+  let pairingCode: string | undefined;
+  let pairingSecret: string | undefined;
+  if (pairingMode === 'persistent') {
+    const peer = getPairedPeer(capabilities.deviceIdentifier);
+    if (peer === null) {
+      throw new Error('该设备尚未完成配对，请先在同步页输入一次配对码');
+    }
+    sessionKey = derivePersistentSessionKey(peer.pairingSecret, pairingSalt);
+    pairingSecret = peer.pairingSecret;
+  } else {
+    const normalizedCode = (options.pairingCode ?? '').replace(/\D/g, '');
+    if (!isPairingCodeComplete(normalizedCode)) {
+      throw new Error('请输入对端显示的六位配对码');
+    }
+    sessionKey = deriveSessionKey(normalizedCode, pairingSalt);
+    pairingCode = normalizedCode;
+  }
 
   emit('正在配对…');
   const pairingRequest: PairingRequest = {
     deviceIdentifier: getDeviceIdentifier(),
     displayName: options.displayName,
-    pairingCode: options.pairingCode,
+    clientPairingSecret: identity.pairingSecret,
+    clientPairingSalt: identity.pairingSalt,
+    pairingCode,
+    pairingSecret,
     clientTime: Date.now(),
   };
   const pairing = await postEncrypted<PairingResponse>(
@@ -288,6 +324,17 @@ export async function synchronizeWithHost(
     fetchImplementation,
     options.signal,
   );
+  if (isPairingSecretValid(pairing.pairingSecret)) {
+    savePairedPeer({
+      deviceIdentifier: pairing.deviceIdentifier,
+      displayName: pairing.displayName,
+      pairingSecret: pairing.pairingSecret,
+      pairingSalt: pairing.pairingSalt,
+      pairedAt: Date.now(),
+    });
+    emit('已保存长期配对凭据，之后无需再次输入配对码');
+  }
+
   const sessionToken = pairing.sessionToken;
   const clockOffsetMilliseconds = pairing.clockOffsetMilliseconds;
   const cursorSettingKey = `${CURSOR_SETTING_PREFIX}${capabilities.deviceIdentifier}`;
@@ -302,7 +349,6 @@ export async function synchronizeWithHost(
     emit(`第 ${round} 轮：拉取对端变更…`);
     const pullRequest: PullRequest = {
       sinceCursor: round === 1 ? cursor : 0,
-      includeCredentials,
     };
     const pull = await postEncrypted<PullResponse>(
       baseUrl,
@@ -325,10 +371,7 @@ export async function synchronizeWithHost(
     emit(`第 ${round} 轮：推送本机记录…`);
     const pushRequest: PushRequest = {
       records: readAllRecords(),
-      includeCredentials,
-      credentials: includeCredentials
-        ? await collectLocalCredentials()
-        : undefined,
+      credentials: await collectLocalCredentials(),
     };
     const push = await postEncrypted<PushResponse>(
       baseUrl,
@@ -429,6 +472,7 @@ export async function synchronizeWithHost(
   return {
     peerDeviceIdentifier: capabilities.deviceIdentifier,
     peerDisplayName: capabilities.displayName,
+    peerPairingMode: pairingMode,
     pulledRecordCount,
     pushedRecordCount,
     writtenRecordCount,

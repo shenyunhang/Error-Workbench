@@ -1,6 +1,6 @@
 # 错题工作台
 
-基于 React Native 的 AI 错题工作台。首期交付 Android：拍照录入后由云端多模态模型结构化，题干、答案、解析与复习排程存本地 SQLite；同一 WiFi 下两台设备前台点对点同步；Android 从 GitHub Releases 自更新，iPad 后续通过 TestFlight 分发。
+基于 React Native 的 AI 错题工作台。首期交付 Android：拍照录入后由云端多模态模型结构化，题干、答案、解析与复习排程存本地 SQLite；同一 WiFi 下两台设备配对一次后在前台自动保持同步；Android 从 GitHub Releases 自更新，iPad 后续通过 TestFlight 分发。
 
 架构、数据模型、同步协议、更新链路、实现偏差与约束见 [docs/architecture-design.md](docs/architecture-design.md)。
 
@@ -32,10 +32,10 @@ npm run android
 | 模块 | 落地内容 |
 | --- | --- |
 | 录入 | 拍照/相册取图压缩到长边 1400px、质量 0.7，云端模型一次返回多道题的题干、公式、答案、解析、知识点、难度、错因与归一化题界；结果先进入校对页，可在原图上拖拽补框、逐题编辑、勾选，确认后才入库 |
-| 存储 | SQLite（`app_setting` 表存设置，`attachment` 表按 SHA-256 内容寻址），API Key 只存 `react-native-keychain`，不入库、不同步 |
+| 存储 | SQLite（`app_setting` 表存设置，`attachment` 表按 SHA-256 内容寻址），API Key 只存 `react-native-keychain`，不写 SQLite、不写同步日志；会经加密会话同步到已配对设备 |
 | 错题库 | 关键词搜索、待复习/待巩固/已掌握筛选、当前学生与当前学科筛选、题目卡学科/学生标签、题目详情编辑归属、原图与题界叠图、云端错因诊断与分步解析 |
 | 复习 | SM-2 简化排程 1/2/4/7/15/30 天，答错重置第一档，复习记录 append-only |
-| 局域网同步 | `_errorworkbench._tcp` 发现、六位 PIN 配对、PBKDF2 + AES-256-GCM 会话加密、字段级 LWW + 墓碑 + 游标增量、两轮全量收敛、附件按哈希补齐、可选的凭据同步；进后台主动关闭临时服务 |
+| 局域网同步 | 协议 v2：首次六位 PIN 配对一次后持久化 256 位长期密钥，两端前台时每 10 秒自动免码双向同步；PBKDF2 + AES-256-GCM、字段级 LWW + 墓碑 + 游标、两轮全量收敛、附件按哈希补齐；大模型配置与 API Key 默认随数据同步；进后台暂停、回前台恢复 |
 | 自更新 | 冷启动 / 回前台 / 前台定时自动检查 `GET /releases/latest`（ETag 条件请求 + 12 小时节流，失败 1 小时重试），默认 WiFi 下自动下载、SHA-256 校验、`FileProvider` 唤起系统安装器；可关闭自动下载、配置仅 WiFi、跳过指定版本；已校验的 APK 会复用不重复下载 |
 | 备份 | 导出/导入单文件 JSON 归档（记录 + 附件 base64 + 整包 SHA-256），导入按 LWW 合并而非整库覆盖 |
 | 云端模型诊断 | 设置页「测试模型连通性」发一条极短文本请求，展示成功/失败、耗时、HTTP 状态、请求与返回模型、结束原因、返回内容摘要及失败分类（401/403/404/429/5xx、超时、网络不可达、响应格式异常）；判定依据是「HTTP 200 + 合法 chat/completions 结构」，推理型模型返回空 content 也算连通；不上传图片、不写业务数据、15 秒超时 |
@@ -45,13 +45,15 @@ npm run android
 | 导出 Markdown | 按知识点/难度/来源/学科/学生/大题分组导出单文件 `.md`，只导出当前划分下的题目，题面写明学科与学生；含 LaTeX 公式块与题目原图引用；引用到的附件复制到同级 `attachments/` 目录，可选择是否包含图片与答案 |
 | 题界精度微调 | 校对页对每个题界提供 x/y/width/height 的 0.01 步长微调、整页重置与清除，坐标始终夹在 0..1 且不越出图片；「重画题界」可在照片上拖一次直接替换云端给的错框，不必重填题干 |
 | 识别等待控制 | 首页显示已用时与超时上限，可随时「取消识别」；超时与网络失败不再发起第二次云端请求；设置页可选 30/60/120/180 秒上限 |
-| 手动录入回退 | 云端模型未配置或识别失败时，照片不丢弃，自动进入手动录入校对页；首页显示配置引导卡片，快速录入入口在打开相机前检查配置 |
+| 手动录入回退 | 云端模型未配置或识别失败时，照片不丢弃，自动进入手动录入校对页；配置入口统一在设置页，快速录入入口在打开相机前检查配置 |
 | 识别范围口径 | 拍照前选择「只收错题」或「整页全部」；第五版提示词以可独立判分的最小单位拆题，表格/田字格/填空按格拆，一个候选题只含一个待答项目 |
 | 合并结果自动拆分 | 云端仍把多个词语用分号或编号合进一道题时，解析层自动拆成独立候选并给出估算题界；校对页还能手动「拆分此候选」（允许按顿号切）、设为大题、指定所属大题 |
 | 大题/小题两级结构 | schema 3 给 `problem` 增加 `parent_problem_id` / `is_group`；云端给出整页标题且有多道小题时自动建立大题，大题不进入复习排程、不计入错题总数与掌握度分布，错题库可切换显示分组，详情页显示所属大题与子题列表 |
 | 学科与学生档案 | schema 4 新增 `student` 档案表并启用既有 `subject` 档案表，`problem` 增加 `subject_id` / `student_id`；设置页「学科与学生」可增删改档案（软删除保留题目归属；默认学生只可改名、不可删除），冷启动幂等写入一个默认学生与九门内置学科 |
 | 维度筛选与录入归属 | 首页 / 错题库 / 复习 / 统计顶部筛选条可切换当前学生与当前学科（全部 / 具体档案 / 未分配）；录入批次继承当前划分，校对页可整批改归属，详情页可逐题改；当前选择只存本机，档案本体参与局域网同步 |
 | 产品级界面与品牌 | 统一设计令牌与深浅色板、语义状态卡、首页与统计页双套四格指标、知识点/难度/日期正确率进度条、主录入 CTA、五项底部导航、中文应用名与自适应启动图标 |
+| 大模型配置交换 | 设置页 API Key 明文显示并从钥匙串回填；「复制配置到剪贴板」导出含 Key 明文的 JSON，「从剪贴板导入配置」校验格式 / 版本 / HTTPS / 温度后落库 |
+| 界面功能去重 | 首页只保留录入与统计；权限提示、云端配置引导、版本更新与本机信息统一收进设置页；权限中心只列「已开启 / 需要开启」，隐藏系统托管与不适用项 |
 
 ## 学科与学生划分
 
@@ -65,11 +67,25 @@ npm run android
 
 旧 `.ewbbackup` 兼容：`normalizeLegacyBackupRecords()` 对 schema < 4 的 `problem` 记录补 `subject_id = null` / `student_id = DEFAULT_STUDENT_ID`（schema 1 / 2 同时补 `parent_problem_id = null` / `is_group = 0`），schema 4 原样返回，已带字段不覆盖；校验和仍按归档内记录的 `schemaVersion` 计算。同步协议要求两端 `schemaVersion` 一致，混用 v0.4.2 与 v0.5.0 会被拒绝同步。
 
+## 大模型配置与凭据交换
+
+设置页的 API Key 输入框去掉 `secureTextEntry`，进入页面时从 `react-native-keychain` 读回明文回填，保存后仍保持明文可见。配置本体存在 `ai_provider_config` 表并参与局域网同步，Key 只存钥匙串、不写 SQLite、不写同步日志。
+
+剪贴板交换用 `src/feature/settings/providerConfigTransfer.ts` 的纯格式层：固定 `format = error-workbench-provider-configuration` / `version = 1`，载荷包含 baseUrl、modelName、temperature、promptTemplate 与明文 apiKey；解析时校验 HTTPS、非空模型名、温度 0..2，拒绝未知版本与缺字段。设置页「复制配置到剪贴板」与「从剪贴板导入配置」调用 `readProviderConfigurationTransfer()` / `applyProviderConfigurationTransfer()`，导入时若 Key 为空则不覆盖已有凭据。剪贴板是系统共享区域，UI 明确提示用完覆盖。
+
+## 一次配对与前台实时同步
+
+同步协议从 v1 升到 v2，`SESSION_ADDITIONAL_AUTHENTICATED_DATA` 同步改为 `protocol-v2`；两端协议版本不一致会被 `fetchCapabilities()` 直接拒绝，请把两台设备都升级到同一版本。
+
+每台设备首次使用时生成并持久化三个 `local_` 本机设置：`local_pairing_secret`（256 位长期密钥）、`local_pairing_salt`、`local_pairing_code`（六位配对码），重启不变。没有已配对设备时临时服务走 `code` 模式，用「六位码 + 盐」派生会话密钥；首次 `/pair` 成功后，两端在加密响应里交换各自的长期密钥并写进 `local_paired_peers`，服务重启即切到 `persistent` 模式，用「长期密钥 + 广播盐」派生会话密钥，不再需要人工输码。`pull` / `push` 始终携带 `credentials`，不再有两端开关；凭据只落钥匙串。
+
+前台循环由 `src/app/useRealtimeSynchronization.ts` 管理：App 冷启动且数据库就绪后自动启动临时服务并持续 NSD 扫描，两端都在前台时按 `deviceIdentifier` 字典序选出发起方，每 10 秒做一次双向 pull/push；`shouldInitiateSynchronization()` 保证同一时刻只有一个方向发起，避免并发全量收敛。进后台立即停服务、停扫描并中止在途请求，回前台自动恢复，不引入 Android 后台常驻服务。同步页只展示状态与首次配对入口，不再各自启停服务或单独扫描。清除配对记录会同时更换六位配对码，并让服务退回 `code` 模式。
+
 ## 界面与品牌
 
 界面令牌集中在 `src/app/theme.ts`（主色 `#6C4CF1`、浅底 `#F1ECFF`；图形填充色成功 `#10B981`、警示 `#EF5350`、暖橙 `#F59E0B`、信息 `#3B82F6`；浅底上的语义文字色是加深版 `#0A7353` / `#C93B3B` / `#A1600A` / `#2159C7`，间距 4/8/12/16/20/28，圆角 8/12/16/20/pill，卡片与浮层两级阴影），`src/app/styles.ts` 保留原有 `applicationStyles` 属性名并 re-export 令牌，`src/app/components.tsx` 提供品牌 Logo、页头、统计卡、语义 pill、提示条、进度条、空状态与快捷入口等组件。
 
-首页为品牌头 + 拍照主 CTA + 四格统计 + 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息；统计页用四格指标卡（累计作答、累计答对、总正确率、涉及题目）+ 语义色 pill 与进度条展示知识点、难度、学科、学生与最近 14 天的正确率，导出与薄弱点总结保留在同一页。首页 / 错题库 / 复习 / 统计四个主 tab 顶部共用 `DimensionFilterBar`（学生、学科两行横向 chip），录入校对、题目详情、同步、档案管理等 overlay 页不显示；设置页的「学科与学生」入口进入 `DimensionManagementScreen`，该页底部仍高亮「设置」。底部导航五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步入口收进设置页。`docs/ui-preview.html` 是五屏静态预览（首页、错题库、统计、校对、学科与学生档案）与色板，直接用浏览器打开即可查看，不需要编译 App。
+首页为品牌头 + 拍照主 CTA + 四格统计 + 识别范围 + 快捷录入，不再重复展示权限、云端配置、版本更新与本机信息；统计页用四格指标卡（累计作答、累计答对、总正确率、涉及题目）+ 语义色 pill 与进度条展示知识点、难度、学科、学生与最近 14 天的正确率，导出与薄弱点总结保留在同一页。首页 / 错题库 / 复习 / 统计四个主 tab 顶部共用 `DimensionFilterBar`（学生、学科两行横向 chip），录入校对、题目详情、同步、档案管理等 overlay 页不显示；设置页的「学科与学生」入口进入 `DimensionManagementScreen`，该页底部仍高亮「设置」。底部导航五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步入口收进设置页；设置页承载明文 API Key、剪贴板配置交换、GitHub 自更新与权限中心（只列「已开启 / 需要开启」）。`docs/ui-preview.html` 是七屏静态预览（首页、错题库、统计、校对、学科与学生档案、设置与更新、局域网同步）与色板，直接用浏览器打开即可查看，不需要编译 App。
 
 Android 15+ 强制 edge-to-edge，内容默认画到状态栏下面。根布局用 `react-native-safe-area-context` 的 `SafeAreaProvider` + `SafeAreaView` 处理上下左右 inset（顶部避开状态栏、底部避开系统手势条），`StatusBar` 的图标配色跟随系统深浅色；诊断页不依赖这个原生组件，用 `react-native` 自带的 `StatusBar.currentHeight` 做纯 JS 顶部留白。`react-native` 内置的 `SafeAreaView` 在 Android 上只是普通 `View`，不能替代。
 
@@ -87,7 +103,7 @@ App 内的 `BrandLogo` 用纯 View 按尺寸绘制，不引用图片资源。品
 
 ## 拍照录入与云端模型配置
 
-打开相机之前会先只读检查服务地址、模型名称与钥匙串凭据。未配置时不会白拍一张：拍照后直接进入手动录入校对页，填好题干即可入库；首页同时显示「去设置配置模型并测试连通性」入口。云端已配置但识别失败（网络异常、401、响应格式错误等）同样保留照片并退回手动模式，校对页顶部会写明失败原因。只有「快速录入（跳过人工校对）」需要云端模型可用，否则会给出明确提示并跳转设置页。
+打开相机之前会先只读检查服务地址、模型名称与钥匙串凭据。未配置时不会白拍一张：拍照后直接进入手动录入校对页，填好题干即可入库；配置入口统一在设置页，首页不再重复展示。云端已配置但识别失败（网络异常、401、响应格式错误等）同样保留照片并退回手动模式，校对页顶部会写明失败原因。只有「快速录入（跳过人工校对）」需要云端模型可用，否则会给出明确提示并跳转设置页。
 
 手动录入入口不读取云端配置、不发起任何网络请求、不发送图片。连通性测试也只发一条极短文本请求，可在配置后先验证 401/404/网络等问题，再开始拍照录入。
 
@@ -122,20 +138,20 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 
 启动路径只读取本机 SQLite 和已安装版本信息，不申请任何权限。`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE` 是安装即授予的普通权限；拍照通过系统相机 Intent、选图通过系统照片选择器，不需要运行时相机授权。合并后的 Manifest 还包含依赖库声明的 `USE_BIOMETRIC` / `USE_FINGERPRINT`（`react-native-keychain`）与 `READ/WRITE_EXTERNAL_STORAGE`（`react-native-fs`）：App 不请求也不依赖它们，附件只写应用专属目录，且 Android 13 起外部存储读写权限已不再生效。`REQUEST_INSTALL_PACKAGES` 与 Android 17 起的 `ACCESS_LOCAL_NETWORK` 需要在系统设置里开启，分别只影响版本更新与局域网同步。全部权限关闭时仍可打开 App、查看错题库、复习和导出备份。
 
-设置页「权限与系统设置」逐项显示状态、用途与引导，首页在有建议开启项时显示非阻塞提示；只有用户点击时才发起授权或跳转系统设置，从系统设置返回时自动重新检测。录入、安装、同步入口在权限不可用时给出具体引导，不阻塞本地功能。
+设置页「权限与系统设置」只显示「已开启 / 需要开启」两类状态、用途与引导，系统托管、无需授权与本设备不适用的条目不再列出；只有用户点击时才发起授权或跳转系统设置，从系统设置返回时自动重新检测。录入、安装、同步入口在权限不可用时给出具体引导，不阻塞本地功能。
 
 未捕获的 JS 异常不会结束进程：`index.js` 替换 RN 的 fatal handler，根组件订阅全局异常并由 ErrorBoundary 兜底，统一渲染带错误信息与调用栈的诊断页和「重试启动」按钮。
 
 ## 已知边界
 
 - 全部 AI 调用出设备：题目原图会发往用户配置的第三方模型服务；断网时只能查阅与复习已入库内容。
-- 局域网同步需要两台设备同时前台、同一 WiFi 且路由器未开启 AP 隔离。明文 HTTP 上的机密性由应用层 AES-GCM 保证，端点路径与流量大小仍可见。
+- 局域网同步需要两台设备同时前台、同一 WiFi 且路由器未开启 AP 隔离；同步协议为 v2，两端 App 版本不一致会被能力协商直接拒绝。明文 HTTP 上的机密性由应用层 AES-GCM 保证，端点路径与流量大小仍可见。前台自动循环每 10 秒检查一次，不是毫秒级推送；两端 API Key 不一致时以最后一次同步的对端为准，且空凭据不会覆盖已有 Key。
 - 附件走加密 JSON 的 base64 通道，单次同步最多补齐 200 个附件；同步前的 SQLite 自动快照尚未实现，请先从设置页导出备份。
 - Android 不允许静默安装：自动更新的终点是校验通过后唤起系统安装器，仍需在系统弹窗里确认。更新包须与已装版本使用同一签名；首个版本由仓库内公开的 `debug.keystore` 签名，后续若切换正式 keystore 会导致旧版本无法覆盖升级、必须卸载重装且本地数据丢失。
 - 发版 tag 必须打在 main 的最新提交上；品牌形状改动后先跑 `python scripts/generate_brand_assets.py` 重新生成全部图标，再提交、打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，`/releases/latest` 只认非 draft / 非 prerelease 的 Release，发布途中查询可能读到旧结果，等资产上传完成再验。
 - Android 15+ / `targetSdk 36` 强制 edge-to-edge，`android:statusBarColor` 与 `setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留状态栏空间；状态栏区域背景由根容器绘制，图标颜色由 `StatusBar barStyle` 设置。安全区失效时表现为品牌头被状态栏图标压住，回归约束见 `__tests__/safeAreaLayout.test.ts`。
 - `react-native-quick-crypto` 的 base64 依赖由 `src/platform/base64.ts` 纯 JS 实现替代（Metro 与 Jest 同步重定向），加密仍走 Nitro 原生模块；大附件 base64 转换会比 C++ 实现慢。
-- 数据库当前是 schema 4。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，`index_problem_parent` / `index_problem_subject` / `index_problem_student` 三个依赖新列的索引在迁移之后才创建；升级安装不需要导数据，旧题一次性归入默认学生。同步协议要求两端 `schemaVersion` 一致，混用不同版本 App 会被拒绝同步，请把两端都升级。schema 1 / 2 / 3 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前给旧 `problem` 记录补上 v3 / v4 四列默认值。
+- 数据库当前是 schema 4。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，`index_problem_parent` / `index_problem_subject` / `index_problem_student` 三个依赖新列的索引在迁移之后才创建；升级安装不需要导数据，旧题一次性归入默认学生。同步协议要求两端 `schemaVersion` 与 `protocolVersion` 一致（当前协议 v2），混用不同版本 App 会被拒绝同步，请把两端都升级。schema 1 / 2 / 3 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前给旧 `problem` 记录补上 v3 / v4 四列默认值。
 
 - 云端题界与自动拆分的等分题界都是估算值，不是版面还原；倾斜拍摄时偏差更明显，需在校对页用「重画题界」拖一次，或按 0.01 步长微调。整页格子的真实位置仍需真机实拍校准。
 - AI 流式对话依赖 RN 的 `XMLHttpRequest` 增量事件。若服务既不返回 SSE 也不返回 OpenAI 兼容 JSON，会报「云端返回内容为空」；停止生成时已生成的部分会作为一条助手消息写入历史。

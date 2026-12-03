@@ -5,6 +5,7 @@ import Zeroconf, {
 import {
   SYNCHRONIZATION_PROTOCOL_VERSION,
   SYNCHRONIZATION_SERVICE_TYPE,
+  type PairingMode,
   type ServiceAnnouncement,
 } from './protocol';
 
@@ -46,6 +47,7 @@ function parseAnnouncement(
       txt.protocolVersion ?? String(SYNCHRONIZATION_PROTOCOL_VERSION),
     schemaVersion: txt.schemaVersion ?? '1',
     pairingSalt,
+    pairingMode: txt.pairingMode === 'persistent' ? 'persistent' : 'code',
     deviceIdentifier,
     displayName: txt.displayName ?? deviceIdentifier,
   };
@@ -96,6 +98,7 @@ export async function publishSynchronizationService(options: {
   deviceIdentifier: string;
   displayName: string;
   pairingSalt: string;
+  pairingMode: PairingMode;
   schemaVersion: number;
 }): Promise<PublishedSynchronizationService> {
   const zeroconf = new Zeroconf();
@@ -109,6 +112,7 @@ export async function publishSynchronizationService(options: {
       protocolVersion: String(SYNCHRONIZATION_PROTOCOL_VERSION),
       schemaVersion: String(options.schemaVersion),
       pairingSalt: options.pairingSalt,
+      pairingMode: options.pairingMode,
       deviceIdentifier: options.deviceIdentifier,
       displayName: options.displayName,
     },

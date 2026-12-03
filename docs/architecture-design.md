@@ -160,6 +160,8 @@ error-workbench/
 │   │   ├── DimensionContext.tsx   # 当前学生/学科、档案列表、录入归属
 │   │   ├── DimensionFilterBar.tsx # 四个主 tab 共用的维度筛选条
 │   │   ├── DimensionAssignmentPicker.tsx
+│   │   ├── useRealtimeSynchronization.ts # 前台自动同步循环
+│   │   └── updateStatus.ts         # 设置页自更新状态文案
 │   ├── feature/
 │   │   ├── dimensions/             # 维度常量、SQL 条件、默认档案、档案 CRUD
 │   │   ├── capture/                # 拍照、框选、云端识别校对
@@ -167,9 +169,9 @@ error-workbench/
 │   │   ├── review/                 # 复习队列、SM-2 排程
 │   │   ├── statistics/             # 统计（P1）
 │   │   ├── artificial_intelligence/# Provider 配置、Prompt 模板、云端客户端
-│   │   ├── synchronization/        # 发现、配对、协议、冲突合并
+│   │   ├── synchronization/        # 发现、配对、协议、冲突合并、长期配对
 │   │   ├── update/                 # Android 自更新、iPad 版本提示（占位）
-│   │   └── settings/
+│   │   └── settings/               # Provider 配置、剪贴板交换、识别超时
 │   ├── data/
 │   │   ├── database/               # client.ts、schema.ts、migrations、repository
 │   │   ├── attachment_store/
@@ -177,7 +179,8 @@ error-workbench/
 │   └── platform/                   # 原生模块 TS 接口
 │       ├── androidInstaller.ts     # APK 安装、版本与网络类型
 │       ├── permissions.ts          # 权限状态读取与按需引导
-│       └── base64.ts               # quick-base64 的纯 JS 替身
+│       ├── base64.ts               # quick-base64 的纯 JS 替身
+│       └── permissionVisibility.ts # 权限展示层过滤（系统托管 / 不适用）
 ├── android/                        # 官方模板；追加 FileProvider、APK 安装模块、NSD
 ├── ios/                            # 官方模板；iPad 阶段追加 Bonjour 与权限声明
 ├── docs/
@@ -256,7 +259,7 @@ error-workbench/
 
 ### 6.4 局域网同步（对等临时服务）
 
-拓扑只保留一种：任一端在前台点「开始同步」，临时监听端口并广播服务；另一端发现后连接、双向交换、完成后关闭服务。不做固定主机，不做局域网中继。代价是同步时两台设备都需处于前台。
+拓扑只保留一种：任一端在前台点「开始同步」，临时监听端口并广播服务；另一端发现后连接、双向交换、完成后关闭服务。不做固定主机，不做局域网中继。代价是同步时两台设备都需处于前台。v0.6.0 起改为「配对一次 + 前台自动循环」，见 6.14。
 
 这一选择受平台约束：Apple 开发者技术支持明确回复，iOS 不支持后台常驻 HTTP 服务（<https://developer.apple.com/forums/thread/798468>）；App 进入后台约 30 秒后监听 socket 被挂起。`react-native-nitro-http-server` 提供 `ServerOptions.autoRestart`，回前台时用 TCP connect probe 检测并重建服务，正好覆盖 iPad 阶段这个行为；Android 首期仍按「进后台主动关闭、回前台按需重建」实现，不依赖后台保活。
 
@@ -282,7 +285,7 @@ error-workbench/
 
 **冲突与完整性**：字段级 LWW 以 `(updated_at, modified_by_device_id)` 比较，设备 id 作为时钟相同情况下的确定性打破平局；`deleted_at` 墓碑保留 90 天；`review_attempt` 与 `generated_variation` 为 append-only；附件按哈希补齐、不可覆盖。每次同步前对 SQLite 做一次本地快照备份，失败可回滚；所有变更幂等，支持断点续传。
 
-**AI 配置同步范围**：`base_url`、`model_name`、温度、Prompt 模板、启用状态默认同步；API Key 默认不同步。用户显式勾选「同步凭据」后，凭据用配对会话密钥加密传输，落到对端钥匙串。绝不写入 SQLite 或同步日志。
+**AI 配置同步范围**：`base_url`、`model_name`、温度、Prompt 模板、启用状态默认同步；API Key 默认不同步。用户显式勾选「同步凭据」后，凭据用配对会话密钥加密传输，落到对端钥匙串。绝不写入 SQLite 或同步日志。v0.6.0 起取消两端开关，API Key 默认随数据同步，见 6.14。
 
 **已知风险**：WiFi AP 隔离 / 访客网络导致互相不可见；多播被路由器丢弃；IPv4/IPv6 双栈地址选择；设备时钟漂移影响 LWW（用同步时的服务端时间做偏移校正）；大图片首次同步耗时，需要进度与取消；两端 App 版本不同导致 schema 不一致；`react-native-nitro-http-server` 为较新的社区库（README 记录 1.9.0 与 Unreleased 变更），需真机验证 Android 启动、二进制响应与后台恢复。
 
@@ -293,15 +296,15 @@ error-workbench/
 | 设计条目 | 首期实现 | 与设计稿的差别 |
 | --- | --- | --- |
 | 服务发现 | `_errorworkbench._tcp` 的 NSD 广播/扫描，TXT 携带协议版本、schema 版本、随机盐、设备标识与名称 | 未实现二维码与「手动输入 IP + 端口」降级路径，列为 P1 |
-| 配对 | 六位 PIN 展示在服务端，客户端手动输入；`pbkdf2Sync(PIN, salt, 120000, 32, sha256)` 派生会话密钥；配对成功后签发 10 分钟 token | 无二维码；PIN 每次启动更换 |
+| 配对 | 协议 v2：首次六位 PIN 手动输入一次，配对成功后交换 256 位长期密钥；之后用 `derivePersistentSessionKey(secret, salt)` 免码重连，配对码与盐持久化、重启不变 | 无二维码；PIN 不再每次启动更换，清除配对时才更换；两端协议版本必须一致 |
 | 载荷加密 | `POST` 请求体与响应体统一为 `{"envelope": {...}}`，`aes-256-gcm`，12 字节 nonce、16 字节 authTag，协议版本字符串作为 AAD；`GET /capabilities` 保持明文 | 与「不做明文裸 HTTP」一致，但端点路径、IP、流量大小仍明文 |
 | 端点 | `GET /capabilities`、`POST /pair`、`POST /pull`、`POST /push`、`GET /attachment/{sha256}`、`POST /attachment`、`POST /inventory` | 新增 `POST /inventory` 返回附件清单，用于比对缺失哈希 |
 | 同步轮次 | 两轮「拉取 → LWW 合并 → 全量推送」，`sinceCursor=0` 表示全量校准，`>0` 走 `sync_operation_log` 增量；推送始终是全量，幂等 | 未做断点续传游标持久化到对端，单次最多补齐 200 个附件，超出的提示再同步一次 |
 | 时钟校正 | 配对响应给出 `serverTime - clientTime`；LWW 比较时把对端时间轴平移到本机时间轴，落库仍保留原始时间戳，避免反复同步二次偏移 | 两端各自使用自己测得的偏移，极端漂移下胜出判定可能不同，靠两轮全量交换收敛 |
 | 附件 | 附件二进制以 base64 放进加密 JSON 信封，`SHA-256` 校验后按哈希寻址写入，已存在则不覆盖 | 没有走 `binaryBody` / `ArrayBuffer` 二进制通道；明文 HTTP 库的字符串通道限制由此规避，代价是约 4/3 体积膨胀 |
-| 凭据同步 | 两端设置页分别有开关；只有客户端「同步凭据」且服务端「允许同步凭据」同时开启，才在加密信封内交换 API Key，直接写入对端钥匙串 | 与「默认不同步」一致；凭据不写 SQLite、不写同步日志 |
+| 凭据同步 | `pull` / `push` 恒携带 `credentials`，配置与 API Key 默认随数据一起同步，直接写入对端钥匙串 | 取消两个开关，与设计稿的「默认不同步」相反；凭据仍不写 SQLite、不写同步日志 |
 | 同步前快照 | 未实现 | 设计稿要求「每次同步前对 SQLite 做一次本地快照备份」，首期改用「设置页手动导出备份」+ LWW 幂等重放，列为 P1 |
-| 后台行为 | `AppState` 监听，进入非 active 状态主动关闭临时服务 | 与「Android 首期进后台主动关闭」一致，未使用 `autoRestart` |
+| 后台行为 | `useRealtimeSynchronization.ts` 前台自动启服务并每 10 秒循环同步，进非 active 停服务 / 停扫描 / 中止在途请求，回 active 恢复 | 仍不依赖后台保活与 `autoRestart`；同步不再需要用户每次点按钮 |
 
 ### 6.5 Android 自更新
 
@@ -405,11 +408,11 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **组件层**：`src/app/components.tsx` 提供 `BrandLogo`、`ScreenHeader`、`PageHeader`、`StatCard`、`Pill`、`Banner`、`ProgressBar`、`EmptyState`、`QuickAction` 与升级后的 `Card` / `ActionButton` / `ChoiceChip` / `ToggleRow`。`ActionButton` 的 `secondary` 从绿色实心改为白底描边，`tone` 增加 `success` / `ghost`；未显式传 `isDarkMode` 时回落到 `useColorScheme()`。`ChoiceChip` 选中态改为品牌色实心。
 
-**信息架构**：首页改为品牌头 + 主录入 CTA + 四格统计（累计错题、今日待练、已掌握、今日复习）+ 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息；权限与云端配置提示收进语义色卡片，识别进度带计时、进度条与取消入口。统计页同样用四格指标卡（累计作答、累计答对、总正确率、涉及题目）承载总数，`AccuracyRow` / `DayRow` 用语义色 pill + `ProgressBar` 展示知识点、难度与最近 14 天正确率，正确率 ≥ 85% 走绿色、60% 到 85% 走品牌紫、低于 60% 走红色；空数据用 `EmptyState`，薄弱点总结与导出结果用 `Banner`/`Card` 语义卡。底部导航从六项改为五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步移到设置页入口，`activeTab === 'synchronization'` 时底部仍高亮「设置」。错题库列表卡改为 pill 标签 + 题干 + 正确答案 + 掌握度摘要。
+**信息架构**：v0.4.1 时首页为品牌头 + 主录入 CTA + 四格统计（累计错题、今日待练、已掌握、今日复习）+ 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息，权限与云端配置提示收进语义色卡片；v0.6.0 起首页只保留录入与统计，权限、云端配置、版本更新与本机信息统一收进设置页（见 6.14）。识别进度带计时、进度条与取消入口。统计页同样用四格指标卡（累计作答、累计答对、总正确率、涉及题目）承载总数，`AccuracyRow` / `DayRow` 用语义色 pill + `ProgressBar` 展示知识点、难度与最近 14 天正确率，正确率 ≥ 85% 走绿色、60% 到 85% 走品牌紫、低于 60% 走红色；空数据用 `EmptyState`，薄弱点总结与导出结果用 `Banner`/`Card` 语义卡。底部导航从六项改为五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步移到设置页入口，`activeTab === 'synchronization'` 时底部仍高亮「设置」。错题库列表卡改为 pill 标签 + 题干 + 正确答案 + 掌握度摘要。
 
 **品牌资源**：`assets/brand/logo.svg` 是矢量源稿（紫色渐变圆角底 + 打开的书 + 绿色对勾徽章 + 黄色星芒）。`scripts/generate_brand_assets.py`（Python 3 + Pillow，4 倍超采样后 LANCZOS 缩小）生成 `logo-1024.png`、`logo-mark-1024.png`、`play-store-512.png`、`adaptive-foreground-432.png`，以及 `mipmap-mdpi` 到 `mipmap-xxxhdpi` 五档 `ic_launcher.png` / `ic_launcher_round.png`（48/72/96/144/192 px）。Android 8.0+ 走 `mipmap-anydpi-v26/` 的 adaptive icon，背景 `@color/ic_launcher_background`（`#6C4CF1`），前景 `drawable/ic_launcher_foreground.xml` 是 108dp viewport 的 vector drawable，图形落在中心 66dp 安全区。`strings.xml` 的 `app_name` 改为「错题工作台」，`styles.xml` 写入品牌 `colorPrimary` / `colorPrimaryDark` / `colorAccent`。App 内的 `BrandLogo` 用纯 View 按 `size` 绘制，不依赖图片资源，也不参与 Metro 打包。
 
-**静态预览**：`docs/ui-preview.html` 用 HTML/CSS 还原首页、错题库、统计、校对、学科与学生档案五屏与色板；前三个主 tab 屏顶部带「当前划分」筛选条，校对屏是 overlay 不带筛选条但带「整批归属」卡。生成脚本会把 `logo-1024.png` 以内嵌 data URI 写进页面，因此预览页是单文件自包含，脱离仓库目录、在预览面板或离线打开都能显示 Logo，无需编译 App。
+**静态预览**：`docs/ui-preview.html` 用 HTML/CSS 还原首页、错题库、统计、校对、学科与学生档案、设置与更新、局域网同步七屏与色板；前三个主 tab 屏顶部带「当前划分」筛选条，校对屏是 overlay 不带筛选条但带「整批归属」卡，设置屏承载明文 API Key、剪贴板交换与自更新，同步屏展示实时同步状态。生成脚本会把 `logo-1024.png` 以内嵌 data URI 写进页面，因此预览页是单文件自包含，脱离仓库目录、在预览面板或离线打开都能显示 Logo，无需编译 App。
 
 **同步边界**：品牌形状存在三份手工维护的表达——`scripts/generate_brand_assets.py` 的绘制函数与 SVG 字符串、`drawable/ic_launcher_foreground.xml` 的 path、`components.tsx` 的 `BrandLogo`。改形状时三处都要改；`adaptive-foreground-432.png` 只作参考，不参与 Android 构建。
 
@@ -437,6 +440,20 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **界面**：`DimensionFilterBar` 在 `DIMENSION_FILTER_TABS = ['home', 'library', 'review', 'statistics']` 顶部显示，overlay 页隐藏；`DimensionAssignmentPicker` 供校对页与详情页复用；`DimensionManagementScreen` 从设置页「学科与学生」进入，支持增删改与软删除（软删除保留题目上的归属 id），默认学生只可改名、不可删除；用 `countProblems()` 显示各档案关联题目数；`activeTab === 'dimensions'` 时底部仍高亮「设置」。
 
+### 6.14 明文凭据、配置交换与协议 v2
+
+**凭据展示与剪贴板交换**：`SettingsScreen` 的 API Key 输入框去掉 `secureTextEntry`，`refresh()` 从 `readApiKey()` 读回明文回填；`handleSaveProvider()` 不再清空输入框。`src/feature/settings/providerConfigTransfer.ts` 是不含原生依赖的纯格式层，常量 `PROVIDER_CONFIGURATION_TRANSFER_FORMAT = 'error-workbench-provider-configuration'` / `PROVIDER_CONFIGURATION_TRANSFER_VERSION = 1`，`serializeProviderConfiguration()` / `parseProviderConfiguration()` 校验 format、version、HTTPS baseUrl、非空 modelName、0..2 温度与必填字段，允许 `apiKey` 为空。`providerSettings.ts` 的 `readProviderConfigurationTransfer()` 读当前配置与钥匙串 Key 后序列化，`applyProviderConfigurationTransfer()` 解析后写 `ai_provider_config` 并在 Key 非空时写钥匙串。`@react-native-clipboard/clipboard` 负责系统剪贴板读写；UI 明确提示剪贴板由所有应用共享。
+
+**协议 v2 与凭据默认同步**：`SYNCHRONIZATION_PROTOCOL_VERSION = 2`，`SESSION_ADDITIONAL_AUTHENTICATED_DATA` 改为 `protocol-v2`，`fetchCapabilities()` 同时校验 `schemaVersion` 与 `protocolVersion`。`PairingRequest` 增加 `clientPairingSecret` / `clientPairingSalt` 与可选 `pairingCode` / `pairingSecret`；`PairingResponse` 返回服务端的 `pairingSecret` / `pairingSalt` / `deviceIdentifier` / `displayName`。`PullResponse.credentials` 与 `PushRequest.credentials` 改为必带数组，`includeCredentials` / `allowCredentialSynchronization` 两个开关及其协议字段一并删除，服务端在 `/pull` 恒返回本机凭据、在 `/push` 恒写入对端凭据；凭据始终只落钥匙串，不写 SQLite 与同步日志。
+
+**持久身份**：`pairingIdentity.ts` 用 `local_pairing_secret` / `local_pairing_salt` / `local_pairing_code` 三个 `local_` 本机设置保存身份，`getOrCreateLocalPairingIdentity()` 首次生成后重启不变；`local_paired_peers` 保存对端长期密钥。`realtimeSynchronization.ts` 是纯逻辑层：`resolvePairingMode(peerCount)` 决定 `code` / `persistent`，`parsePairedPeers()` 对坏 JSON 与非法密钥降级，`findPairedPeerService()` 只匹配 persistent 服务，`shouldInitiateSynchronization()` 做字典序发起方选举。`sessionCrypto.ts` 的 `derivePersistentSessionKey(secret, salt)` 与一次性 `deriveSessionKey(PIN, salt)` 分开。首次 `/pair` 用六位码派生密钥，加密响应下发 256 位长期密钥；两端各自保存对方密钥，角色互换后仍可免码连接。清除配对记录会重新生成六位配对码并退回 `code` 模式。
+
+**前台循环**：`useRealtimeSynchronization.ts` 挂在 `WorkbenchApp`，`enabled = startupReady`。前台时自动 `startHostSession()` 并创建长时 NSD 扫描（服务列表过滤掉本机），每 `REALTIME_SYNCHRONIZATION_INTERVAL_MILLISECONDS = 10_000` 用 `findPairedPeerService()` 找已配对对端；只有字典序较大的一方发起 `synchronizeWithHost()`，`busyRef` 保证串行。`AppState` 变为非 active 时停服务、停扫描并用 `AbortController` 中止在途请求，回 active 自动恢复。首次配对使 `local_paired_peers` 数量从 0 变 1 时才提升 `pairingVersion` 重启临时服务切到 persistent 模式；常规同步不重启，避免打断对端连接。同步页改为复用 hook 的状态与服务列表，不再各自启停服务或单独扫描。
+
+**界面去重与权限精简**：`HomeScreen` 移除权限提示卡、云端配置引导卡、版本更新整块与本机信息整块，只保留录入与统计；`useAutomaticUpdate()` 的视图状态改传给 `SettingsScreen`，检查 / 下载 / 跳过 / 状态文案统一在设置页，`updateStatus.ts` 提供 `describeAutomaticUpdatePhase()` / `isAutomaticUpdateAvailable()` / `describeAutomaticUpdateBadge()`。`PermissionCenter` 用 `permissionVisibility.ts` 的 `selectVisiblePermissionDescriptors()` 过滤 `system-managed` 与 `not-applicable`，平台层 `readPermissionReport()` 仍返回完整报告；`docs/ui-preview.html` 从五屏扩到七屏（新增设置与更新、局域网同步），首页去掉版本更新块。
+
+**回归约束**：`__tests__/providerConfigTransfer.test.ts`（剪贴板格式）、`__tests__/realtimeSynchronization.test.ts`（配对模式、清单解析、发起方选举）、`__tests__/sessionCrypto.test.ts`（长期密钥派生与加密信封）、`__tests__/permissionVisibility.test.ts`（权限过滤）、`__tests__/updateStatus.test.ts`（更新状态徽标）锁住上述边界。
+
 ## 7. 功能清单与分期
 
 | 分期 | 功能 | 说明 | 验收标准 | 状态 |
@@ -450,8 +467,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | Android 首期 | 错题库与筛选 | 关键词、掌握度、待复习、知识点 | 千条量级列表滚动无明显掉帧 | 已实现 |
 | Android 首期 | 题目详情 | 题干、答案、分步解析、知识点、原图 | 手机窄屏可用 | 已实现 |
 | Android 首期 | 复习队列 | SM-2 简化排程、重做判定 | 到期题目准时进入今日队列 | 已实现 |
-| Android 首期 | 局域网同步（临时服务） | 发现、配对、数据 + AI 配置同步、冲突合并 | 两端前台同步后记录数与附件哈希一致 | 已实现 |
-| Android 首期 | Provider 配置 | base_url、模型、温度、Prompt 模板、Key 存钥匙串 | 配置可同步，Key 默认不同步 | 已实现 |
+| Android 首期 | 局域网同步（临时服务） | 协议 v2 发现、一次配对、数据 + 配置 + 凭据同步、字段级 LWW 冲突合并、前台自动循环 | 两端前台同步后记录数、附件哈希与 API Key 一致 | 已实现 |
+| Android 首期 | Provider 配置 | base_url、模型、温度、Prompt 模板、Key 存钥匙串；明文显示、剪贴板导入导出 | 配置与 Key 默认一起同步，剪贴板 JSON 可被另一台设备导入 | 已实现 |
 | Android 首期 | Android 自更新 | 检查、下载、校验、安装、降级 | 真机完成一次低版本→高版本覆盖升级且数据保留 | 已实现（模拟器验证） |
 | Android 首期 | 本地备份导出/导入 | 单文件 JSON 归档：可同步记录 + 附件 base64 + 整包 SHA-256 校验；导入按 LWW 合并 | 无账号体系下，导出包可在新设备完整恢复 | 已实现 |
 | Android 首期 | 云端模型连通性测试与录入前置检查 | 极短文本探测 + 失败分类；打开相机前只读检查配置，失败保留照片转手动录入 | 未配置时拍照后仍进入校对页 | 已实现 |
@@ -465,6 +482,9 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | Android 首期 | 产品级界面与品牌 | 设计令牌、组件库、首页与统计页信息架构、五项底部导航、语义状态卡与正确率进度条 | 深浅色两套色板，typecheck / lint / 测试通过，静态预览页与 App 五个 tab 视觉一致 | 已实现 |
 | Android 首期 | Android edge-to-edge 安全区 | `SafeAreaProvider` + `RNCSafeAreaView` 处理上下左右 inset，状态栏图标配色跟随主题，诊断页纯 JS 兜底 | Android 15+ 真机品牌头不被状态栏遮挡，底部导航避开系统手势条 | 已实现；真机待复核 |
 | Android 首期 | App Logo 与启动图标 | 矢量源稿、五档密度 PNG、adaptive icon、中文应用名 | 启动器显示新图标，覆盖升级保留本地数据 | 已实现；真机图标显示待确认 |
+| Android 首期 | 大模型配置明文与剪贴板交换 | API Key 明文回填、纯格式层校验、系统剪贴板导出导入 | 导出 JSON 含明文 Key，非法格式 / 版本 / 非 HTTPS 被拒绝 | 已实现 |
+| Android 首期 | 一次配对与前台实时同步 | 协议 v2、长期密钥、前台 10 秒循环、字典序发起方选举、进后台暂停 | 配对一次后两端前台自动收敛，无需再次输入配对码 | 已实现；双设备真机待复核 |
+| Android 首期 | 各 tab 功能去重与权限精简 | 首页只留录入与统计，更新入口收进设置页，权限中心隐藏系统托管项 | 首页不再有权限 / 配置 / 更新卡，权限页只列可操作状态 | 已实现 |
 | P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX | 已实现 |
 | P1 | 同步前 SQLite 自动快照 | 每次同步前本机快照 | 同步异常可回滚 | 未实现；改用设置页手动导出备份 |
 | P1 | 二维码配对、手动 IP 降级 | 发现失败时的备用路径 | 隔离网络下也能配对 | 未实现；见 6.4.1 |

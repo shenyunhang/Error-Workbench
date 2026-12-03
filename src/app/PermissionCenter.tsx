@@ -9,6 +9,7 @@ import {
   type PermissionReport,
   type PermissionState,
 } from '../platform/permissions';
+import { selectVisiblePermissionDescriptors } from '../platform/permissionVisibility';
 import {
   ActionButton,
   Card,
@@ -84,6 +85,10 @@ export default function PermissionCenter({
   );
 
   const actionNeededCount = countPermissionsNeedingAction(report);
+  // 系统托管、无需授权以及本设备不适用的条目没有可操作性，不占用设置页版面。
+  const visibleDescriptors = selectVisiblePermissionDescriptors(
+    report?.descriptors,
+  );
 
   return (
     <>
@@ -92,13 +97,17 @@ export default function PermissionCenter({
         {actionNeededCount > 0
           ? `当前有 ${actionNeededCount} 项建议开启。`
           : '当前没有需要额外开启的权限。'}
-        权限不是启动必需：全部关闭也能打开 App、查看本地错题库、复习和导出备份；只在用到对应功能时才需要。本页只读取状态，不会自动弹授权框。
+        权限不是启动必需：全部关闭也能打开 App、查看本地错题库、复习和导出备份；只在用到对应功能时才需要。本页只读取状态，不会自动弹授权框。系统托管、无需授权的条目不在此列出。
       </MessageText>
 
       {report === null ? (
         <MessageText isDarkMode={isDarkMode}>正在读取权限状态…</MessageText>
+      ) : visibleDescriptors.length === 0 ? (
+        <MessageText isDarkMode={isDarkMode}>
+          本设备没有需要手动开启的权限项。
+        </MessageText>
       ) : (
-        report.descriptors.map(descriptor => (
+        visibleDescriptors.map(descriptor => (
           <Card key={descriptor.key} isDarkMode={isDarkMode}>
             <View style={applicationStyles.statusLine}>
               <Text style={[applicationStyles.label, { color: palette.text }]}>

@@ -1,11 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import {
-  getWorkbenchStatistics,
-  getSetting,
-  getDeviceIdentifier,
-} from '../../data/database/repository';
-import { SCHEMA_VERSION } from '../../data/database/schema';
+import { getWorkbenchStatistics } from '../../data/database/repository';
 import type {
   CaptureScope,
   CaptureSource,
@@ -15,26 +10,18 @@ import {
   type CloudConfigurationStatus,
 } from '../../feature/artificial_intelligence/cloudConfiguration';
 import { readCaptureTimeoutSeconds } from '../../feature/settings/capturePreferences';
-import {
-  countPermissionsNeedingAction,
-  readPermissionReport,
-  type PermissionReport,
-} from '../../platform/permissions';
-import type { AutomaticUpdateViewState } from '../useAutomaticUpdate';
 import { useDimensions } from '../DimensionContext';
 import {
   ActionButton,
   Banner,
   Card,
   ChoiceChip,
-  MessageText,
   Pill,
   ProgressBar,
   QuickAction,
   ScreenHeader,
   SectionTitle,
   StatCard,
-  StatusLine,
   usePalette,
 } from '../components';
 import { applicationStyles } from '../styles';
@@ -53,10 +40,7 @@ interface HomeScreenProps {
     scope: CaptureScope,
   ) => void;
   onMessage: (message: string) => void;
-  onOpenPermissionGuide: () => void;
-  onOpenProviderSettings: () => void;
   onManualCapture: (source: CaptureSource, scope: CaptureScope) => void;
-  automaticUpdate: AutomaticUpdateViewState;
 }
 
 interface Statistics {
@@ -64,29 +48,6 @@ interface Statistics {
   dueReviews: number;
   reviewedToday: number;
   masteryDistribution: number[];
-}
-
-function describeAutomaticUpdatePhase(
-  automaticUpdate: AutomaticUpdateViewState,
-): string {
-  if (automaticUpdate.phase === 'checking') {
-    return '正在检查 GitHub 最新版本…';
-  }
-  if (automaticUpdate.phase === 'downloading') {
-    return automaticUpdate.progressPercent === null
-      ? '正在下载更新包…'
-      : `正在下载更新包… ${automaticUpdate.progressPercent}%`;
-  }
-  if (automaticUpdate.release !== null) {
-    return `发现 ${automaticUpdate.release.versionName}（${automaticUpdate.release.tagName}）`;
-  }
-  if (automaticUpdate.phase === 'installed') {
-    return '已唤起系统安装器';
-  }
-  if (automaticUpdate.phase === 'failed') {
-    return '上次检查或下载失败';
-  }
-  return '已开启：冷启动 / 回前台自动检查';
 }
 
 function describeCapturePhase(
@@ -111,33 +72,22 @@ export default function HomeScreen({
   refreshVersion,
   onCapture,
   onMessage,
-  onOpenPermissionGuide,
-  onOpenProviderSettings,
   onManualCapture,
-  automaticUpdate,
 }: HomeScreenProps) {
   const palette = usePalette(isDarkMode);
   const { selection, profilesVersion } = useDimensions();
   const [captureScope, setCaptureScope] =
     useState<CaptureScope>('incorrect-only');
   const [statistics, setStatistics] = useState<Statistics | null>(null);
-  const [deviceIdentifier, setDeviceIdentifier] = useState('');
-  const [installedVersionCode, setInstalledVersionCode] = useState('1');
-  const [permissionReport, setPermissionReport] =
-    useState<PermissionReport | null>(null);
   const [cloudStatus, setCloudStatus] =
     useState<CloudConfigurationStatus | null>(null);
   const [captureTimeoutSeconds, setCaptureTimeoutSeconds] = useState(60);
-  const [isLocalInformationExpanded, setIsLocalInformationExpanded] =
-    useState(false);
   const [areMoreCaptureOptionsExpanded, setAreMoreCaptureOptionsExpanded] =
     useState(false);
 
   const refresh = useCallback(() => {
     try {
       setStatistics(getWorkbenchStatistics(selection));
-      setDeviceIdentifier(getDeviceIdentifier());
-      setInstalledVersionCode(getSetting('current_version_code') ?? '1');
       setCaptureTimeoutSeconds(readCaptureTimeoutSeconds());
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取统计失败');
@@ -148,16 +98,9 @@ export default function HomeScreen({
     refresh();
   }, [refresh, refreshVersion, profilesVersion]);
 
-  // 权限检查与首屏渲染解耦：只读、异步、失败静默忽略，绝不阻塞启动。
+  // 云端配置状态只用于录入文案；配置本身与权限、更新状态统一在设置 tab 展示。
   useEffect(() => {
     let isMounted = true;
-    readPermissionReport()
-      .then(report => {
-        if (isMounted) {
-          setPermissionReport(report);
-        }
-      })
-      .catch(() => undefined);
     inspectCloudConfiguration()
       .then(status => {
         if (isMounted) {
@@ -170,8 +113,6 @@ export default function HomeScreen({
     };
   }, [refreshVersion]);
 
-  const isUpdateAvailable = automaticUpdate.release !== null;
-  const permissionActionCount = countPermissionsNeedingAction(permissionReport);
   const isCloudConfigured = cloudStatus?.isReady !== false;
   const masteredCount = statistics?.masteryDistribution[5] ?? 0;
   const captureProgress =
@@ -232,47 +173,6 @@ export default function HomeScreen({
           isDarkMode={isDarkMode}
         />
       </View>
-
-      {permissionActionCount > 0 ? (
-        <Card isDarkMode={isDarkMode} tone="warning" compact>
-          <View style={applicationStyles.statusLine}>
-            <Text style={[applicationStyles.label, applicationStyles.flexFill, { color: palette.text }]}>
-              有 {permissionActionCount} 项权限建议开启
-            </Text>
-            <Pill label="可选" tone="warning" isDarkMode={isDarkMode} />
-          </View>
-          <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
-            没权限也能打开 App、查看错题库、复习和导出备份。权限只影响拍照录入、局域网同步与版本更新。
-          </Text>
-          <ActionButton
-            label="查看权限引导"
-            onPress={onOpenPermissionGuide}
-            tone="secondary"
-            size="small"
-            isDarkMode={isDarkMode}
-          />
-        </Card>
-      ) : null}
-
-      {cloudStatus?.isReady === false ? (
-        <Card isDarkMode={isDarkMode} tone="info" compact>
-          <View style={applicationStyles.statusLine}>
-            <Text style={[applicationStyles.label, applicationStyles.flexFill, { color: palette.text }]}>
-              云端模型未配置
-            </Text>
-            <Pill label="可手动录入" tone="info" isDarkMode={isDarkMode} />
-          </View>
-          <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
-            {cloudStatus.message} 现在也能拍照：照片会保留并进入手动录入校对页，填好题干就能入库。
-          </Text>
-          <ActionButton
-            label="去配置模型并测试连通性"
-            onPress={onOpenProviderSettings}
-            size="small"
-            isDarkMode={isDarkMode}
-          />
-        </Card>
-      ) : null}
 
       <SectionTitle isDarkMode={isDarkMode}>识别范围</SectionTitle>
       <Card isDarkMode={isDarkMode}>
@@ -390,111 +290,6 @@ export default function HomeScreen({
           />
         </Card>
       ) : null}
-
-      <SectionTitle isDarkMode={isDarkMode}>版本更新</SectionTitle>
-      <Card isDarkMode={isDarkMode}>
-        <View style={applicationStyles.statusLine}>
-          <Text style={[applicationStyles.label, applicationStyles.flexFill, { color: palette.mutedText }]}>
-            {describeAutomaticUpdatePhase(automaticUpdate)}
-          </Text>
-          <Pill
-            label={isUpdateAvailable ? '有新版' : '已开启'}
-            tone={isUpdateAvailable ? 'success' : 'neutral'}
-            isDarkMode={isDarkMode}
-          />
-        </View>
-        <ActionButton
-          label={automaticUpdate.isBusy ? '处理中…' : '立即检查 GitHub 最新版本'}
-          onPress={automaticUpdate.checkNow}
-          disabled={automaticUpdate.isBusy}
-          tone="secondary"
-          isDarkMode={isDarkMode}
-        />
-        {isUpdateAvailable ? (
-          <ActionButton
-            label={
-              automaticUpdate.phase === 'downloading'
-                ? `下载中… ${automaticUpdate.progressPercent ?? 0}%`
-                : `下载并安装 ${automaticUpdate.release?.versionName ?? ''}`
-            }
-            onPress={automaticUpdate.installNow}
-            disabled={automaticUpdate.isBusy}
-            isDarkMode={isDarkMode}
-          />
-        ) : null}
-        {isUpdateAvailable ? (
-          <ActionButton
-            label="跳过此版本"
-            onPress={automaticUpdate.skipRelease}
-            disabled={automaticUpdate.isBusy}
-            tone="ghost"
-            size="small"
-            isDarkMode={isDarkMode}
-          />
-        ) : null}
-      </Card>
-      {automaticUpdate.message !== null ? (
-        <MessageText
-          isDarkMode={isDarkMode}
-          tone={automaticUpdate.phase === 'failed' ? 'error' : 'normal'}>
-          {automaticUpdate.message}
-        </MessageText>
-      ) : null}
-
-      <SectionTitle isDarkMode={isDarkMode}>本机信息</SectionTitle>
-      <Card isDarkMode={isDarkMode}>
-        <StatusLine
-          label="已安装版本"
-          value={`${installedVersionCode} · schema ${SCHEMA_VERSION}`}
-          isDarkMode={isDarkMode}
-        />
-        <StatusLine
-          label="云端模型"
-          value={
-            cloudStatus === null
-              ? '检查中'
-              : cloudStatus.isReady
-                ? cloudStatus.modelName ?? '已就绪'
-                : '未配置'
-          }
-          isDarkMode={isDarkMode}
-        />
-        {isLocalInformationExpanded ? (
-          <>
-            <StatusLine
-              label="错题总数"
-              value={statistics === null ? '读取中' : String(statistics.totalProblems)}
-              isDarkMode={isDarkMode}
-            />
-            <StatusLine
-              label="今日待复习"
-              value={statistics === null ? '读取中' : String(statistics.dueReviews)}
-              isDarkMode={isDarkMode}
-            />
-            <StatusLine
-              label="今日已复习"
-              value={statistics === null ? '读取中' : String(statistics.reviewedToday)}
-              isDarkMode={isDarkMode}
-            />
-            <StatusLine label="本机标识" value={deviceIdentifier || '读取中'} isDarkMode={isDarkMode} />
-            <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-              掌握度分布（0 → 5）：
-              {statistics === null
-                ? '读取中'
-                : statistics.masteryDistribution
-                    .map((count, level) => ` ${level} 级 ${count} 题`)
-                    .join(' · ')}
-            </Text>
-          </>
-        ) : null}
-        <ActionButton
-          label={isLocalInformationExpanded ? '收起详细状态' : '查看详细状态'}
-          onPress={() => setIsLocalInformationExpanded(current => !current)}
-          tone="ghost"
-          size="small"
-          isDarkMode={isDarkMode}
-        />
-      </Card>
 
       <Banner tone="neutral" icon="⌂" isDarkMode={isDarkMode}>
         题目原图会发送给你配置的云端模型；已入库的错题、复习记录与解析保存在本机，可离线查阅。局域网同步与本机备份都不经过任何服务器。

@@ -1,7 +1,14 @@
 import { TABLE_NAMES, type TableName } from '../../data/database/schema';
 
 export const SYNCHRONIZATION_SERVICE_TYPE = '_errorworkbench._tcp';
-export const SYNCHRONIZATION_PROTOCOL_VERSION = 1;
+/**
+ * v2：一次配对后持久化长期密钥，前台自动循环同步；
+ * 大模型配置与 API Key 默认随数据一起同步，不再由两端开关决定。
+ */
+export const SYNCHRONIZATION_PROTOCOL_VERSION = 2;
+
+/** code：本机还没有任何已配对设备，需要人工输入六位配对码；persistent：凭长期密钥自动重连。 */
+export type PairingMode = 'code' | 'persistent';
 
 export const SYNCHRONIZATION_ENDPOINTS = {
   capabilities: { method: 'GET', path: '/capabilities' },
@@ -52,6 +59,7 @@ export interface ServiceAnnouncement {
   protocolVersion: string;
   schemaVersion: string;
   pairingSalt: string;
+  pairingMode: PairingMode;
   deviceIdentifier: string;
   displayName: string;
 }
@@ -61,6 +69,7 @@ export interface DeviceCapabilities {
   schemaVersion: number;
   deviceIdentifier: string;
   displayName: string;
+  pairingMode: PairingMode;
   attachmentCount: number;
   serverTime: number;
   pairingSalt: string;
@@ -74,7 +83,13 @@ export interface ProviderCredentialPayload {
 export interface PairingRequest {
   deviceIdentifier: string;
   displayName: string;
-  pairingCode: string;
+  /** 客户端自己的长期密钥与会话盐，服务端保存后可在角色互换时反向连接。 */
+  clientPairingSecret: string;
+  clientPairingSalt: string;
+  /** code 模式必填：用户面对面交换的六位数字。 */
+  pairingCode?: string;
+  /** persistent 模式必填：先前配对时服务端下发的长期密钥。 */
+  pairingSecret?: string;
   clientTime: number;
 }
 
@@ -82,26 +97,29 @@ export interface PairingResponse {
   sessionToken: string;
   expiresAt: number;
   clockOffsetMilliseconds: number;
+  /** 服务端的长期密钥，客户端保存后即可免码重连。 */
+  pairingSecret: string;
+  pairingSalt: string;
+  deviceIdentifier: string;
+  displayName: string;
 }
 
 export interface PullRequest {
   sinceCursor: number;
   entityNames?: SynchronizedEntityName[];
-  includeCredentials?: boolean;
 }
 
 export interface PullResponse {
   records: SynchronizedRecord[];
   nextCursor: number;
   serverTime: number;
-  /** 仅在客户端显式勾选「同步凭据」时返回，且只在加密信封内传输。 */
-  credentials?: ProviderCredentialPayload[];
+  /** 始终随数据在加密信封内返回：大模型配置与 API Key 一起同步。 */
+  credentials: ProviderCredentialPayload[];
 }
 
 export interface PushRequest {
   records: SynchronizedRecord[];
-  includeCredentials: boolean;
-  credentials?: ProviderCredentialPayload[];
+  credentials: ProviderCredentialPayload[];
 }
 
 export interface PushResponse {
