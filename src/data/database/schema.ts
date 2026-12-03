@@ -1,0 +1,183 @@
+export const SCHEMA_VERSION = 1;
+
+export const TABLE_NAMES = {
+  subject: 'subject',
+  knowledgePoint: 'knowledge_point',
+  problem: 'problem',
+  attachment: 'attachment',
+  problemAttachment: 'problem_attachment',
+  artificialIntelligenceResult: 'ai_result',
+  reviewSchedule: 'review_schedule',
+  reviewAttempt: 'review_attempt',
+  generatedVariation: 'generated_variation',
+  artificialIntelligenceProviderConfiguration: 'ai_provider_config',
+  applicationSetting: 'app_setting',
+  pairedDevice: 'paired_device',
+  synchronizationOperationLog: 'sync_operation_log',
+  schemaMigration: 'schema_migration',
+} as const;
+
+export type TableName = (typeof TABLE_NAMES)[keyof typeof TABLE_NAMES];
+
+export const SYNCHRONIZED_TABLE_NAMES: readonly TableName[] = [
+  TABLE_NAMES.subject,
+  TABLE_NAMES.knowledgePoint,
+  TABLE_NAMES.problem,
+  TABLE_NAMES.problemAttachment,
+  TABLE_NAMES.artificialIntelligenceResult,
+  TABLE_NAMES.reviewSchedule,
+  TABLE_NAMES.reviewAttempt,
+  TABLE_NAMES.generatedVariation,
+  TABLE_NAMES.artificialIntelligenceProviderConfiguration,
+  TABLE_NAMES.applicationSetting,
+];
+
+export const CREATE_TABLE_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS subject (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    grade TEXT,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS knowledge_point (
+    id TEXT PRIMARY KEY NOT NULL,
+    subject_id TEXT NOT NULL,
+    parent_id TEXT,
+    name TEXT NOT NULL,
+    chapter TEXT,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS problem (
+    id TEXT PRIMARY KEY NOT NULL,
+    stem_text TEXT NOT NULL,
+    stem_latex TEXT,
+    answer TEXT,
+    analysis TEXT,
+    source TEXT,
+    difficulty INTEGER NOT NULL DEFAULT 0,
+    mastery_level INTEGER NOT NULL DEFAULT 0,
+    knowledge_point_ids TEXT NOT NULL DEFAULT '[]',
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS attachment (
+    sha256 TEXT PRIMARY KEY NOT NULL,
+    relative_path TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    width INTEGER,
+    height INTEGER,
+    source_type TEXT NOT NULL,
+    byte_length INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS problem_attachment (
+    problem_id TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    bounding_box TEXT,
+    page_index INTEGER,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER,
+    PRIMARY KEY (problem_id, sha256)
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_result (
+    problem_id TEXT PRIMARY KEY NOT NULL,
+    error_cause TEXT,
+    step_by_step_solution TEXT,
+    knowledge_points TEXT NOT NULL DEFAULT '[]',
+    model_name TEXT,
+    prompt_version TEXT,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS review_schedule (
+    problem_id TEXT PRIMARY KEY NOT NULL,
+    due_at INTEGER NOT NULL,
+    interval_days INTEGER NOT NULL DEFAULT 1,
+    repetition_count INTEGER NOT NULL DEFAULT 0,
+    ease_factor REAL NOT NULL DEFAULT 2.5,
+    last_reviewed_at INTEGER,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS review_attempt (
+    id TEXT PRIMARY KEY NOT NULL,
+    problem_id TEXT NOT NULL,
+    is_correct INTEGER NOT NULL,
+    answered_at INTEGER NOT NULL,
+    device_id TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS generated_variation (
+    id TEXT PRIMARY KEY NOT NULL,
+    source_problem_id TEXT NOT NULL,
+    stem_text TEXT NOT NULL,
+    answer TEXT,
+    analysis TEXT,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS ai_provider_config (
+    id TEXT PRIMARY KEY NOT NULL,
+    provider_name TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    model_name TEXT NOT NULL,
+    temperature REAL NOT NULL DEFAULT 0.2,
+    prompt_template TEXT,
+    is_enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS app_setting (
+    key TEXT PRIMARY KEY NOT NULL,
+    value TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS paired_device (
+    device_id TEXT PRIMARY KEY NOT NULL,
+    display_name TEXT NOT NULL,
+    public_key_fingerprint TEXT NOT NULL,
+    paired_at INTEGER NOT NULL,
+    last_synced_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS sync_operation_log (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_name TEXT NOT NULL,
+    entity_identifier TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    occurred_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS schema_migration (
+    version INTEGER PRIMARY KEY NOT NULL,
+    applied_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS index_problem_mastery ON problem (mastery_level)`,
+  `CREATE INDEX IF NOT EXISTS index_problem_updated ON problem (updated_at)`,
+  `CREATE INDEX IF NOT EXISTS index_review_schedule_due ON review_schedule (due_at)`,
+  `CREATE INDEX IF NOT EXISTS index_review_attempt_problem ON review_attempt (problem_id)`,
+  `CREATE INDEX IF NOT EXISTS index_sync_log_sequence ON sync_operation_log (sequence)`,
+];

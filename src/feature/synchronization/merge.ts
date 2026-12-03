@@ -1,0 +1,77 @@
+import type {
+  SynchronizedEntityName,
+  SynchronizedRecord,
+} from './protocol';
+
+export const APPEND_ONLY_ENTITY_NAMES: readonly SynchronizedEntityName[] = [
+  'review_attempt',
+  'generated_variation',
+];
+
+/**
+ * 字段级 LWW：先比 updatedAt，时钟相同时用设备 id 做确定性打破平局。
+ * 返回负数表示 left 更旧，正数表示 left 更新，0 表示同一条变更。
+ */
+export function compareByLastWriteWins(
+  left: SynchronizedRecord,
+  right: SynchronizedRecord,
+): number {
+  if (left.updatedAt !== right.updatedAt) {
+    return left.updatedAt < right.updatedAt ? -1 : 1;
+  }
+  if (left.modifiedByDeviceId !== right.modifiedByDeviceId) {
+    return left.modifiedByDeviceId < right.modifiedByDeviceId ? -1 : 1;
+  }
+  if (left.version !== right.version) {
+    return left.version < right.version ? -1 : 1;
+  }
+  return 0;
+}
+
+export function resolveConflict(
+  existing: SynchronizedRecord | undefined,
+  incoming: SynchronizedRecord,
+): SynchronizedRecord {
+  if (existing === undefined) {
+    return incoming;
+  }
+  return compareByLastWriteWins(existing, incoming) < 0 ? incoming : existing;
+}
+
+export function isAppendOnly(entityName: SynchronizedEntityName): boolean {
+  return APPEND_ONLY_ENTITY_NAMES.includes(entityName);
+}
+
+/**
+ * 追加型实体不存在覆盖：同 id 只保留首次出现的记录。
+ * 其余实体走 LWW，同一批次内也按 LWW 收敛。
+ */
+export function mergeIncomingRecords(
+  existingRecords: readonly SynchronizedRecord[],
+  incomingRecords: readonly SynchronizedRecord[],
+): SynchronizedRecord[] {
+  const mergedByIdentifier = new Map<string, SynchronizedRecord>();
+
+  for (const record of existingRecords) {
+    mergedByIdentifier.set(buildIdentifier(record), record);
+  }
+
+  for (const record of incomingRecords) {
+    const identifier = buildIdentifier(record);
+    const existing = mergedByIdentifier.get(identifier);
+    if (existing === undefined) {
+      mergedByIdentifier.set(identifier, record);
+      continue;
+    }
+    if (isAppendOnly(record.entityName)) {
+      continue;
+    }
+    mergedByIdentifier.set(identifier, resolveConflict(existing, record));
+  }
+
+  return Array.from(mergedByIdentifier.values());
+}
+
+export function buildIdentifier(record: SynchronizedRecord): string {
+  return `${record.entityName}:${record.identifier}`;
+}

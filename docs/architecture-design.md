@@ -1,0 +1,381 @@
+# 错题工作台 · 架构与功能设计
+
+状态：设计已确认，进入实现阶段。首期只交付 Android，iPad 链路保留接口与配置占位。
+
+## 1. 约束与已确认决策
+
+| 原始要求 | 工程约束 | 验收方式 |
+| --- | --- | --- |
+| 安卓手机 + 苹果 iPad，同一套代码 | 单一 TypeScript 代码库产出 Android APK 与 iPadOS IPA；iPad 需适配大屏分栏、横竖屏、Apple Pencil；Android 手机需适配窄屏 | 两台真机安装同一 commit 构建的包，核心流程一致 |
+| 数据放本地，同 WiFi 同步数据与 AI 配置 | 无云端数据库、无账号体系；每台设备持有完整数据副本；局域网内点对点同步；API Key 属于敏感配置，需单独处理 | 断网可查阅、练习、复习；两台设备同一 WiFi 下前台同步后数据一致 |
+| 项目在 GitHub，安卓下载已编译包更新，iPad 走 TestFlight | 公开仓库 + Releases 承载 APK；App 内实现 Android 自更新；iOS 构建上传 App Store Connect；CI 收敛到 GitHub Actions | 打 tag 后自动产出 APK；Android 端在 App 内完成升级 |
+| 先设计架构和功能，确认后实现 | 本文档为设计基线，代码与之保持一致 | 目录、模块名、协议端点按第 5、6 节落地 |
+
+已确认的四项决策：
+
+| 决策项 | 结论 |
+| --- | --- |
+| 跨平台框架 | React Native |
+| AI 调用 | 全部调用云端，不做端上识别与本地模型 |
+| 同步拓扑 | 对等临时服务，不做固定主机 |
+| 交付顺序 | 先做 Android；iPad 的 TestFlight 链路、Bonjour、权限配置只留接口与占位 |
+
+「原生」在需求中有两种读法，此处按 React Native 的实际语义定稿：
+
+| 读法 | 含义 | React Native 是否满足 |
+| --- | --- | --- |
+| 原生编译（非 WebView 套壳） | 应用本体编译为平台原生机器码 | RN 的 UI 与原生模块是机器码，但业务代码由 Hermes 执行 JS bundle，不是 AOT 编译为机器码 |
+| 原生 UI 控件 | 按钮、列表、滚动由 Android View / UIKit 提供 | 满足。Fabric 渲染器把组件映射为真实原生视图 |
+
+因此本项目的「原生」指**原生控件与原生能力**，不是「业务代码编译成机器码」。RN 不是 WebView 套壳，也不是自绘引擎；这一点与 Flutter 的取舍不同。
+
+## 2. 参考产品功能对照
+
+参考来源：
+
+- 智卷（智能错题本生成系统）：<https://github.com/xiaozhejiya/error_correction>，Flask + Vue 3 + SQLite + PaddleOCR + LangChain Agent，AGPL-3.0
+- 错题台：<https://cuotitai.com/>，拍照整理错题、AI 讲错因、按遗忘曲线复习
+
+| 功能 | 智卷 | 错题台 | 本设计取舍 |
+| --- | --- | --- | --- |
+| 试卷/PDF 上传、多题框选、智能分割 | 有，LLM Agent 识别题界、批次并行、跨页去重 | 有，拍照后一次框选多道题 | Android 首期做单题与手动框选多题；自动题界识别放 P1 |
+| OCR 纠错、bbox 叠图预览 | 有 | 识别后可人工改 | 全部云端：多模态模型直接读图输出结构化结果，人工校对；bbox 叠图 P1 |
+| 手写擦除（EnsExam） | 有 | 无 | P2，需云端模型与专用处理链 |
+| 答案与逐步解析 | AI 解题 Agent、AI 教学 Agent | 逐步解析，讲清每一步 | Android 首期 |
+| 知识点自动归档 | 有（题型/知识点筛选） | 章节 + 知识点 | Android 首期 |
+| 错题库与筛选统计 | SQLite + Dashboard | 错题本、知识点整理、练习统计 | Android 首期做筛选与掌握度；Dashboard P1 |
+| 举一反三变式题 | 无 | 有，按掌握度安排练习 | P1 |
+| 间隔复习 / 遗忘曲线 | 复习计划、掌握状态 | 按遗忘曲线复习 | Android 首期做复习队列；SM-2 排程 |
+| 相似题练习与正确率 | 无 | 有 | P1 |
+| AI 多轮对话、流式输出 | 有，SSE + DeepSeek Reasoner | 无 | P1 |
+| 笔记整理为 Markdown | 有 | 无 | P2 |
+| 导出 Markdown | 有 | 无 | P1 |
+| 多 Provider 配置 | 有，配置存数据库 | 无 | Android 首期，配置存本地 DB，凭据存钥匙串 |
+| 用户注册、邮件验证码 | 有 | 无 | 不做，本地单机无账号 |
+
+两个参考产品的数据层都在服务端。本设计要求数据留在设备，因此不能复用其后端：PaddleOCR、EnsExam、LangGraph、SQLAlchemy 这套服务栈替换为「云端多模态模型直连 + 本地 SQLite」。功能可以借鉴，代码不可复制——智卷为 AGPL-3.0，复制到本项目会触发同许可证开源义务。
+
+## 3. 技术选型
+
+### 3.1 跨平台框架
+
+| 方案 | 一套代码覆盖双端 | 渲染与运行时 | 端上 SQLite | 局域网 HTTP 服务 | iPad 大屏/手写 | CI 构建 | 结论 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **React Native 0.88.x** | UI + 逻辑约 85% | Hermes V1 执行 JS bundle，Fabric 渲染为原生控件 | `@op-engineering/op-sqlite`（JSI 同步 API）或 `expo-sqlite` | Hermes 无 Node `net`/`http`；靠第三方原生模块，HTTP 层与路由仍由同一份 TS 代码实现 | 原生控件自适应较好 | GitHub Actions 直接跑 Gradle / Xcode，无需外部构建服务 | **已选** |
+| Flutter（Dart） | UI + 逻辑约 90%+ | AOT 编译为 ARM 机器码，Impeller 自绘 | drift / sqflite | `dart:io HttpServer` + `shelf`，纯 Dart 代码双端通用 | 需手工做分栏与 Pencil | `flutter build` 单工具链 | 未选 |
+| Kotlin Multiplatform + Compose Multiplatform | 逻辑共享，UI 可共享但 iOS 生态较新 | Android JVM / iOS Kotlin Native | SQLDelight | `commonMain` 中无统一 HTTP server，需 expect/actual 双实现 | SwiftUI 路线要写两套 UI | Xcode + Gradle 双工具链，CI 最复杂 | 未选 |
+| uni-app x（UTS） | 一套代码 | 编译为原生 | 可用 | 依赖插件生态，局域网服务能力 unknown | 大屏适配能力 unknown | 国内工具链，GitHub Actions 资料少 | 未选 |
+| PWA / Tauri 套壳 | 一套代码 | WebView | IndexedDB | 浏览器无法监听端口 | 差 | 简单 | 不满足原生能力 |
+
+RN 的能力来源与 Flutter 不同，这一点决定第 6.4 节的实现方式：
+
+| | Flutter | React Native |
+| --- | --- | --- |
+| 网络能力来源 | `dart:io` 语言运行时内置：`HttpServer`、`HttpClient`、`Socket`、`SecurityContext`、文件 IO | Hermes 不是 Node.js，无 `net`/`http` 标准库；靠第三方原生模块提供监听能力 |
+| 同步协议实现 | `shelf` 等纯 Dart 包定义路由，客户端与服务端在同一份代码里 | 路由、配对、合并、端点处理仍在同一份 TS 代码里，只有 socket 监听在原生侧 |
+| 版本兼容面 | 跟随 Flutter SDK | 额外跟随 RN 版本、CocoaPods/Gradle、各第三方原生模块的兼容矩阵 |
+
+`react-native-tcp-socket` 在 Android 与 iOS 双端提供 `createServer().listen()`，RN 能用一份 JS 代码监听端口，但需要自行实现 HTTP 解析、二进制边界与生命周期。主选 `react-native-nitro-http-server`（Rust / Actix-web + Nitro Modules，双端支持、异步 handler、二进制响应、文件上传、ISC 许可证），把 HTTP 层交给库，TS 层只写协议；`react-native-tcp-socket` 作为备选，避免单一社区库锁死。
+
+RN 版本与工具链基线（<https://reactnative.dev/>、<https://reactnative.dev/blog/2026/02/11/react-native-0.84>）：
+
+| 项 | 值 |
+| --- | --- |
+| React Native | 0.88.1（模板生成时 `npm view react-native version` 返回值） |
+| React | 19.3.0 |
+| Node.js | ≥ 22.11（本机 22.22.2） |
+| Hermes | V1，0.84 起默认 |
+| 架构 | 0.82 起 New Architecture 为唯一架构，`newArchEnabled=false` 被忽略 |
+| JDK / Gradle | JDK 17 / Gradle 9.4.1（依 0.88 兼容矩阵） |
+| Android SDK | 模板默认 compileSdk 36 或 37，本机已装 android-34 与 android-37.0 |
+| 初始化命令 | `npx @react-native-community/cli@latest init`（旧 `react-native init` 已移除） |
+
+### 3.2 本地存储
+
+| 用途 | 方案 | 理由 |
+| --- | --- | --- |
+| 结构化数据 | `@op-engineering/op-sqlite`（JSI 同步 API，新架构兼容）为主；`expo-sqlite` 为备 | SQL 聚合便于统计；数据层统一封装在 `src/data/database/client.ts`，换绑定只改一个文件 |
+| 轻量设置 | `app_setting` 表（SQLite，与其他同步实体同源） | 更新检查 ETag、仓库信息、设备标识需要参与同步；`react-native-mmkv` 不作为当前实现的依赖 |
+| API Key | `react-native-keychain`（Android Keystore / iOS Keychain） | 不写入 SQLite，不写入同步日志 |
+| 原图、裁切图、PDF 页图 | `react-native-fs`，按 SHA-256 内容寻址存 App 私有目录 | DB 只存相对路径与哈希 |
+| 加密与摘要 | `react-native-quick-crypto`（PBKDF2 / AES-GCM / SHA-256） | 局域网配对与载荷加密、APK 校验 |
+
+`expo-sqlite` 的同步 API 在新架构下的历史兼容问题见 <https://github.com/badrusiddique/noor/blob/main/docs/decisions/0003-op-sqlite-primary-expo-sqlite-fallback.md>；本项目不依赖 Expo Go，使用裸 RN + 原生模块，避免自定义 Dev Client 的额外步骤。
+
+### 3.3 同步冲突策略
+
+| 方案 | 冲突处理 | 实现成本 | 适用 | 结论 |
+| --- | --- | --- | --- | --- |
+| **字段级 LWW + tombstone + 游标增量** | 每条记录带 `updated_at / modified_by_device_id / version`，冲突时取较新者 | 低 | 单用户、2–3 台设备、离线编辑少 | **已选** |
+| CRDT 操作日志 | 自动合并并发编辑 | 高，题干富文本合并规则难定义 | 多用户实时协同 | 不选 |
+| 整库覆盖 | 以时间戳新的库为准 | 最低 | 单向备份 | 不选，会丢数据 |
+| Couchbase Lite / Sync Gateway | 内置复制 | 中，但引入服务端或额外 SDK | 已有 Sync Gateway | 不选，违背无服务器约束 |
+
+LWW 的已知边界：两台设备同时编辑同一道题的同一字段，较新写入覆盖较旧写入，不保留双方内容。复习记录为 append-only，天然无冲突；图片不可变；三处例外在第 6.4 节写明。
+
+## 4. 分层架构
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│ 表现层  React Native 组件（Fabric → 原生视图）               │
+│ 手机单栏 / iPad 分栏 · 拍照录入 · 错题本 · 复习 · 设置 · 同步 │
+├─────────────────────────────────────────────────────────────┤
+│ 领域层  TypeScript use cases                                 │
+│ CapturePipeline · ProblemService · ReviewScheduler(SM-2)     │
+│ AiOrchestrator · StatisticsService · SyncEngine · Updater    │
+├─────────────────────────────────────────────────────────────┤
+│ 数据层                                                       │
+│ op-sqlite(SQLite) · AttachmentStore(文件) · Keychain(Key)     │
+│ SyncCursor / SyncOperationLog · AppSetting                     │
+├─────────────────────────────────────────────────────────────┤
+│ 原生能力层  TurboModules / Nitro Modules                      │
+│ 相机相册 · HTTP 监听(nitro) · NSD/Bonjour 发现                 │
+│ FileProvider/APK 安装 · 生命周期 · Keystore/Keychain          │
+├─────────────────────────────────────────────────────────────┤
+│ 外部依赖                                                     │
+│ 云端大模型(OpenAI 兼容) · GitHub Releases API                  │
+│ App Store Connect API(TestFlight，iPad 阶段)                  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+外部依赖不在数据存储路径上：AI 推理、Android 更新检查、iOS 构建上传。已入库数据的查阅、复习、统计完全离线；新题录入与 AI 解析需要联网。
+
+## 5. 仓库结构
+
+仓库名暂定 `error-workbench`，npm 包名 `error-workbench`。Android `applicationId` 与后续 iOS Bundle ID 暂用 `cn.example.errorworkbench`，需替换为自有域名后再发布（待确认项 1）。
+
+```
+error-workbench/
+├── index.js                        # RN 入口
+├── app.json
+├── App.tsx                         # 根组件，仅负责挂载 src/app/App
+├── src/
+│   ├── app/                        # 导航、主题、响应式布局
+│   ├── feature/
+│   │   ├── capture/                # 拍照、框选、云端识别校对
+│   │   ├── problem/                # 错题库、详情、筛选
+│   │   ├── review/                 # 复习队列、SM-2 排程
+│   │   ├── statistics/             # 统计（P1）
+│   │   ├── artificial_intelligence/# Provider 配置、Prompt 模板、云端客户端
+│   │   ├── synchronization/        # 发现、配对、协议、冲突合并
+│   │   ├── update/                 # Android 自更新、iPad 版本提示（占位）
+│   │   └── settings/
+│   ├── data/
+│   │   ├── database/               # client.ts、schema.ts、migrations、repository
+│   │   ├── attachment_store/
+│   │   └── secure_storage/
+│   └── platform/                   # 原生模块 TS 接口
+├── android/                        # 官方模板；追加 FileProvider、APK 安装模块、NSD
+├── ios/                            # 官方模板；iPad 阶段追加 Bonjour 与权限声明
+├── docs/
+│   ├── architecture-design.md      # 本文档
+│   ├── synchronization-protocol.md # 实现阶段补齐
+│   └── release-process.md          # 实现阶段补齐
+└── .github/workflows/
+    ├── verify.yml                  # PR：typecheck + lint + test
+    ├── release-android.yml         # tag：签名 APK → Release
+    └── release-ipados.yml          # iPad 阶段启用
+```
+
+命名规则：目录与模块名用完整单词，不用缩写；`artificial_intelligence` 不写 `ai`，`synchronization` 不写 `sync`，`visualization` 不写 `viz`。
+
+## 6. 关键机制
+
+### 6.1 数据模型
+
+全局主键用 UUIDv7（时间有序），所有可同步表带 `updated_at`、`modified_by_device_id`、`version`、`deleted_at`（墓碑）。
+
+| 实体 | 关键字段 | 同步策略 |
+| --- | --- | --- |
+| `subject` | id, name, grade, sort_order | 字段级 LWW |
+| `knowledge_point` | id, subject_id, parent_id, name, chapter | 字段级 LWW |
+| `problem` | id, stem_text, stem_latex, answer, analysis, source, difficulty, mastery_level, knowledge_point_ids | 字段级 LWW，题干为整体字段 |
+| `attachment` | sha256, relative_path, mime_type, width, height, source_type | 内容寻址、不可变，只增量补齐 |
+| `problem_attachment` | problem_id, sha256, bounding_box, page_index | 字段级 LWW |
+| `ai_result` | problem_id, error_cause, step_by_step_solution, knowledge_points, model_name, prompt_version | 按 problem_id 字段级 LWW |
+| `review_schedule` | problem_id, due_at, interval_days, repetition_count, ease_factor, last_reviewed_at | 字段级 LWW，复习动作优先 |
+| `review_attempt` | id, problem_id, is_correct, answered_at, device_id | append-only，不冲突 |
+| `generated_variation` | id, source_problem_id, stem_text, answer, analysis | append-only |
+| `ai_conversation` / `ai_message` | id, role, content, created_at | append-only，P1 |
+| `ai_provider_config` | id, provider_name, base_url, model_name, temperature, prompt_template, is_enabled | 配置同步；凭据分离 |
+| `ai_credential` | provider_id, encrypted_api_key | 存钥匙串；默认不参与同步 |
+| `app_setting` | key, value | 按 key 字段级 LWW |
+| `paired_device` | device_id, display_name, public_key_fingerprint, paired_at, last_synced_at | 本机数据，不同步 |
+| `sync_operation_log` | id, entity, entity_id, operation, occurred_at | 增量同步的游标依据 |
+| `schema_migration` | version, applied_at | 同步前版本协商 |
+
+### 6.2 录入流水线（全部云端）
+
+拍照/相册 → 图片压缩与裁切、多题框选 → 上传到云端多模态模型 → 返回结构化 JSON（题干、答案、分步解析、错因、知识点、难度）→ 人工校对 → 入库并生成首次复习排程。
+
+不做端上 OCR，不引入 ML Kit / Apple Vision，也不跑本地模型。识别、结构化、解题、讲评全部由云端模型完成。
+
+| 维度 | 云端多模态直接读图（已选） | 端上 OCR + 云端结构化 | 纯端上 |
+| --- | --- | --- | --- |
+| 中文与数学公式 | 高，可直接输出 LaTeX | 端上文字一般，公式靠模型还原 | 依赖模型，移动端不可行 |
+| 离线可用 | 不可 | 文字识别可离线，结构化仍需联网 | 可 |
+| 图片是否出设备 | 是 | 是 | 否 |
+| 包体积 | 最小 | 小 | 大，需模型分发 |
+| 单次成本 | 较高（图片 token） | 中等 | 无 |
+| 设备端依赖 | 相机 + 网络 | 相机 + OCR SDK + 网络 | 相机 + 推理运行时 |
+
+边界与代价必须写在设置页：**数据存储在本地，但每道题的原图与文字都会发往用户配置的第三方模型服务**。断网时不能录入新题，只能查阅与复习已入库内容。图片上传前压缩到可配置的长边上限（默认 1600px）并按 Provider 限制控制体积；请求失败保留原图与重试入口，不产生半条脏记录。
+
+### 6.3 AI 能力矩阵
+
+统一走 OpenAI 兼容接口，可配置 `base_url / model_name / api_key / temperature`，覆盖 DeepSeek、通义、OpenAI、Gemini（兼容层）以及自建的云端推理服务。所有调用都出设备。Prompt 模板作为可同步配置，带 `prompt_version` 便于追溯。
+
+| 能力 | 触发 | 输入 | 输出 | 落库 | 分期 |
+| --- | --- | --- | --- | --- | --- |
+| 题目结构化 | 拍照后 | 图片（可附人工补充文字） | 题干/答案/解析/知识点 JSON | `problem` + `ai_result` | Android 首期 |
+| 错因诊断 | 题目详情 | 题干 + 学生作答 | 错因分类 + 关键出错步骤 | `ai_result` | Android 首期 |
+| 分步解析 | 题目详情 | 题干 | 逐步推导 | `ai_result` | Android 首期 |
+| 知识点标注 | 结构化时 | 题干 + 知识点树 | 知识点 id 列表 | `problem_knowledge_point` | Android 首期 |
+| 讲解对话（流式） | 题目详情「继续问」 | 题目上下文 + 历史消息 | SSE 流式回答 | `ai_message` | P1 |
+| 举一反三 | 复习后 | 原题 + 错因 | 变式题 + 答案 | `generated_variation` | P1 |
+| 薄弱点总结 | 统计页 | 近 N 次复习记录 | 文本小结 | 不落库 | P1 |
+
+### 6.4 局域网同步（对等临时服务）
+
+拓扑只保留一种：任一端在前台点「开始同步」，临时监听端口并广播服务；另一端发现后连接、双向交换、完成后关闭服务。不做固定主机，不做局域网中继。代价是同步时两台设备都需处于前台。
+
+这一选择受平台约束：Apple 开发者技术支持明确回复，iOS 不支持后台常驻 HTTP 服务（<https://developer.apple.com/forums/thread/798468>）；App 进入后台约 30 秒后监听 socket 被挂起。`react-native-nitro-http-server` 提供 `ServerOptions.autoRestart`，回前台时用 TCP connect probe 检测并重建服务，正好覆盖 iPad 阶段这个行为；Android 首期仍按「进后台主动关闭、回前台按需重建」实现，不依赖后台保活。
+
+**服务端实现**：`react-native-nitro-http-server` 的 `ConfigServer.start(port, handler, config, { host: '0.0.0.0', autoRestart })` 返回实际监听端口，端口传 `0` 可自动分配；`stop()` 为异步，`autoRestart` 默认 `false`。`config` 每次启动都显式传 `request_timeout_secs: 120` 与 `max_body_size: 50 MB`，避免 sticky globals 沿用上一次的值。TS 层在同一个 handler 里按 `request.method + request.path` 分发协议端点，客户端用 `fetch` 直连对端 IP。
+
+该库的已知限制需要在代码里规避（<https://github.com/iwater/react-native-nitro-http-server>）：
+
+| 限制 | 规避方式 |
+| --- | --- |
+| 不直接支持 HTTPS | 载荷在应用层用 AES-GCM 加密，不依赖 TLS |
+| 多个 callback server 共享全局 handler，后启动者覆盖前者 | 全局只运行一个 `HttpServer` 实例 |
+| Node 兼容层 `body` 是 UTF-8 字符串，非 UTF-8 字节会损坏 | 附件走 `ArrayBuffer` 响应体或 `binaryBody`，不走字符串通道 |
+| 静态文件服务不支持 Range / ETag | 附件按哈希整块传输，自行分批与断点续传 |
+| `request_timeout_secs`（默认 30 秒）与 `max_body_size`（默认 100MB）是 sticky globals | 每次启动都显式传入期望值 |
+| `close()` 只启动 native stop 并立即返回 | 启动前 `await` 上一次 stop 完成 |
+| README 未写明 Nitro Modules 版本要求与是否强制新架构 | 接入前用真机跑一次最小启动/停止用例，列为 unknown 直到验证 |
+
+**发现**：服务类型 `_errorworkbench._tcp`。Android 用系统 NSD（`NsdManager`）配合 `MulticastLock`；iPad 阶段用 Bonjour，需在 `Info.plist` 声明 `NSLocalNetworkUsageDescription` 与 `NSBonjourServices`（只列实际使用的类型），优先调用系统 Bonjour API；自行发原始 multicast 需要 `com.apple.developer.networking.multicast` entitlement，需向 Apple 申请，不走这条路（<https://developer.apple.com/cn/documentation/technotes/tn3179-understanding-local-network-privacy>）。社区库 `react-native-zeroconf` 可统一双端发现逻辑。降级路径：手动输入 IP + 端口，用于路由器开启 AP 隔离或丢弃多播的场景。本地网络权限被拒时 iOS 会静默失败，UI 必须给出前往「设置 → 隐私与安全性 → 本地网络」的引导，不能只显示「未发现设备」。
+
+**配对与安全**：首次配对一端展示 6 位 PIN 与二维码（含 IP、端口、设备指纹），另一端扫码或输入 PIN；用 PBKDF2 从 PIN 派生会话密钥，载荷 AES-GCM 加密；配对后签发有时效的 token，`paired_device` 记录指纹。局域网不等于可信网络，不做明文裸 HTTP。AndroidManifest 声明 `android:usesCleartextTraffic="true"` 以允许局域网 HTTP；该库不直接支持 HTTPS，机密性完全依赖应用层加密，端点路径、IP 与流量大小仍是明文。
+
+**协议端点**：`GET /capabilities`（schema version、设备信息）、`POST /pair`、`POST /pull`（带 `since_cursor`）、`POST /push`（批量变更）、`GET /attachment/{sha256}`、`POST /attachment`。同步前先比对 `schema_migration.version`，版本不一致直接拒绝并提示两端升级，避免新旧表结构互相写入。
+
+**冲突与完整性**：字段级 LWW 以 `(updated_at, modified_by_device_id)` 比较，设备 id 作为时钟相同情况下的确定性打破平局；`deleted_at` 墓碑保留 90 天；`review_attempt` 与 `generated_variation` 为 append-only；附件按哈希补齐、不可覆盖。每次同步前对 SQLite 做一次本地快照备份，失败可回滚；所有变更幂等，支持断点续传。
+
+**AI 配置同步范围**：`base_url`、`model_name`、温度、Prompt 模板、启用状态默认同步；API Key 默认不同步。用户显式勾选「同步凭据」后，凭据用配对会话密钥加密传输，落到对端钥匙串。绝不写入 SQLite 或同步日志。
+
+**已知风险**：WiFi AP 隔离 / 访客网络导致互相不可见；多播被路由器丢弃；IPv4/IPv6 双栈地址选择；设备时钟漂移影响 LWW（用同步时的服务端时间做偏移校正）；大图片首次同步耗时，需要进度与取消；两端 App 版本不同导致 schema 不一致；`react-native-nitro-http-server` 为较新的社区库（README 记录 1.9.0 与 Unreleased 变更），需真机验证 Android 启动、二进制响应与后台恢复。
+
+### 6.5 Android 自更新
+
+**构建**：tag `v*` 触发 `release-android.yml`，在 `ubuntu-latest` 上装 Node 22 与 JDK 17，`npm ci`，用仓库 Secrets 中的固定 release keystore 配置 `android/app/build.gradle` 的 signingConfig，执行 `./gradlew assembleRelease`（RN 的 JS bundle 由 Gradle 任务自动打包进 APK）。产出 `error-workbench-<version>.apk`、SHA-256 校验文件、`version.json`（`versionCode`、`versionName`、`tag`、APK 下载地址、校验值），一并附到 GitHub Release。`versionCode` 由 tag 或 Actions run number 生成，必须严格递增。
+
+**检查**：前台冷启动与手动触发，最多每 12 小时一次；请求 `GET /repos/{owner}/{repo}/releases/latest`，携带 `If-None-Match`（ETag）做条件请求，并用 `X-GitHub-Api-Version` 固定 API 版本。公开仓库未认证请求限流为 60 次/小时、按 IP 计（<https://docs.github.com/zh/github-ae@latest/rest/overview/rate-limits-for-the-rest-api>），因此需要缓存与频率上限；不要在每个页面都检查。403/429 时显示「检查失败」而非「已是最新版」。
+
+**下载与安装**：APK 下载到 `getExternalFilesDir('update')`（Android 10+ 无需存储权限，卸载自动清理）；校验 SHA-256 与 `versionCode`；AndroidManifest 声明 `REQUEST_INSTALL_PACKAGES`，用 `FileProvider`（`exported=false`，authority 与 applicationId 一致）生成 `content://` URI，`ACTION_VIEW` + `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION` 唤起系统安装器；Android 8.0+ 需引导用户授予「安装未知应用」。安装动作由 `src/platform/` 下的 Android 原生模块暴露给 TS。失败降级为跳转 Release 页面手动下载。
+
+**硬约束**：更新包必须与已安装版本使用同一签名证书，否则覆盖安装失败。调试包与正式包签名不同，不能直接覆盖；更换 keystore 意味着设备必须卸载重装，本地数据会丢失。keystore 与密码只能放 GitHub Secrets，不入库。
+
+### 6.6 iPad 分发与更新（后续阶段）
+
+iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect。链路：tag `v*` 触发 `release-ipados.yml`，在 `macos-15` runner 上用 Xcode 归档 RN 工程 → `xcodebuild -exportArchive`（method `app-store-connect`）→ 用 App Store Connect API Key 上传 TestFlight（`apple-actions/upload-testflight-build` 或 fastlane pilot）。签名证书与描述文件通过 fastlane match 或手动导入，材料放 Secrets。
+
+| 约束 | 数值/要求 | 影响 |
+| --- | --- | --- |
+| 内部测试人数 | 最多 100 名 App Store Connect 成员，构建上传即可测，无需 Beta 审核 | 自用分发足够 |
+| 外部测试人数 | 最多 10,000 人，公开链接或邮件邀请 | 首个构建需 Beta App Review，后续同版本构建通常免复审 |
+| 构建有效期 | 上传起 90 天，过期后已装版本无法打开 | 需保持发版节奏，建议不超过 60 天出一个新构建 |
+| 构建号 | `CFBundleVersion` 必须严格递增，重复会被丢弃 | 用 `git rev-list --count HEAD` 或 Actions run number 生成 |
+| 最低系统 | iPadOS 16 或更高（TestFlight 要求） | 目标设备需确认 |
+| 账号 | Apple Developer Program 付费账号 + App Store Connect API Key | 没有账号则该链路无法实现 |
+
+来源：<https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/>、<https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/>、<https://testflight.apple.com/>。
+
+**App 内不做 iOS 自更新**：TestFlight 应用自身会推送新构建，测试者可开启自动更新。App 内只显示当前版本与「打开 TestFlight」入口，避免与 Android 逻辑共用导致误导。构建处理卡住时常见原因是出口合规（`ITSAppUsesNonExemptEncryption`）或隐私清单缺失，上传前在 `Info.plist` 配置好。
+
+**CI 成本**：公开仓库在 GitHub 标准托管 runner 上 Actions 免费且不计量，包括 macOS runner；私有仓库 macOS 按约 10 倍系数消耗额度（2026 年单价约 $0.062/min）。因此仓库保持公开可直接消除构建成本（<https://cicdpipelinecost.com/github-actions-pricing>）。
+
+### 6.7 两端更新链路对比
+
+| 环节 | Android（首期实现） | iPad（后续阶段） |
+| --- | --- | --- |
+| 产物 | 签名 APK | 签名 IPA |
+| 承载 | 仓库 Releases | App Store Connect / TestFlight |
+| 触发 | 打 tag，GitHub Actions | 打 tag，同一条流水线的 macOS job |
+| 客户端检查 | App 内调用 GitHub Releases API | 无，由 TestFlight 推送 |
+| 安装动作 | App 内下载 → 系统安装器 | 测试者在 TestFlight 中点更新 |
+| 用户前置条件 | 授予「安装未知应用」 | 接受 TestFlight 邀请，安装 TestFlight App |
+| 有效期 | 无 | 每个构建 90 天 |
+| 关键失败点 | 签名不一致、未知来源权限、API 限流 | 构建号未递增、90 天过期、签名材料失效 |
+
+## 7. 功能清单与分期
+
+| 分期 | 功能 | 说明 | 验收标准 |
+| --- | --- | --- | --- |
+| Android 首期 | 官方 RN 项目骨架与 CI | 裸 RN 0.88.1 + TypeScript + Gradle 签名配置 | `npm ci`、`tsc --noEmit`、`assembleRelease` 通过 |
+| Android 首期 | 拍照/相册录入、多题手动框选 | 单题与整页裁切 | 拍照 → 云端识别 → 校对 → 入库闭环 |
+| Android 首期 | 云端识别与人工校对 | 题干、答案可编辑，公式 LaTeX | 修改后入库内容与编辑一致 |
+| Android 首期 | 错题库与筛选 | 学科、知识点、掌握度、待复习 | 千条量级列表滚动无明显掉帧 |
+| Android 首期 | 题目详情 | 题干、答案、分步解析、知识点、原图 | 手机窄屏可用 |
+| Android 首期 | 复习队列 | SM-2 简化排程、重做判定 | 到期题目准时进入今日队列 |
+| Android 首期 | 局域网同步（临时服务） | 发现、配对、数据 + AI 配置同步、冲突合并 | 两端前台同步后记录数与附件哈希一致 |
+| Android 首期 | Provider 配置 | base_url、模型、温度、Prompt 模板、Key 存钥匙串 | 配置可同步，Key 默认不同步 |
+| Android 首期 | Android 自更新 | 检查、下载、校验、安装、降级 | 真机完成一次低版本→高版本覆盖升级且数据保留 |
+| Android 首期 | 本地备份导出/导入 | DB + 附件打包为 zip | 无账号体系下，导出包可在新设备完整恢复 |
+| iPad 阶段 | 大屏分栏、Apple Pencil、Bonjour、TestFlight 构建 | 同一份 TS 代码 + iOS 原生能力 | 测试者能在 TestFlight 收到并安装，两端可同步 |
+| P1 | 举一反三变式题 | 云端生成 + 作答记录 | 生成结果可关联原题 |
+| P1 | 统计 Dashboard | 学科/知识点/时间维度正确率 | 数据与 `review_attempt` 聚合结果一致 |
+| P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 |
+| P1 | 自动题界识别、bbox 叠图 | 云端模型判题界 | 多题试卷一次录入 |
+| P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX |
+| P2 | PDF 导入、手写擦除 | 需云端模型 | — |
+| P2 | Apple Pencil 手写批注 | 原图叠加笔迹 | — |
+| P2 | 桌面端（可选） | 同一份 TypeScript 数据层 | — |
+
+## 8. 风险与硬约束
+
+| 约束 | 影响 | 缓解 |
+| --- | --- | --- |
+| iOS 不支持后台常驻 HTTP 服务 | 同步不能「后台自动完成」 | 前台同步；`autoRestart` 回前台重建；进后台主动关闭 |
+| iOS 本地网络权限 + Bonjour 声明 | 未声明会被静默拒绝 | `Info.plist` 声明 + 系统 Bonjour + 权限引导文案 + 手动 IP 降级 |
+| `react-native-nitro-http-server` 较新，README 未写明 Nitro 版本要求与新架构要求 | 可能与 RN 0.88 的兼容矩阵不匹配 | 接入前跑真机最小用例；备选 `react-native-tcp-socket` 自行实现 HTTP 层 |
+| RN 版本兼容面广 | 升级 RN 时原生模块可能集体失效 | 锁版本、CI 固定 Node/JDK、`verify.yml` 覆盖依赖解析 |
+| 全部 AI 走云端 | 断网不能录入新题；题目图片出设备；按图片 token 计费 | 设置页明确提示；压缩长边；失败保留原图与重试；已入库内容离线可用 |
+| TestFlight 90 天过期 | 过期后 App 打不开 | 固定发版节奏，CI 每次合并主干产出构建 |
+| 需要 Apple Developer 付费账号与签名材料 | 没有账号则 iPad 链路无法落地 | 先交付 Android 闭环，iOS 账号就绪后接 CI |
+| Android 签名一致性 | 换 keystore 需卸载重装，数据丢失 | keystore 入 Secrets 并备份；提供本地导出 |
+| GitHub API 未认证 60 次/小时 | 频繁检查被限流 | ETag 条件请求、12 小时间隔、错误状态与「无更新」区分 |
+| 参考项目 AGPL-3.0 | 复制代码会触发同许可证开源义务 | 只借鉴功能设计，不复制代码；本项目许可证待确认 |
+| 无账号、无云端备份 | 设备丢失即数据丢失 | 首期提供完整导出/导入；同步本身构成第二份副本 |
+| iPad 目标系统版本、设备型号 | TestFlight 要求 iPadOS 16+ | 待确认项 1 |
+
+## 9. 待确认清单
+
+1. **标识与设备**：仓库名、`applicationId` / Bundle ID（需自有域名，当前占位 `cn.example.errorworkbench`）、最低 Android 版本与目标机型；iPad 阶段的目标 iPadOS 版本与型号。
+2. **许可证**：建议 MIT 或 Apache-2.0；若希望与参考项目一致则用 AGPL-3.0，需接受其开源义务。
+3. **首发功能范围**：第 7 节「Android 首期」是否全做，特别是「本地备份导出/导入」与「多题手动框选」是否算首期必做。
+4. **云端模型**：默认 Provider 与模型（影响 Prompt 模板与图片体积上限）、是否多 Provider 同时启用。
+5. **冲突策略**：接受 LWW「较新写入覆盖较旧写入」，还是要求保留双方编辑（需改 CRDT，成本显著上升）。
+
+## 10. 参考来源
+
+- 智卷：<https://github.com/xiaozhejiya/error_correction>
+- 错题台：<https://cuotitai.com/>
+- Apple 本地网络隐私 TN3179：<https://developer.apple.com/cn/documentation/technotes/tn3179-understanding-local-network-privacy>
+- Apple DTS 关于后台 HTTP 服务：<https://developer.apple.com/forums/thread/798468>
+- `react-native-nitro-http-server`（双端 HTTP 服务、API 与已知限制）：<https://github.com/iwater/react-native-nitro-http-server>
+- `react-native-tcp-socket`（RN 双端 TCP 监听能力）：<https://github.com/ancon-labs/react-native-tcp-socket>
+- React Native 版本兼容矩阵：<https://reactnative.dev/>
+- React Native 0.84（Hermes V1 默认、Node 22 最低）：<https://reactnative.dev/blog/2026/02/11/react-native-0.84>
+- React Native 0.82（新架构成为唯一架构）：<https://reactnative.dev/blog/2025/10/08/react-native-0.82>
+- React Native 新架构说明（JSI 取代异步桥接）：<https://reactnative.dev/docs/the-new-architecture/landing-page>
+- React Native 渲染管线（Host View Tree）：<https://reactnative.dev/architecture/render-pipeline>
+- `op-sqlite` 与 `expo-sqlite` 选型记录：<https://github.com/badrusiddique/noor/blob/main/docs/decisions/0003-op-sqlite-primary-expo-sqlite-fallback.md>
+- TestFlight 概览：<https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/>
+- TestFlight 内部测试：<https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/>
+- TestFlight 测试者要求：<https://testflight.apple.com/>
+- GitHub REST API 速率限制：<https://docs.github.com/zh/github-ae@latest/rest/overview/rate-limits-for-the-rest-api>
+- GitHub Actions 计费与公开仓库免费额度：<https://cicdpipelinecost.com/github-actions-pricing>
+- GitHub Actions iOS CI 到 TestFlight 流程：<https://techconcepts.org/blog/github-actions-ios>
+- Android 应用内更新（FileProvider / 权限 / 签名）：<https://blog.gitcode.com/be201e384947a58a30192db8f4a06a25.html>
