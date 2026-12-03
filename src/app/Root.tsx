@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import {
+  initialWindowMetrics,
+  SafeAreaProvider,
+} from 'react-native-safe-area-context';
 import WorkbenchApp from './App';
+import { applicationStyles } from './styles';
 import { FatalErrorScreen } from './FatalErrorScreen';
 import StartupErrorBoundary from './StartupErrorBoundary';
 import {
@@ -38,9 +43,15 @@ export default function Root() {
     );
   }
 
+  // SafeAreaProvider 放在 ErrorBoundary 内：它若加载失败仍会落到诊断页。
+  // fatal 分支不经过 Provider，保证诊断页在任何原生组件异常下都零依赖可渲染。
   return (
     <StartupErrorBoundary key={attempt}>
-      <WorkbenchApp />
+      <SafeAreaProvider
+        initialMetrics={initialWindowMetrics}
+        style={applicationStyles.container}>
+        <WorkbenchApp />
+      </SafeAreaProvider>
     </StartupErrorBoundary>
   );
 }

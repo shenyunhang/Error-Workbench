@@ -410,6 +410,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **发布边界**：改完形状先跑生成脚本，确认五档 `mipmap-*` 图标、品牌 PNG、`logo.svg` 和预览页内嵌图一起变更后提交，再在 main 的最新提交上打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，tag 若落后于 main，产出的 APK 会带旧图标。`GET /releases/latest` 只返回非 draft、非 prerelease 的 Release，资产上传完成前可能仍指向上一版；发布后应同时核对 `/releases/latest`、`/releases/tags/{tag}` 与 `releases/download/{tag}/version.json`。
 
+**安全区与状态栏**：Android 15+ / `targetSdk 36` 强制 edge-to-edge，内容默认绘制到状态栏与系统导航栏下面，`android:statusBarColor`、`setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留空间。`Root.tsx` 在 `StartupErrorBoundary` 内放 `SafeAreaProvider`（`initialMetrics={initialWindowMetrics}`、`style=applicationStyles.container`），`App.tsx` 根容器换成 `react-native-safe-area-context` 的 `SafeAreaView` 并显式 `edges={['top','right','bottom','left']}`；`RNCSafeAreaView` 从 `WindowInsets` 施加 padding，顶部让品牌头避开状态栏、底部让五项导航避开系统手势条。`StatusBar barStyle` 按 `useColorScheme()` 在 `light-content` / `dark-content` 间切换，状态栏区域的背景由根容器 `palette.background` 填充。`react-native` 内置 `SafeAreaView` 只在 iOS 生效，Android 上是普通 `View`。`FatalErrorScreen` 不经过 Provider、不 import 第三方原生模块，用 `StatusBar.currentHeight`（Android）做纯 JS 顶部留白，保证原生组件异常时诊断页仍可读。`__tests__/safeAreaLayout.test.ts` 锁住这些边界。
+
 ## 7. 功能清单与分期
 
 | 分期 | 功能 | 说明 | 验收标准 | 状态 |
@@ -434,6 +436,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、重画题界 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算 | 已实现；真机多题试卷校准仍待实拍验证 |
 | P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、失败不再二次请求 | 取消后立即返回，超时不翻倍等待 | 已实现 |
 | Android 首期 | 产品级界面与品牌 | 设计令牌、组件库、首页与统计页信息架构、五项底部导航、语义状态卡与正确率进度条 | 深浅色两套色板，typecheck / lint / 测试通过，静态预览页与 App 五个 tab 视觉一致 | 已实现 |
+| Android 首期 | Android edge-to-edge 安全区 | `SafeAreaProvider` + `RNCSafeAreaView` 处理上下左右 inset，状态栏图标配色跟随主题，诊断页纯 JS 兜底 | Android 15+ 真机品牌头不被状态栏遮挡，底部导航避开系统手势条 | 已实现；真机待复核 |
 | Android 首期 | App Logo 与启动图标 | 矢量源稿、五档密度 PNG、adaptive icon、中文应用名 | 启动器显示新图标，覆盖升级保留本地数据 | 已实现；真机图标显示待确认 |
 | P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX | 已实现 |
 | P1 | 同步前 SQLite 自动快照 | 每次同步前本机快照 | 同步异常可回滚 | 未实现；改用设置页手动导出备份 |

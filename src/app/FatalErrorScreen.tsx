@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Platform,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -21,9 +23,13 @@ interface FatalErrorScreenProps {
 }
 
 /**
- * 只依赖 react-native、fatalError 与零依赖的 theme 常量，不 import 任何业务模块或原生模块，
- * 因此 bundle 其它部分加载失败时它一定还能渲染。配色与其它页面共用同一套 palette。
+ * 只依赖 react-native 核心、fatalError 与零依赖的 theme 常量，不 import 任何业务模块或
+ * 第三方原生模块，因此 bundle 其它部分加载失败时它一定还能渲染。配色与其它页面共用同一套 palette。
+ * Android 15+ 强制 edge-to-edge，诊断页用 react-native 自带的 StatusBar.currentHeight 做纯 JS
+ * 顶部留白，不依赖 SafeAreaProvider 是否已注册。
  */
+const STATUS_BAR_TOP_INSET =
+  Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0;
 export function FatalErrorScreen({ record, onRetry }: FatalErrorScreenProps) {
   const isDarkMode = useColorScheme() === 'dark';
   const palette = resolvePalette(isDarkMode);
@@ -34,7 +40,10 @@ export function FatalErrorScreen({ record, onRetry }: FatalErrorScreenProps) {
 
   return (
     <ScrollView
-      style={[styles.container, { backgroundColor: background }]}
+      style={[
+        styles.container,
+        { backgroundColor: background, paddingTop: STATUS_BAR_TOP_INSET },
+      ]}
       contentContainerStyle={styles.content}>
       <Text style={[styles.title, { color: foreground }]}>
         应用遇到问题，但没有强制关闭

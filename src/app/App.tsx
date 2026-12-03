@@ -1,12 +1,13 @@
 /* eslint-disable react-native/no-inline-styles -- 全局提示条与导航选中态随主题色动态着色。 */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  SafeAreaView,
+  StatusBar,
   Text,
   TouchableOpacity,
   useColorScheme,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { initializeDatabase } from '../data/database/migrations';
 import {
   captureAndStoreAllProblems,
@@ -339,10 +340,12 @@ export default function WorkbenchApp() {
 
   return (
     <SafeAreaView
+      edges={['top', 'right', 'bottom', 'left']}
       style={[
         applicationStyles.container,
         { backgroundColor: palette.background },
       ]}>
+      <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       {initializationError !== null ? (
         <MessageText isDarkMode={isDarkMode} tone="error">
           {initializationError}

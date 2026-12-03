@@ -57,6 +57,8 @@ npm run android
 
 首页为品牌头 + 拍照主 CTA + 四格统计 + 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息；统计页用四格指标卡（累计作答、累计答对、总正确率、涉及题目）+ 语义色 pill 与进度条展示知识点、难度与最近 14 天的正确率，导出与薄弱点总结保留在同一页。底部导航五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步入口收进设置页。`docs/ui-preview.html` 是四屏静态预览，直接用浏览器打开即可查看，不需要编译 App。
 
+Android 15+ 强制 edge-to-edge，内容默认画到状态栏下面。根布局用 `react-native-safe-area-context` 的 `SafeAreaProvider` + `SafeAreaView` 处理上下左右 inset（顶部避开状态栏、底部避开系统手势条），`StatusBar` 的图标配色跟随系统深浅色；诊断页不依赖这个原生组件，用 `react-native` 自带的 `StatusBar.currentHeight` 做纯 JS 顶部留白。`react-native` 内置的 `SafeAreaView` 在 Android 上只是普通 `View`，不能替代。
+
 品牌标记是紫色渐变圆角底 + 打开的书 + 绿色对勾徽章 + 黄色星芒：
 
 | 资源 | 位置 |
@@ -117,6 +119,7 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 - 附件走加密 JSON 的 base64 通道，单次同步最多补齐 200 个附件；同步前的 SQLite 自动快照尚未实现，请先从设置页导出备份。
 - Android 不允许静默安装：自动更新的终点是校验通过后唤起系统安装器，仍需在系统弹窗里确认。更新包须与已装版本使用同一签名；首个版本由仓库内公开的 `debug.keystore` 签名，后续若切换正式 keystore 会导致旧版本无法覆盖升级、必须卸载重装且本地数据丢失。
 - 发版 tag 必须打在 main 的最新提交上；品牌形状改动后先跑 `python scripts/generate_brand_assets.py` 重新生成全部图标，再提交、打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，`/releases/latest` 只认非 draft / 非 prerelease 的 Release，发布途中查询可能读到旧结果，等资产上传完成再验。
+- Android 15+ / `targetSdk 36` 强制 edge-to-edge，`android:statusBarColor` 与 `setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留状态栏空间；状态栏区域背景由根容器绘制，图标颜色由 `StatusBar barStyle` 设置。安全区失效时表现为品牌头被状态栏图标压住，回归约束见 `__tests__/safeAreaLayout.test.ts`。
 - `react-native-quick-crypto` 的 base64 依赖由 `src/platform/base64.ts` 纯 JS 实现替代（Metro 与 Jest 同步重定向），加密仍走 Nitro 原生模块；大附件 base64 转换会比 C++ 实现慢。
 - 数据库当前是 schema 3。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，依赖新列的索引在迁移之后才创建；升级安装不需要导数据。同步协议要求两端 `schemaVersion` 一致，混用不同版本 App 会被拒绝同步，请把两端都升级。schema 1 / 2 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前给旧 `problem` 记录补上两列默认值。
 
