@@ -40,9 +40,31 @@ class UpdateDownloadManagerModule(
         promise: Promise,
     ) {
         try {
-            val baseDirectory = reactContext.getExternalFilesDir(null)
+            // setDestinationInExternalFilesDir 会把 subPath 整体当作一个 path segment
+            // 交给 Uri.withAppendedPath，里面的 '/' 会被编码成 %2F。因此把目录交给
+            // dirType，subPath 只放文件名：<external files>/update/<apk> 正好等于
+            // RNFS.ExternalDirectoryPath/update/<apk>。
+            val separatorIndex = destinationSubPath.indexOf('/')
+            if (
+                separatorIndex <= 0 ||
+                separatorIndex != destinationSubPath.lastIndexOf('/')
+            ) {
+                promise.reject("DOWNLOAD_ENQUEUE_FAILED", "下载目标路径不合法")
+                return
+            }
+            val subdirectory = destinationSubPath.substring(0, separatorIndex)
+            val fileName = destinationSubPath.substring(separatorIndex + 1)
+            if (
+                subdirectory.contains("..") ||
+                fileName.contains("..") ||
+                !fileName.endsWith(".apk")
+            ) {
+                promise.reject("DOWNLOAD_ENQUEUE_FAILED", "下载目标文件名不合法")
+                return
+            }
+            val destinationDirectory = reactContext.getExternalFilesDir(subdirectory)
                 ?: throw IllegalStateException("外部专属目录不可用")
-            val destination = File(baseDirectory, destinationSubPath)
+            val destination = File(destinationDirectory, fileName)
             destination.parentFile?.mkdirs()
             if (destination.exists() && !destination.delete()) {
                 promise.reject("DOWNLOAD_ENQUEUE_FAILED", "无法替换旧更新包")
@@ -66,7 +88,7 @@ class UpdateDownloadManagerModule(
                             DownloadManager.Request.NETWORK_MOBILE,
                     )
                 }
-                setDestinationInExternalFilesDir(reactContext, null, destinationSubPath)
+                setDestinationInExternalFilesDir(reactContext, subdirectory, fileName)
             }
             promise.resolve(systemDownloadManager().enqueue(request).toDouble())
         } catch (error: Exception) {
