@@ -20,6 +20,11 @@ export interface SynchronizedEntityDefinition {
 export const SYNCHRONIZED_ENTITY_DEFINITIONS: readonly SynchronizedEntityDefinition[] =
   [
     {
+      entityName: TABLE_NAMES.student,
+      identifierColumns: ['id'],
+      fieldColumns: ['id', 'name', 'grade', 'note'],
+    },
+    {
       entityName: TABLE_NAMES.subject,
       identifierColumns: ['id'],
       fieldColumns: ['id', 'name', 'grade', 'sort_order'],
@@ -44,6 +49,8 @@ export const SYNCHRONIZED_ENTITY_DEFINITIONS: readonly SynchronizedEntityDefinit
         'knowledge_point_ids',
         'parent_problem_id',
         'is_group',
+        'subject_id',
+        'student_id',
       ],
     },
     {

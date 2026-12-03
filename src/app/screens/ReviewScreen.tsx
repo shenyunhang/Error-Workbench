@@ -13,6 +13,7 @@ import {
   StatusLine,
   usePalette,
 } from '../components';
+import { useDimensions } from '../DimensionContext';
 import { applicationStyles } from '../styles';
 
 interface ReviewScreenProps {
@@ -36,21 +37,22 @@ export default function ReviewScreen({
   onOpenDetail,
 }: ReviewScreenProps) {
   const palette = usePalette(isDarkMode);
+  const { selection, profilesVersion } = useDimensions();
   const [queue, setQueue] = useState<ProblemRecord[]>([]);
   const [showAnswer, setShowAnswer] = useState(false);
   const [tally, setTally] = useState<SessionTally>({ correct: 0, incorrect: 0 });
 
   const refresh = useCallback(() => {
     try {
-      setQueue(listDueReviewProblems(Date.now(), 100));
+      setQueue(listDueReviewProblems(Date.now(), 100, selection));
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取复习队列失败');
     }
-  }, [onMessage]);
+  }, [onMessage, selection]);
 
   useEffect(() => {
     refresh();
-  }, [refresh, refreshVersion]);
+  }, [refresh, refreshVersion, profilesVersion]);
 
   const handleAnswer = useCallback(
     (isCorrect: boolean) => {

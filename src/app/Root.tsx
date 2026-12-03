@@ -4,6 +4,7 @@ import {
   SafeAreaProvider,
 } from 'react-native-safe-area-context';
 import WorkbenchApp from './App';
+import { DimensionProvider } from './DimensionContext';
 import { applicationStyles } from './styles';
 import { FatalErrorScreen } from './FatalErrorScreen';
 import StartupErrorBoundary from './StartupErrorBoundary';
@@ -50,7 +51,9 @@ export default function Root() {
       <SafeAreaProvider
         initialMetrics={initialWindowMetrics}
         style={applicationStyles.container}>
-        <WorkbenchApp />
+        <DimensionProvider>
+          <WorkbenchApp />
+        </DimensionProvider>
       </SafeAreaProvider>
     </StartupErrorBoundary>
   );

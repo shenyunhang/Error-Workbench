@@ -14,7 +14,12 @@ import {
   TextField,
   usePalette,
 } from '../components';
+import { useDimensions } from '../DimensionContext';
 import { applicationStyles } from '../styles';
+import {
+  UNCLASSIFIED_STUDENT_LABEL,
+  UNCLASSIFIED_SUBJECT_LABEL,
+} from '../../feature/dimensions/dimensionConstants';
 
 export type LibraryFilter = 'all' | 'due' | 'weak' | 'mastered';
 
@@ -91,6 +96,16 @@ function ProblemCard({
           {isDue ? (
             <Pill label="今日待复习" tone="danger" isDarkMode={isDarkMode} />
           ) : null}
+          <Pill
+            label={problem.subject_name ?? UNCLASSIFIED_SUBJECT_LABEL}
+            tone="info"
+            isDarkMode={isDarkMode}
+          />
+          <Pill
+            label={problem.student_name ?? UNCLASSIFIED_STUDENT_LABEL}
+            tone="neutral"
+            isDarkMode={isDarkMode}
+          />
         </View>
         <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
           {formatTimestamp(problem.updated_at)}
@@ -136,6 +151,7 @@ export default function LibraryScreen({
   onMessage,
 }: LibraryScreenProps) {
   const palette = usePalette(isDarkMode);
+  const { selection, profilesVersion } = useDimensions();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [includeGroups, setIncludeGroups] = useState(false);
@@ -147,6 +163,7 @@ export default function LibraryScreen({
       dueOnly: filter === 'due',
       limit: 200,
       includeGroups,
+      dimension: selection,
     };
     if (filter === 'weak') {
       searchFilters.masteryLevel = 0;
@@ -159,11 +176,11 @@ export default function LibraryScreen({
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取错题库失败');
     }
-  }, [filter, includeGroups, onMessage, query]);
+  }, [filter, includeGroups, onMessage, query, selection]);
 
   useEffect(() => {
     refresh();
-  }, [refresh, refreshVersion]);
+  }, [refresh, refreshVersion, profilesVersion]);
 
   return (
     <ScrollView

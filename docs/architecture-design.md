@@ -152,12 +152,16 @@ error-workbench/
 ├── metro.config.js                 # 模块解析；重定向 quick-base64 到纯 JS 替身
 ├── src/
 │   ├── app/                        # 导航、主题、响应式布局、启动保护
-│   │   ├── Root.tsx               # 全局异常订阅 + ErrorBoundary
+│   │   ├── Root.tsx               # 全局异常订阅 + ErrorBoundary + DimensionProvider
 │   │   ├── fatalError.ts          # 启动期异常记录（无原生依赖）
 │   │   ├── FatalErrorScreen.tsx   # 诊断页与兜底根组件
 │   │   ├── StartupErrorBoundary.tsx
 │   │   ├── PermissionCenter.tsx   # 权限状态与系统设置引导
+│   │   ├── DimensionContext.tsx   # 当前学生/学科、档案列表、录入归属
+│   │   ├── DimensionFilterBar.tsx # 四个主 tab 共用的维度筛选条
+│   │   ├── DimensionAssignmentPicker.tsx
 │   ├── feature/
+│   │   ├── dimensions/             # 维度常量、SQL 条件、默认档案、档案 CRUD
 │   │   ├── capture/                # 拍照、框选、云端识别校对
 │   │   ├── problem/                # 错题库、详情、筛选
 │   │   ├── review/                 # 复习队列、SM-2 排程
@@ -196,9 +200,10 @@ error-workbench/
 
 | 实体 | 关键字段 | 同步策略 |
 | --- | --- | --- |
-| `subject` | id, name, grade, sort_order | 字段级 LWW |
+| `student` | id, name, grade, note | 字段级 LWW，v4 新增；固定标识 `default-student` |
+| `subject` | id, name, grade, sort_order | 字段级 LWW，v4 起写入九门内置学科 |
 | `knowledge_point` | id, subject_id, parent_id, name, chapter | 字段级 LWW |
-| `problem` | id, stem_text, stem_latex, answer, analysis, source, difficulty, mastery_level, knowledge_point_ids | 字段级 LWW，题干为整体字段 |
+| `problem` | id, stem_text, stem_latex, answer, analysis, source, difficulty, mastery_level, knowledge_point_ids, parent_problem_id, is_group, subject_id, student_id | 字段级 LWW，题干为整体字段；v3 两级结构，v4 学科/学生归属 |
 | `attachment` | sha256, relative_path, mime_type, width, height, source_type | 内容寻址、不可变，只增量补齐 |
 | `problem_attachment` | problem_id, sha256, bounding_box, page_index | 字段级 LWW |
 | `ai_result` | problem_id, error_cause, step_by_step_solution, knowledge_points, model_name, prompt_version | 按 problem_id 字段级 LWW |
@@ -366,7 +371,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **流式对话**：RN 的 `fetch` 不暴露 `ReadableStream`，`streamingClient.ts` 改用 `XMLHttpRequest`；设置 `onreadystatechange` 会让 RN 启用 `didReceiveNetworkIncrementalData`，`readyState === 3` 时 `responseText` 持续累加。`streamingChat.ts` 负责切 SSE 事件、抽 `delta.content`，并兼容服务端忽略 `stream:true` 时直接返回完整 JSON 的降级。会话按题目上下文绑定并持久化，可恢复历史、停止生成，中断时已生成文字作为一条助手消息保留。
 
-**导出与题界**：`export/markdown.ts` 按知识点/难度/来源分组输出 LaTeX 公式块与原图引用，`markdownExporter.ts` 把引用到的附件复制到同级 `attachments/` 目录。`capture/boundingBox.ts` 把题界坐标统一夹在 0..1 并保证框不越出图片，校对页提供 0.01 步长微调、整页重置与清除。
+**导出与题界**：`export/markdown.ts` 按知识点/难度/来源/大题/学科/学生分组输出 LaTeX 公式块与原图引用（v4 起题面写明学科与学生，缺省输出「未分类学科」「未分配学生」），`markdownExporter.ts` 把引用到的附件复制到同级 `attachments/` 目录并按当前划分限定导出范围。`capture/boundingBox.ts` 把题界坐标统一夹在 0..1 并保证框不越出图片，校对页提供 0.01 步长微调、整页重置与清除。
 
 ### 6.10 整页录入粒度、拆分兜底与 schema 3
 
@@ -376,7 +381,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **自动拆分兜底**：`capture/problemSplitting.ts` 是纯逻辑层。云端仍返回「看词语，写拼音（错题）：站立；木头；组词」时，`extractProblemItems()` 取冒号前部分作为共同前缀，按分号、编号行、换行切出并列项；`splitParallelItems()` 按同样数量切答案与解析，答案片段里的词名前缀（`站立：zhàn lì`）会在与对应题目一致时去掉；数量对不上时宁可留空，不把整段重复分配给每一题。`distributeBoundingBoxes()` 把原框纵向等分，所有拆出来的候选都带 `boundingBoxIsEstimated: true`，校对页提示重新拖框。自动拆分**不认顿号**，避免误切选择题选项；用户在校对页主动点「拆分此候选」时才允许按顿号切。并列项超过 40 个或共同前缀超过 120 字时不拆。
 
-**schema 3 两级模型**：`problem` 增加 `parent_problem_id TEXT` 与 `is_group INTEGER NOT NULL DEFAULT 0`。`CREATE TABLE IF NOT EXISTS` 只对新库生效；`openDatabaseClient()` 每次冷启动用 `PRAGMA table_info(problem)` 判断后执行 `COLUMN_MIGRATIONS` 的 `ALTER TABLE`，`POST_MIGRATION_STATEMENTS` 里的 `index_problem_parent` 必须在 ALTER 之后创建，否则旧库会直接报「列不存在」。`entityDefinitions.ts` 的 `problem` 同步字段加入两列；`normalizeLegacyBackupRecords()` 在校验和通过之后给 schema 1 / 2 归档的 `problem` 记录补 `parent_problem_id: null` 与 `is_group: 0`，避免 `writeRecord()` 因缺字段拒绝导入。同步协议仍要求两端 `schemaVersion` 一致。
+**schema 3 两级模型**：`problem` 增加 `parent_problem_id TEXT` 与 `is_group INTEGER NOT NULL DEFAULT 0`。`CREATE TABLE IF NOT EXISTS` 只对新库生效；`openDatabaseClient()` 每次冷启动用 `PRAGMA table_info(problem)` 判断后执行 `COLUMN_MIGRATIONS` 的 `ALTER TABLE`，`POST_MIGRATION_STATEMENTS` 里的 `index_problem_parent` 必须在 ALTER 之后创建，否则旧库会直接报「列不存在」。`entityDefinitions.ts` 的 `problem` 同步字段加入两列；`normalizeLegacyBackupRecords()` 在校验和通过之后给 schema < 4 归档的 `problem` 记录补 `parent_problem_id: null` 与 `is_group: 0`（schema 1 / 2）、以及 `subject_id: null` 与 `student_id: 'default-student'`（schema 1 / 2 / 3），避免 `writeRecord()` 因缺字段拒绝导入；阈值在 v4 上调到 4，详见 6.13。同步协议仍要求两端 `schemaVersion` 一致。
 
 **大题不参与复习**：`insertProblem({ isGroup: true })` 不写 `review_schedule`，也不写对应的本地变更日志。`countProblems()`、`getWorkbenchStatistics()` 的掌握度分布、`searchProblems()` 默认、`listDueReviewProblems()` 都排除大题；`countDueReviews()` 只数 `review_schedule`，天然不受影响。错题库可通过「显示大题分组」把大题列入结果，`getProblemById()` 返回 `parentGroupTitle` 与 `childProblems` 供详情页展示。
 
@@ -404,13 +409,33 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **品牌资源**：`assets/brand/logo.svg` 是矢量源稿（紫色渐变圆角底 + 打开的书 + 绿色对勾徽章 + 黄色星芒）。`scripts/generate_brand_assets.py`（Python 3 + Pillow，4 倍超采样后 LANCZOS 缩小）生成 `logo-1024.png`、`logo-mark-1024.png`、`play-store-512.png`、`adaptive-foreground-432.png`，以及 `mipmap-mdpi` 到 `mipmap-xxxhdpi` 五档 `ic_launcher.png` / `ic_launcher_round.png`（48/72/96/144/192 px）。Android 8.0+ 走 `mipmap-anydpi-v26/` 的 adaptive icon，背景 `@color/ic_launcher_background`（`#6C4CF1`），前景 `drawable/ic_launcher_foreground.xml` 是 108dp viewport 的 vector drawable，图形落在中心 66dp 安全区。`strings.xml` 的 `app_name` 改为「错题工作台」，`styles.xml` 写入品牌 `colorPrimary` / `colorPrimaryDark` / `colorAccent`。App 内的 `BrandLogo` 用纯 View 按 `size` 绘制，不依赖图片资源，也不参与 Metro 打包。
 
-**静态预览**：`docs/ui-preview.html` 用 HTML/CSS 还原首页、错题库、统计、校对四屏与色板；生成脚本会把 `logo-1024.png` 以内嵌 data URI 写进页面，因此预览页是单文件自包含，脱离仓库目录、在预览面板或离线打开都能显示 Logo，无需编译 App。
+**静态预览**：`docs/ui-preview.html` 用 HTML/CSS 还原首页、错题库、统计、校对、学科与学生档案五屏与色板；前三个主 tab 屏顶部带「当前划分」筛选条，校对屏是 overlay 不带筛选条但带「整批归属」卡。生成脚本会把 `logo-1024.png` 以内嵌 data URI 写进页面，因此预览页是单文件自包含，脱离仓库目录、在预览面板或离线打开都能显示 Logo，无需编译 App。
 
 **同步边界**：品牌形状存在三份手工维护的表达——`scripts/generate_brand_assets.py` 的绘制函数与 SVG 字符串、`drawable/ic_launcher_foreground.xml` 的 path、`components.tsx` 的 `BrandLogo`。改形状时三处都要改；`adaptive-foreground-432.png` 只作参考，不参与 Android 构建。
 
 **发布边界**：改完形状先跑生成脚本，确认五档 `mipmap-*` 图标、品牌 PNG、`logo.svg` 和预览页内嵌图一起变更后提交，再在 main 的最新提交上打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，tag 若落后于 main，产出的 APK 会带旧图标。`GET /releases/latest` 只返回非 draft、非 prerelease 的 Release，资产上传完成前可能仍指向上一版；发布后应同时核对 `/releases/latest`、`/releases/tags/{tag}` 与 `releases/download/{tag}/version.json`。
 
 **安全区与状态栏**：Android 15+ / `targetSdk 36` 强制 edge-to-edge，内容默认绘制到状态栏与系统导航栏下面，`android:statusBarColor`、`setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留空间。`Root.tsx` 在 `StartupErrorBoundary` 内放 `SafeAreaProvider`（`initialMetrics={initialWindowMetrics}`、`style=applicationStyles.container`），`App.tsx` 根容器换成 `react-native-safe-area-context` 的 `SafeAreaView` 并显式 `edges={['top','right','bottom','left']}`；`RNCSafeAreaView` 从 `WindowInsets` 施加 padding，顶部让品牌头避开状态栏、底部让五项导航避开系统手势条。`StatusBar barStyle` 按 `useColorScheme()` 在 `light-content` / `dark-content` 间切换，状态栏区域的背景由根容器 `palette.background` 填充。`react-native` 内置 `SafeAreaView` 只在 iOS 生效，Android 上是普通 `View`。`FatalErrorScreen` 不经过 Provider、不 import 第三方原生模块，用 `StatusBar.currentHeight`（Android）做纯 JS 顶部留白，保证原生组件异常时诊断页仍可读。`__tests__/safeAreaLayout.test.ts` 锁住这些边界。
+
+### 6.13 学科与学生划分（schema 4）
+
+**产品口径**：「学生」是多档案 + 当前学生全局切换，不是仅作标签；首页、错题库、复习、统计与 Markdown 导出默认按当前学生隔离，可切到「全部学生」或「未分配学生」。「学科」复用既有 `subject` 档案表而非自由文本，`problem.subject_id` 指向档案 id。两个维度正交，可同时使用。
+
+**schema 4**：`SCHEMA_VERSION = 4`。`CREATE_TABLE_STATEMENTS` 新增 `student (id, name, grade, note, updated_at, modified_by_device_id, version, deleted_at)`，`problem` 建表语句加入可空的 `subject_id TEXT` / `student_id TEXT`。`COLUMN_MIGRATIONS` 追加两条 `ALTER TABLE problem ADD COLUMN`；`POST_MIGRATION_STATEMENTS` 追加 `index_problem_subject` / `index_problem_student`。`openDatabaseClient()` 的顺序仍是「`CREATE TABLE IF NOT EXISTS` → `PRAGMA table_info` + `ALTER` → 依赖新列的索引」，旧库冷启动先建索引会直接报列不存在。`SYNCHRONIZED_TABLE_NAMES` 加入 `student`，`SynchronizedEntityName` 同步扩展，`entityDefinitions.ts` 增加 `student` 定义并把 `problem.fieldColumns` 补上两列。
+
+**默认档案与升级回填**：`dimensionConstants.ts` 用固定标识 `DEFAULT_STUDENT_ID = 'default-student'` 与九条 `default-subject-*` 种子，避免两台设备各自首次启动后同步出重复档案。`migrations.ts` 的 `initializeDatabase()` 调用 `ensureDefaultDimensions({ deviceIdentifier, assignLegacyProblems: appliedVersion > 0 && appliedVersion < DIMENSION_SCHEMA_VERSION })`：查存在性后 INSERT，并 `logLocalChange()` 登记；升级场景把 `student_id IS NULL` 的旧题一次性 `UPDATE` 到默认学生，同时刷新 `updated_at` / `modified_by_device_id` / `version = version + 1` 且逐题登记变更日志，保证归属能传播到对端。首次全新安装不回填，学科一律留空。`DatabaseInitializationResult.reassignedLegacyProblemCount` 供首页提示迁移结果。
+
+**筛选与归属分离**：`dimensionFilter.ts` 的 `DimensionSelection` 是「筛选口径」：`ALL_DIMENSIONS_SELECTION = '__all__'` 不加 WHERE，`UNCLASSIFIED_DIMENSION_SELECTION = '__unclassified__'` 生成 `IS NULL`，具体 id 生成 `column = ?`；`buildDimensionConditions(selection, tableAlias = 'p')` 统一产出 `{ conditions, parameters }`，`matchesDimensionSelection()` 给 JS 侧聚合用。`DimensionAssignment` 是「新录入归属」，只有 `subjectId / studentId` 两个可空真实 id；`DimensionContext.tsx` 的 `captureAssignment` 在顶部选「全部」「未分类」时把学生回落到 `DEFAULT_STUDENT_ID`、学科回落到 `null`，绝不把 `__all__` 之类的筛选值写进数据库。
+
+**当前选择只在本机**：`LOCAL_ACTIVE_STUDENT_SETTING_KEY = 'local_active_student_id'` / `LOCAL_ACTIVE_SUBJECT_SETTING_KEY = 'local_active_subject_id'` 存 `app_setting`，`local_` 前缀由 `isLocalOnlySetting()` 排除同步；档案本体仍是可同步实体。档案被软删除或同步移除后，当前选择自动回落到「全部」。`Root.tsx` 只在正常分支的 `SafeAreaProvider` 内包 `DimensionProvider`，fatal 分支不经过它。
+
+**查询改造**：`countProblems(selection?)`、`countDueReviews(now, selection?)`、`getWorkbenchStatistics(selection?)`、`searchProblems({ dimension })`、`listDueReviewProblems(now, limit, selection?)` 统一接 `DimensionSelection`。`review_schedule` / `review_attempt` 本身没有归属列，统计必须 `JOIN problem p`；`searchProblems()`、`listDueReviewProblems()`、`getProblemById()`、`listReviewAttemptDetails()` 用 `LEFT JOIN subject / student` 带出名称给卡片与统计标签。`dashboard.ts` 的 `DashboardSummary` 增加 `bySubject` / `byStudent`，`buildWeakPointStatisticsText()` 只把按知识点、学科、学生、难度、日期聚合的数字发往云端，不上传题干、答案、原图或设备标识。`markdown.ts` 的 `MarkdownGrouping` 增加 `subject` / `student`，`markdownExporter.ts` 把 `dimension` 传给 `searchProblems()`，导出范围与屏幕筛选一致。
+
+**录入链路**：`CaptureCandidateBatch` 增加 `subjectId` / `studentId`，`CaptureOptions.assignment?: DimensionAssignment` 经云端识别、手动录入、云端失败回退、快速入库四条路径透传，`insertSelectedProblem()` 写入 `insertProblem()`。`CaptureReviewScreen` 可按批次改归属，`ProblemDetailScreen` 把 `subjectId` / `studentId` 并入 `EditableProblemFields` 随「保存校对结果」一起写入并同步。
+
+**备份与同步兼容**：`normalizeLegacyBackupRecords()` 的阈值从 schema 3 改到 4；schema 1 / 2 补 v3 两列与 v4 两列，schema 3 只补 v4 两列（`subject_id = null`、`student_id = DEFAULT_STUDENT_ID`），schema 4 原样返回，已有字段不覆盖，checksum 仍按归档内记录的 `schemaVersion` 计算。同步协议仍要求两端 `schemaVersion` 一致，v0.4.2（schema 3）与 v0.5.0（schema 4）混用会被拒绝同步。
+
+**界面**：`DimensionFilterBar` 在 `DIMENSION_FILTER_TABS = ['home', 'library', 'review', 'statistics']` 顶部显示，overlay 页隐藏；`DimensionAssignmentPicker` 供校对页与详情页复用；`DimensionManagementScreen` 从设置页「学科与学生」进入，支持增删改与软删除（软删除保留题目上的归属 id），用 `countProblems()` 显示各档案关联题目数；`activeTab === 'dimensions'` 时底部仍高亮「设置」。
 
 ## 7. 功能清单与分期
 
@@ -435,6 +460,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 | 已实现 |
 | P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、重画题界 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算 | 已实现；真机多题试卷校准仍待实拍验证 |
 | P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、失败不再二次请求 | 取消后立即返回，超时不翻倍等待 | 已实现 |
+| Android 首期 | 学科与学生档案划分 | schema 4（`student` 表、`problem.subject_id` / `student_id`）、默认档案与升级回填、同步实体与旧备份兼容 | 旧题归入默认学生，两端同步后档案与归属一致，旧 `.ewbbackup` 可导入 | 已实现 |
+| Android 首期 | 维度筛选、录入归属与分组统计 | 四个主 tab 的筛选条、批次/逐题归属、按学科/学生分组统计与 Markdown 导出 | 切换当前学生后首页统计、错题库、复习队列、统计与导出范围同步收敛 | 已实现 |
 | Android 首期 | 产品级界面与品牌 | 设计令牌、组件库、首页与统计页信息架构、五项底部导航、语义状态卡与正确率进度条 | 深浅色两套色板，typecheck / lint / 测试通过，静态预览页与 App 五个 tab 视觉一致 | 已实现 |
 | Android 首期 | Android edge-to-edge 安全区 | `SafeAreaProvider` + `RNCSafeAreaView` 处理上下左右 inset，状态栏图标配色跟随主题，诊断页纯 JS 兜底 | Android 15+ 真机品牌头不被状态栏遮挡，底部导航避开系统手势条 | 已实现；真机待复核 |
 | Android 首期 | App Logo 与启动图标 | 矢量源稿、五档密度 PNG、adaptive icon、中文应用名 | 启动器显示新图标，覆盖升级保留本地数据 | 已实现；真机图标显示待确认 |

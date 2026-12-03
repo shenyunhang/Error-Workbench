@@ -81,6 +81,44 @@ describe('buildMarkdownDocument', () => {
     expect(markdown).toContain('本机暂无可导出的错题');
   });
 
+  it('按学科 / 学生分组，并在题面列出归属', () => {
+    const problems = [
+      buildProblem({
+        subjectName: '数学',
+        studentName: '小明',
+      }),
+      buildProblem({
+        identifier: 'problem-2',
+        subjectName: '语文',
+        studentName: null,
+      }),
+    ];
+    const bySubject = buildMarkdownDocument(problems, {
+      grouping: 'subject',
+      exportedAt: 1,
+    });
+    expect(bySubject).toContain('## 数学');
+    expect(bySubject).toContain('## 语文');
+    expect(bySubject).toContain('- 学科：数学');
+    expect(bySubject).toContain('- 学生：小明');
+    expect(bySubject).toContain('- 学生：未分配');
+
+    const byStudent = buildMarkdownDocument(problems, {
+      grouping: 'student',
+      exportedAt: 1,
+    });
+    expect(byStudent).toContain('## 小明');
+    expect(byStudent).toContain('## 未分配学生');
+  });
+
+  it('未带归属字段的旧调用方显示未分类 / 未分配', () => {
+    const markdown = buildMarkdownDocument([buildProblem()], {
+      exportedAt: 1,
+    });
+    expect(markdown).toContain('- 学科：未分类');
+    expect(markdown).toContain('- 学生：未分配');
+  });
+
   it('标题中的换行不会破坏 Markdown 结构', () => {
     const markdown = buildMarkdownDocument([], {
       title: '错题\n# 注入',

@@ -15,6 +15,7 @@ export const SYNCHRONIZATION_ENDPOINTS = {
 
 export type SynchronizedEntityName = Extract<
   TableName,
+  | typeof TABLE_NAMES.student
   | typeof TABLE_NAMES.subject
   | typeof TABLE_NAMES.knowledgePoint
   | typeof TABLE_NAMES.problem

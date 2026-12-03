@@ -228,6 +228,45 @@ describe('整页录入的拆分口径与两级结构', () => {
     expect(batch.scope).toBe('entire-page');
   });
 
+  it('学科与学生归属在云端批次、手动批次、手动回退与入库时都保留', async () => {
+    const assignment = {
+      subjectId: 'subject-mathematics',
+      studentId: 'student-xiaoming',
+    };
+    const cloudBatch = await captureProblemCandidates('camera', undefined, {
+      assignment,
+    });
+    expect(cloudBatch.subjectId).toBe(assignment.subjectId);
+    expect(cloudBatch.studentId).toBe(assignment.studentId);
+
+    const manualBatch = await captureManualProblemCandidates(
+      'camera',
+      'entire-page',
+      assignment,
+    );
+    expect(manualBatch.subjectId).toBe(assignment.subjectId);
+    expect(manualBatch.studentId).toBe(assignment.studentId);
+
+    structureMultiple.mockRejectedValue(new Error('HTTP 401'));
+    const fallbackBatch = await captureProblemCandidates('camera', undefined, {
+      assignment,
+    });
+    expect(fallbackBatch.mode).toBe('manual');
+    expect(fallbackBatch.subjectId).toBe(assignment.subjectId);
+    expect(fallbackBatch.studentId).toBe(assignment.studentId);
+
+    await commitProblemCandidates(cloudBatch, cloudBatch.candidates);
+    const firstInsert = (insertProblem as jest.Mock).mock.calls[0][0];
+    expect(firstInsert.subjectId).toBe(assignment.subjectId);
+    expect(firstInsert.studentId).toBe(assignment.studentId);
+  });
+
+  it('没有传归属时批次写 null，不会把筛选用的特殊值写进数据库', async () => {
+    const batch = await captureProblemCandidates('camera');
+    expect(batch.subjectId).toBeNull();
+    expect(batch.studentId).toBeNull();
+  });
+
   it('云端给出大题标题且有两道以上小题时自动建立大题并挂接子题', async () => {
     structureMultiple.mockResolvedValue({
       groupTitle: '看词语，写拼音',

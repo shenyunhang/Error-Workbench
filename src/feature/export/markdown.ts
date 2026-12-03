@@ -1,4 +1,6 @@
-/** 导出 Markdown 的纯格式层：按大题（知识点 / 难度 / 来源）分组，含 LaTeX 与原图引用。 */
+/** 导出 Markdown 的纯格式层：按知识点 / 难度 / 来源 / 学科 / 学生分组，含 LaTeX 与原图引用。 */
+
+import type { DimensionSelection } from '../dimensions/dimensionFilter';
 
 export interface MarkdownAttachment {
   relativePath: string;
@@ -20,12 +22,17 @@ export interface MarkdownProblem {
   source: string;
   attachments: MarkdownAttachment[];
   updatedAt: number;
+  /** 归属档案名称；旧调用方可省略，渲染时显示「未分类 / 未分配」。 */
+  subjectName?: string | null;
+  studentName?: string | null;
 }
 
 export type MarkdownGrouping =
   | 'knowledgePoint'
   | 'difficulty'
   | 'source'
+  | 'subject'
+  | 'student'
   | 'none';
 
 export interface MarkdownExportOptions {
@@ -34,6 +41,8 @@ export interface MarkdownExportOptions {
   grouping?: MarkdownGrouping;
   includeImages?: boolean;
   includeAnswers?: boolean;
+  /** 导出范围跟随顶部「当前划分」，由导出器透传给 searchProblems。 */
+  dimension?: DimensionSelection;
 }
 
 export const MARKDOWN_EXPORT_DEFAULT_TITLE = '错题集';
@@ -82,6 +91,12 @@ function renderProblem(
   parts.push(
     `- 知识点：${problem.knowledgePoints.length > 0 ? problem.knowledgePoints.map(escapeHeading).join('、') : '未标注'}\n`,
   );
+  parts.push(
+    `- 学科：${escapeHeading(problem.subjectName ?? '') || '未分类'}\n`,
+  );
+  parts.push(
+    `- 学生：${escapeHeading(problem.studentName ?? '') || '未分配'}\n`,
+  );
   parts.push(`- 题目标识：\`${problem.identifier}\`\n\n`);
 
   if (options.includeAnswers) {
@@ -114,6 +129,12 @@ function groupLabel(
     return problem.knowledgePoints.length > 0
       ? problem.knowledgePoints.map(escapeHeading).join(' / ')
       : UNCLASSIFIED_GROUP_LABEL;
+  }
+  if (grouping === 'subject') {
+    return escapeHeading(problem.subjectName ?? '') || '未分类学科';
+  }
+  if (grouping === 'student') {
+    return escapeHeading(problem.studentName ?? '') || '未分配学生';
   }
   return '全部错题';
 }

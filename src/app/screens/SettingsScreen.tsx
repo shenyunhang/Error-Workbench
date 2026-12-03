@@ -63,6 +63,7 @@ interface SettingsScreenProps {
   onMessage: (message: string) => void;
   onAutomaticUpdateSettingsChanged: () => void;
   onOpenSynchronization: () => void;
+  onOpenDimensionManagement: () => void;
 }
 
 export default function SettingsScreen({
@@ -70,6 +71,7 @@ export default function SettingsScreen({
   onMessage,
   onAutomaticUpdateSettingsChanged,
   onOpenSynchronization,
+  onOpenDimensionManagement,
 }: SettingsScreenProps) {
   const palette = usePalette(isDarkMode);
   const [providerForm, setProviderForm] = useState({
@@ -276,11 +278,25 @@ export default function SettingsScreen({
       contentContainerStyle={applicationStyles.content}>
       <PageHeader
         title="设置"
-        subtitle="云端模型 · 更新 · 备份 · 权限"
+        subtitle="档案管理 · 云端模型 · 更新 · 备份 · 权限"
         isDarkMode={isDarkMode}
       />
 
       <PermissionCenter isDarkMode={isDarkMode} />
+
+      <SectionTitle isDarkMode={isDarkMode}>学科与学生</SectionTitle>
+      <Card isDarkMode={isDarkMode} compact tone="primary">
+        <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
+          按学生隔离错题、复习与统计，按学科筛选与分组。档案改动会随局域网同步传播；「当前学生 / 当前学科」只保存在本机。
+        </Text>
+        <ActionButton
+          label="管理学科与学生档案"
+          icon="▦"
+          onPress={onOpenDimensionManagement}
+          tone="secondary"
+          isDarkMode={isDarkMode}
+        />
+      </Card>
 
       <SectionTitle isDarkMode={isDarkMode}>局域网同步</SectionTitle>
       <Card isDarkMode={isDarkMode} compact tone="info">

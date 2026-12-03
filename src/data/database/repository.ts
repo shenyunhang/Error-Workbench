@@ -17,6 +17,14 @@ import type {
   GeneratedVariationResult,
   ProviderConfiguration,
 } from '../../feature/artificial_intelligence/types';
+import {
+  UNCLASSIFIED_STUDENT_LABEL,
+  UNCLASSIFIED_SUBJECT_LABEL,
+} from '../../feature/dimensions/dimensionConstants';
+import {
+  buildDimensionConditions,
+  type DimensionSelection,
+} from '../../feature/dimensions/dimensionFilter';
 import type { DashboardAttemptRow } from '../../feature/statistics/dashboard';
 
 /**
@@ -124,6 +132,10 @@ export interface NewProblemInput {
   parentProblemIdentifier?: string | null;
   /** 大题只作分组容器，不进入复习排程，也不计入错题总数。 */
   isGroup?: boolean;
+  /** 归属学科档案标识；null 表示尚未分类。 */
+  subjectId?: string | null;
+  /** 归属学生档案标识；null 表示尚未分配。 */
+  studentId?: string | null;
   attachment?: ProblemAttachmentInput;
 }
 
@@ -139,6 +151,10 @@ export interface ProblemRecord extends DatabaseRow {
   due_at?: number;
   parent_problem_id?: string | null;
   is_group?: number;
+  subject_id?: string | null;
+  student_id?: string | null;
+  subject_name?: string | null;
+  student_name?: string | null;
 }
 
 export interface ProblemDetail {
@@ -164,6 +180,10 @@ export interface ProblemDetail {
   parentGroupTitle: string | null;
   isGroup: boolean;
   childProblems: ProblemGroupChild[];
+  subjectId: string | null;
+  subjectName: string | null;
+  studentId: string | null;
+  studentName: string | null;
 }
 
 export interface ProblemGroupChild {
@@ -205,8 +225,9 @@ export function insertProblem(input: NewProblemInput): string {
       statement: `INSERT INTO ${TABLE_NAMES.problem}
         (id, stem_text, stem_latex, answer, analysis, source, difficulty,
          mastery_level, knowledge_point_ids, parent_problem_id, is_group,
+         subject_id, student_id,
          updated_at, modified_by_device_id, version, deleted_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 1, NULL)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
       parameters: [
         problemIdentifier,
         input.stemText,
@@ -218,6 +239,8 @@ export function insertProblem(input: NewProblemInput): string {
         JSON.stringify(input.knowledgePoints),
         parentProblemIdentifier,
         isGroup ? 1 : 0,
+        input.subjectId ?? null,
+        input.studentId ?? null,
         ...commonParameters,
       ],
     },
@@ -302,36 +325,62 @@ export function insertProblem(input: NewProblemInput): string {
   return problemIdentifier;
 }
 
-export function countProblems(): number {
+export function countProblems(
+  selection?: DimensionSelection,
+): number {
+  const dimension = buildDimensionConditions(selection, 'p');
+  const conditions = [
+    'p.deleted_at IS NULL',
+    'p.is_group = 0',
+    ...dimension.conditions,
+  ];
   const rows = openDatabaseClient().query<CountRow>(
-    `SELECT COUNT(*) AS count FROM ${TABLE_NAMES.problem}
-     WHERE deleted_at IS NULL AND is_group = 0`,
+    `SELECT COUNT(*) AS count FROM ${TABLE_NAMES.problem} p
+     WHERE ${conditions.join(' AND ')}`,
+    dimension.parameters,
   );
   return rows[0]?.count ?? 0;
 }
 
-export function countDueReviews(now: number = Date.now()): number {
+export function countDueReviews(
+  now: number = Date.now(),
+  selection?: DimensionSelection,
+): number {
+  const dimension = buildDimensionConditions(selection, 'p');
+  const conditions = [
+    'r.deleted_at IS NULL',
+    'p.deleted_at IS NULL',
+    'p.is_group = 0',
+    'r.due_at <= ?',
+    ...dimension.conditions,
+  ];
   const rows = openDatabaseClient().query<CountRow>(
     `SELECT COUNT(*) AS count
-     FROM ${TABLE_NAMES.reviewSchedule}
-     WHERE deleted_at IS NULL AND due_at <= ?`,
-    [now],
+     FROM ${TABLE_NAMES.reviewSchedule} r
+     JOIN ${TABLE_NAMES.problem} p ON p.id = r.problem_id
+     WHERE ${conditions.join(' AND ')}`,
+    [now, ...dimension.parameters],
   );
   return rows[0]?.count ?? 0;
 }
 
-export function getWorkbenchStatistics(): {
+export function getWorkbenchStatistics(
+  selection?: DimensionSelection,
+): {
   totalProblems: number;
   dueReviews: number;
   reviewedToday: number;
   masteryDistribution: number[];
 } {
   const database = openDatabaseClient();
+  const dimension = buildDimensionConditions(selection, 'p');
   const masteryRows = database.query<DatabaseRow>(
-    `SELECT mastery_level AS mastery_level, COUNT(*) AS count
-     FROM ${TABLE_NAMES.problem}
-     WHERE deleted_at IS NULL AND is_group = 0
-     GROUP BY mastery_level`,
+    `SELECT p.mastery_level AS mastery_level, COUNT(*) AS count
+     FROM ${TABLE_NAMES.problem} p
+     WHERE p.deleted_at IS NULL AND p.is_group = 0
+       ${dimension.conditions.length > 0 ? `AND ${dimension.conditions.join(' AND ')}` : ''}
+     GROUP BY p.mastery_level`,
+    dimension.parameters,
   );
   const masteryDistribution = Array.from({ length: 6 }, () => 0);
   for (const row of masteryRows) {
@@ -341,13 +390,16 @@ export function getWorkbenchStatistics(): {
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
   const reviewedRows = database.query<CountRow>(
-    `SELECT COUNT(*) AS count FROM ${TABLE_NAMES.reviewAttempt}
-     WHERE answered_at >= ?`,
-    [startOfToday.getTime()],
+    `SELECT COUNT(*) AS count
+     FROM ${TABLE_NAMES.reviewAttempt} ra
+     JOIN ${TABLE_NAMES.problem} p ON p.id = ra.problem_id
+     WHERE ra.deleted_at IS NULL AND p.deleted_at IS NULL AND ra.answered_at >= ?
+       ${dimension.conditions.length > 0 ? `AND ${dimension.conditions.join(' AND ')}` : ''}`,
+    [startOfToday.getTime(), ...dimension.parameters],
   );
   return {
-    totalProblems: countProblems(),
-    dueReviews: countDueReviews(),
+    totalProblems: countProblems(selection),
+    dueReviews: countDueReviews(Date.now(), selection),
     reviewedToday: reviewedRows[0]?.count ?? 0,
     masteryDistribution,
   };
@@ -360,6 +412,8 @@ export interface ProblemSearchFilters {
   knowledgePoint?: string;
   /** 默认只列可独立复习的小题；传 true 时把大题分组也列入结果。 */
   includeGroups?: boolean;
+  /** 当前学生 / 当前学科；省略时不加划分条件。 */
+  dimension?: DimensionSelection;
   limit?: number;
   offset?: number;
 }
@@ -389,14 +443,23 @@ export function searchProblems(
     conditions.push('r.deleted_at IS NULL AND r.due_at <= ?');
     parameters.push(Date.now());
   }
+  const dimension = buildDimensionConditions(filters.dimension);
+  conditions.push(...dimension.conditions);
+  parameters.push(...dimension.parameters);
   parameters.push(filters.limit ?? 100, filters.offset ?? 0);
 
   return openDatabaseClient().query<ProblemRecord>(
     `SELECT p.id, p.stem_text, p.answer, p.analysis, p.mastery_level,
             p.difficulty, p.knowledge_point_ids, p.parent_problem_id,
-            p.is_group, p.updated_at, r.due_at
+            p.is_group, p.subject_id, p.student_id,
+            s.name AS subject_name, st.name AS student_name,
+            p.updated_at, r.due_at
      FROM ${TABLE_NAMES.problem} p
      LEFT JOIN ${TABLE_NAMES.reviewSchedule} r ON r.problem_id = p.id
+     LEFT JOIN ${TABLE_NAMES.subject} s
+       ON s.id = p.subject_id AND s.deleted_at IS NULL
+     LEFT JOIN ${TABLE_NAMES.student} st
+       ON st.id = p.student_id AND st.deleted_at IS NULL
      WHERE ${conditions.join(' AND ')}
      ORDER BY p.updated_at DESC
      LIMIT ? OFFSET ?`,
@@ -407,23 +470,43 @@ export function searchProblems(
 export function listDueReviewProblems(
   now: number = Date.now(),
   limit = 50,
+  selection?: DimensionSelection,
 ): ProblemRecord[] {
+  const dimension = buildDimensionConditions(selection);
+  const conditions = [
+    'r.deleted_at IS NULL',
+    'p.deleted_at IS NULL',
+    'p.is_group = 0',
+    'r.due_at <= ?',
+    ...dimension.conditions,
+  ];
   return openDatabaseClient().query<ProblemRecord>(
     `SELECT p.id, p.stem_text, p.answer, p.analysis, p.mastery_level,
-            p.difficulty, p.knowledge_point_ids, p.updated_at, r.due_at
+            p.difficulty, p.knowledge_point_ids, p.subject_id, p.student_id,
+            s.name AS subject_name, st.name AS student_name,
+            p.updated_at, r.due_at
      FROM ${TABLE_NAMES.reviewSchedule} r
      JOIN ${TABLE_NAMES.problem} p ON p.id = r.problem_id
-     WHERE r.deleted_at IS NULL AND p.deleted_at IS NULL AND p.is_group = 0
-       AND r.due_at <= ?
+     LEFT JOIN ${TABLE_NAMES.subject} s
+       ON s.id = p.subject_id AND s.deleted_at IS NULL
+     LEFT JOIN ${TABLE_NAMES.student} st
+       ON st.id = p.student_id AND st.deleted_at IS NULL
+     WHERE ${conditions.join(' AND ')}
      ORDER BY r.due_at ASC LIMIT ?`,
-    [now, limit],
+    [now, ...dimension.parameters, limit],
   );
 }
 
 export function getProblemById(identifier: string): ProblemDetail | null {
   const database = openDatabaseClient();
   const problemRows = database.query<DatabaseRow>(
-    `SELECT * FROM ${TABLE_NAMES.problem} WHERE id = ?`,
+    `SELECT p.*, s.name AS subject_name, st.name AS student_name
+     FROM ${TABLE_NAMES.problem} p
+     LEFT JOIN ${TABLE_NAMES.subject} s
+       ON s.id = p.subject_id AND s.deleted_at IS NULL
+     LEFT JOIN ${TABLE_NAMES.student} st
+       ON st.id = p.student_id AND st.deleted_at IS NULL
+     WHERE p.id = ?`,
     [identifier],
   );
   const problem = problemRows[0];
@@ -504,7 +587,15 @@ export function getProblemById(identifier: string): ProblemDetail | null {
       identifier: String(row.id),
       stemText: String(row.stem_text ?? ''),
     })),
+    subjectId: nullableIdentifier(problem.subject_id),
+    subjectName: nullableIdentifier(problem.subject_name),
+    studentId: nullableIdentifier(problem.student_id),
+    studentName: nullableIdentifier(problem.student_name),
   };
+}
+
+function nullableIdentifier(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
 }
 
 function parseStringArray(value: unknown): string[] {
@@ -531,6 +622,8 @@ export interface EditableProblemFields {
   knowledgePoints: string[];
   difficulty: number;
   masteryLevel: number;
+  subjectId: string | null;
+  studentId: string | null;
 }
 
 /** 人工校对：一次事务内写 problem 与 ai_result，两个实体都登记同步日志。 */
@@ -546,6 +639,7 @@ export function updateProblemEditableFields(
       statement: `UPDATE ${TABLE_NAMES.problem} SET
         stem_text = ?, stem_latex = ?, answer = ?, analysis = ?,
         difficulty = ?, mastery_level = ?, knowledge_point_ids = ?,
+        subject_id = ?, student_id = ?,
         updated_at = ?, modified_by_device_id = ?, version = version + 1
        WHERE id = ?`,
       parameters: [
@@ -556,6 +650,8 @@ export function updateProblemEditableFields(
         fields.difficulty,
         fields.masteryLevel,
         knowledgePointsJson,
+        fields.subjectId,
+        fields.studentId,
         now,
         deviceIdentifier,
         identifier,
@@ -1164,9 +1260,15 @@ export function listReviewAttemptDetails(): DashboardAttemptRow[] {
   return openDatabaseClient()
     .query<DatabaseRow>(
       `SELECT ra.problem_id, ra.is_correct, ra.answered_at,
-              p.knowledge_point_ids, p.difficulty
+              p.knowledge_point_ids, p.difficulty,
+              p.subject_id, p.student_id,
+              s.name AS subject_name, st.name AS student_name
        FROM ${TABLE_NAMES.reviewAttempt} ra
        JOIN ${TABLE_NAMES.problem} p ON p.id = ra.problem_id
+       LEFT JOIN ${TABLE_NAMES.subject} s
+         ON s.id = p.subject_id AND s.deleted_at IS NULL
+       LEFT JOIN ${TABLE_NAMES.student} st
+         ON st.id = p.student_id AND st.deleted_at IS NULL
        WHERE ra.deleted_at IS NULL AND p.deleted_at IS NULL
        ORDER BY ra.answered_at ASC`,
     )
@@ -1176,5 +1278,11 @@ export function listReviewAttemptDetails(): DashboardAttemptRow[] {
       answeredAt: Number(row.answered_at ?? 0),
       knowledgePoints: parseStringArray(row.knowledge_point_ids),
       difficulty: Number(row.difficulty ?? 0),
+      subjectId: nullableIdentifier(row.subject_id),
+      subjectLabel:
+        nullableIdentifier(row.subject_name) ?? UNCLASSIFIED_SUBJECT_LABEL,
+      studentId: nullableIdentifier(row.student_id),
+      studentLabel:
+        nullableIdentifier(row.student_name) ?? UNCLASSIFIED_STUDENT_LABEL,
     }));
 }

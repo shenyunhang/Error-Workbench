@@ -1,0 +1,104 @@
+import { logLocalChange } from '../../data/database/changeLog';
+import { openDatabaseClient } from '../../data/database/client';
+import { TABLE_NAMES } from '../../data/database/schema';
+import {
+  DEFAULT_STUDENT_ID,
+  DEFAULT_STUDENT_NAME,
+  DEFAULT_SUBJECT_SEEDS,
+} from './dimensionConstants';
+
+interface ExistenceRow extends Record<string, unknown> {
+  present: number;
+}
+
+interface IdentifierRow extends Record<string, unknown> {
+  id: string;
+}
+
+export interface DefaultDimensionInitializationResult {
+  seededStudentCount: number;
+  seededSubjectCount: number;
+  reassignedProblemCount: number;
+}
+
+function recordExists(
+  table: string,
+  identifier: string,
+): boolean {
+  return (
+    openDatabaseClient().query<ExistenceRow>(
+      `SELECT 1 AS present FROM ${table} WHERE id = ?`,
+      [identifier],
+    ).length > 0
+  );
+}
+
+/**
+ * 幂等地补齐默认学生与内置学科。固定标识 + INSERT 前查存在性，保证
+ * 多次冷启动、以及两台设备各自初始化后同步时都不会产生重复档案。
+ *
+ * assignLegacyProblems 只在「从 schema 3 及更早版本升级」时为 true：把旧题目
+ * 一次性归到默认学生，让升级后默认视图仍能看到原有错题；同时更新同步元数据
+ * 并登记变更日志，保证这次归属能传播到另一台设备。
+ */
+export function ensureDefaultDimensions(options: {
+  deviceIdentifier: string;
+  assignLegacyProblems: boolean;
+  now?: number;
+}): DefaultDimensionInitializationResult {
+  const database = openDatabaseClient();
+  const now = options.now ?? Date.now();
+  let seededStudentCount = 0;
+  let seededSubjectCount = 0;
+  let reassignedProblemCount = 0;
+
+  if (!recordExists(TABLE_NAMES.student, DEFAULT_STUDENT_ID)) {
+    database.execute(
+      `INSERT INTO ${TABLE_NAMES.student}
+        (id, name, grade, note, updated_at, modified_by_device_id, version, deleted_at)
+       VALUES (?, ?, NULL, NULL, ?, ?, 1, NULL)`,
+      [DEFAULT_STUDENT_ID, DEFAULT_STUDENT_NAME, now, options.deviceIdentifier],
+    );
+    logLocalChange(TABLE_NAMES.student, DEFAULT_STUDENT_ID, 'insert');
+    seededStudentCount = 1;
+  }
+
+  for (const seed of DEFAULT_SUBJECT_SEEDS) {
+    if (recordExists(TABLE_NAMES.subject, seed.id)) {
+      continue;
+    }
+    database.execute(
+      `INSERT INTO ${TABLE_NAMES.subject}
+        (id, name, grade, sort_order, updated_at, modified_by_device_id, version, deleted_at)
+       VALUES (?, ?, NULL, ?, ?, ?, 1, NULL)`,
+      [seed.id, seed.name, seed.sortOrder, now, options.deviceIdentifier],
+    );
+    logLocalChange(TABLE_NAMES.subject, seed.id, 'insert');
+    seededSubjectCount += 1;
+  }
+
+  if (options.assignLegacyProblems) {
+    const legacyRows = database.query<IdentifierRow>(
+      `SELECT id FROM ${TABLE_NAMES.problem} WHERE student_id IS NULL`,
+    );
+    if (legacyRows.length > 0) {
+      database.execute(
+        `UPDATE ${TABLE_NAMES.problem}
+          SET student_id = ?, updated_at = ?, modified_by_device_id = ?,
+              version = version + 1
+         WHERE student_id IS NULL`,
+        [DEFAULT_STUDENT_ID, now, options.deviceIdentifier],
+      );
+      for (const row of legacyRows) {
+        logLocalChange(TABLE_NAMES.problem, row.id);
+      }
+      reassignedProblemCount = legacyRows.length;
+    }
+  }
+
+  return {
+    seededStudentCount,
+    seededSubjectCount,
+    reassignedProblemCount,
+  };
+}

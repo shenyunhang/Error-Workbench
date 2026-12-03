@@ -20,6 +20,7 @@ import {
   type ProblemCaptureScope,
   type StructuredProblemResult,
 } from '../artificial_intelligence/types';
+import type { DimensionAssignment } from '../dimensions/dimensionConstants';
 import {
   splitCombinedResults,
   splitEditableCandidateText,
@@ -94,6 +95,9 @@ export interface CaptureCandidateBatch {
   groupTitle: string | null;
   /** 手动录入的原因，界面上直接展示，避免「拍照后没反应」的错觉。 */
   notice: string | null;
+  /** 整批题目的默认学科与学生归属，校对页可整批改；null 表示尚未分类/分配。 */
+  subjectId: string | null;
+  studentId: string | null;
 }
 
 export interface CaptureOptions {
@@ -102,6 +106,8 @@ export interface CaptureOptions {
   scope?: CaptureScope;
   /** 首页「取消识别」用的中止信号，取消后不再发起第二次请求。 */
   signal?: AbortSignal;
+  /** 新题目的默认归属，来自当前学生 / 当前学科。 */
+  assignment?: DimensionAssignment;
 }
 
 export interface CommitResult {
@@ -191,6 +197,7 @@ export function buildManualBatch(
   asset: CapturedImageAsset,
   notice: string,
   scope: CaptureScope = 'incorrect-only',
+  assignment?: DimensionAssignment,
 ): CaptureCandidateBatch {
   return {
     asset,
@@ -201,6 +208,8 @@ export function buildManualBatch(
     scope,
     groupTitle: null,
     notice,
+    subjectId: assignment?.subjectId ?? null,
+    studentId: assignment?.studentId ?? null,
   };
 }
 
@@ -282,12 +291,14 @@ export async function pickProblemImage(
 export async function captureManualProblemCandidates(
   source: CaptureSource,
   scope: CaptureScope = 'incorrect-only',
+  assignment?: DimensionAssignment,
 ): Promise<CaptureCandidateBatch> {
   const asset = await pickProblemImage(source);
   return buildManualBatch(
     asset,
     '手动录入模式：照片已保留，不调用云端模型。填好题干后即可勾选入库；配置模型后可使用自动识别。',
     scope,
+    assignment,
   );
 }
 
@@ -297,6 +308,7 @@ function buildCloudBatch(
   modelName: string,
   scope: CaptureScope,
   groupTitle: string | null,
+  assignment?: DimensionAssignment,
 ): CaptureCandidateBatch {
   return {
     asset,
@@ -307,6 +319,8 @@ function buildCloudBatch(
     scope,
     groupTitle,
     notice: null,
+    subjectId: assignment?.subjectId ?? null,
+    studentId: assignment?.studentId ?? null,
   };
 }
 
@@ -327,6 +341,7 @@ export async function captureProblemCandidates(
   const allowManualFallback = captureOptions.allowManualFallback ?? true;
   const scope = captureOptions.scope ?? 'incorrect-only';
   const signal = captureOptions.signal;
+  const assignment = captureOptions.assignment;
   if (isAborted(signal)) {
     throw new CaptureError('cancelled', '已取消识别');
   }
@@ -406,6 +421,7 @@ export async function captureProblemCandidates(
           asset,
           `云端识别失败（${reason}）。照片已保留，可手动填写题干后入库；也可到「设置 → 云端模型」测试连通性。`,
           scope,
+          assignment,
         );
       }
       throw new CaptureError('cloud-failed', reason);
@@ -418,12 +434,20 @@ export async function captureProblemCandidates(
         asset,
         '云端未识别出题目，照片已保留，请手动框选或填写题干。',
         scope,
+        assignment,
       );
     }
     throw new CaptureError('cloud-failed', '云端未识别出任何题目');
   }
 
-  return buildCloudBatch(asset, results, options.modelName, scope, groupTitle);
+  return buildCloudBatch(
+    asset,
+    results,
+    options.modelName,
+    scope,
+    groupTitle,
+    assignment,
+  );
 }
 
 function insertSelectedProblem(
@@ -444,6 +468,8 @@ function insertSelectedProblem(
     promptVersion: batch.promptVersion,
     parentProblemIdentifier,
     isGroup: candidate.isGroup,
+    subjectId: batch.subjectId,
+    studentId: batch.studentId,
     attachment: {
       sha256: batch.asset.sha256,
       mimeType: batch.asset.mimeType,
@@ -530,11 +556,13 @@ export async function captureAndStoreAllProblems(
   source: CaptureSource,
   scope: CaptureScope = 'incorrect-only',
   signal?: AbortSignal,
+  assignment?: DimensionAssignment,
 ): Promise<CommitResult> {
   const batch = await captureProblemCandidates(source, undefined, {
     allowManualFallback: false,
     scope,
     signal,
+    assignment,
   });
   return commitProblemCandidates(batch, batch.candidates);
 }

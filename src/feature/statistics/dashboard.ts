@@ -1,11 +1,21 @@
 /** 统计 Dashboard 的纯聚合层：输入 review_attempt 明细，输出可直接渲染的分组正确率。 */
 
+import {
+  UNCLASSIFIED_STUDENT_LABEL,
+  UNCLASSIFIED_SUBJECT_LABEL,
+} from '../dimensions/dimensionConstants';
+
 export interface DashboardAttemptRow {
   problemIdentifier: string;
   isCorrect: boolean;
   answeredAt: number;
   knowledgePoints: string[];
   difficulty: number;
+  /** v0.5.0 起由 listReviewAttemptDetails() 带出；旧调用方可省略。 */
+  subjectId?: string | null;
+  subjectLabel?: string;
+  studentId?: string | null;
+  studentLabel?: string;
 }
 
 export interface AccuracyBucket {
@@ -23,6 +33,8 @@ export interface DashboardSummary {
   byKnowledgePoint: AccuracyBucket[];
   byDifficulty: AccuracyBucket[];
   byDay: AccuracyBucket[];
+  bySubject: AccuracyBucket[];
+  byStudent: AccuracyBucket[];
 }
 
 export const DASHBOARD_DAY_COUNT = 14;
@@ -102,6 +114,8 @@ export function buildDashboard(
 ): DashboardSummary {
   const knowledgePointMap = new Map<string, MutableBucket>();
   const difficultyMap = new Map<string, MutableBucket>();
+  const subjectMap = new Map<string, MutableBucket>();
+  const studentMap = new Map<string, MutableBucket>();
   const dayMap = new Map<string, MutableBucket>();
   const dayLabels = buildDayLabels(now, Math.max(1, dayCount));
   for (const label of dayLabels) {
@@ -135,6 +149,16 @@ export function buildDashboard(
       `难度 ${Math.max(0, Math.min(5, Math.round(row.difficulty)))}`,
       row.isCorrect,
     );
+    upsertBucket(
+      subjectMap,
+      row.subjectLabel ?? UNCLASSIFIED_SUBJECT_LABEL,
+      row.isCorrect,
+    );
+    upsertBucket(
+      studentMap,
+      row.studentLabel ?? UNCLASSIFIED_STUDENT_LABEL,
+      row.isCorrect,
+    );
 
     const dayKey = toDayKey(row.answeredAt);
     const dayBucket = dayMap.get(dayKey);
@@ -163,6 +187,12 @@ export function buildDashboard(
         },
       ),
     ),
+    bySubject: [...subjectMap.values()]
+      .map(finalizeBucket)
+      .sort((left, right) => right.totalAttempts - left.totalAttempts),
+    byStudent: [...studentMap.values()]
+      .map(finalizeBucket)
+      .sort((left, right) => right.totalAttempts - left.totalAttempts),
   };
 }
 
@@ -188,6 +218,26 @@ export function buildWeakPointStatisticsText(
       (left, right) => left.accuracy - right.accuracy,
     );
     for (const bucket of sorted) {
+      lines.push(
+        `- ${bucket.label}：${bucket.correctAttempts}/${bucket.totalAttempts}，正确率 ${formatAccuracy(bucket.accuracy)}`,
+      );
+    }
+  }
+
+  if (summary.bySubject.length > 0) {
+    lines.push('按学科（正确率从低到高）：');
+    for (const bucket of [...summary.bySubject].sort(
+      (left, right) => left.accuracy - right.accuracy,
+    )) {
+      lines.push(
+        `- ${bucket.label}：${bucket.correctAttempts}/${bucket.totalAttempts}，正确率 ${formatAccuracy(bucket.accuracy)}`,
+      );
+    }
+  }
+
+  if (summary.byStudent.length > 0) {
+    lines.push('按学生：');
+    for (const bucket of summary.byStudent) {
       lines.push(
         `- ${bucket.label}：${bucket.correctAttempts}/${bucket.totalAttempts}，正确率 ${formatAccuracy(bucket.accuracy)}`,
       );

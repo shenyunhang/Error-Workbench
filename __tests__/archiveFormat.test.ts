@@ -24,6 +24,7 @@ import {
   parseBackupArchive,
 } from '../src/feature/backup/archiveFormat';
 import { SCHEMA_VERSION } from '../src/data/database/schema';
+import { DEFAULT_STUDENT_ID } from '../src/feature/dimensions/dimensionConstants';
 import type { SynchronizedRecord } from '../src/feature/synchronization/protocol';
 
 const RECORD: SynchronizedRecord = {
@@ -141,17 +142,23 @@ describe('备份归档格式', () => {
   });
 });
 
-describe('旧 schema 归档的 v3 字段补齐', () => {
-  test('schema 2 的 problem 记录补上两列，且不修改原记录', () => {
+describe('旧 schema 归档的字段补齐', () => {
+  test('schema 2 的 problem 记录补上 v3 两级结构与 v4 划分四列，且不修改原记录', () => {
     const [normalized] = normalizeLegacyBackupRecords([RECORD], 2);
     expect(normalized.fields.parent_problem_id).toBeNull();
     expect(normalized.fields.is_group).toBe(0);
+    expect(normalized.fields.subject_id).toBeNull();
+    expect(normalized.fields.student_id).toBe(DEFAULT_STUDENT_ID);
     expect(RECORD.fields.parent_problem_id).toBeUndefined();
     expect(RECORD.fields.is_group).toBeUndefined();
   });
 
-  test('schema 3 记录原样返回，其它实体不受影响', () => {
-    expect(normalizeLegacyBackupRecords([RECORD], 3)).toEqual([RECORD]);
+  test('schema 3 只补 v4 两列，其它实体不受影响', () => {
+    const [normalized] = normalizeLegacyBackupRecords([RECORD], 3);
+    expect(normalized.fields.parent_problem_id).toBeUndefined();
+    expect(normalized.fields.is_group).toBeUndefined();
+    expect(normalized.fields.subject_id).toBeNull();
+    expect(normalized.fields.student_id).toBe(DEFAULT_STUDENT_ID);
     const other: SynchronizedRecord = {
       ...RECORD,
       entityName: 'review_attempt',
@@ -163,6 +170,10 @@ describe('旧 schema 归档的 v3 字段补齐', () => {
     ).toBeUndefined();
   });
 
+  test('schema 4 及以上的归档原样返回', () => {
+    expect(normalizeLegacyBackupRecords([RECORD], 4)).toEqual([RECORD]);
+  });
+
   test('已经带新字段的旧归档不覆盖已有值', () => {
     const withColumns: SynchronizedRecord = {
       ...RECORD,
@@ -170,6 +181,8 @@ describe('旧 schema 归档的 v3 字段补齐', () => {
         ...RECORD.fields,
         parent_problem_id: 'group-001',
         is_group: 0,
+        subject_id: 'subject-custom',
+        student_id: 'student-custom',
       },
     };
     expect(normalizeLegacyBackupRecords([withColumns], 2)).toEqual([

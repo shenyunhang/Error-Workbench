@@ -115,6 +115,59 @@ describe('buildWeakPointStatisticsText', () => {
   });
 });
 
+describe('按学科与学生分组', () => {
+  it('复习记录同时计入学科与学生，缺省标签落到未分类 / 未分配', () => {
+    const summary = buildDashboard(
+      [
+        buildRow({
+          problemIdentifier: 'problem-1',
+          subjectLabel: '数学',
+          studentLabel: '小明',
+          isCorrect: true,
+        }),
+        buildRow({
+          problemIdentifier: 'problem-2',
+          subjectLabel: '数学',
+          studentLabel: '小红',
+          isCorrect: false,
+        }),
+        buildRow({ problemIdentifier: 'problem-3' }),
+      ],
+      NOW,
+    );
+    expect(summary.bySubject).toEqual([
+      { label: '数学', totalAttempts: 2, correctAttempts: 1, accuracy: 0.5 },
+      {
+        label: '未分类学科',
+        totalAttempts: 1,
+        correctAttempts: 1,
+        accuracy: 1,
+      },
+    ]);
+    expect(summary.byStudent.map(bucket => bucket.label).sort()).toEqual([
+      '小明',
+      '小红',
+      '未分配学生',
+    ]);
+    expect(summary.totalAttempts).toBe(3);
+    expect(summary.distinctProblemCount).toBe(3);
+  });
+
+  it('薄弱点摘要包含按学科与按学生两段', () => {
+    const summary = buildDashboard(
+      [
+        buildRow({ subjectLabel: '物理', studentLabel: '小明' }),
+      ],
+      NOW,
+    );
+    const text = buildWeakPointStatisticsText(summary);
+    expect(text).toContain('按学科（正确率从低到高）：');
+    expect(text).toContain('- 物理：1/1');
+    expect(text).toContain('按学生：');
+    expect(text).toContain('- 小明：1/1');
+  });
+});
+
 describe('formatAccuracy', () => {
   it('按百分比四舍五入', () => {
     expect(formatAccuracy(0)).toBe('0%');

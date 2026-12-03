@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Image, ScrollView, Text, View } from 'react-native';
 import {
+  UNCLASSIFIED_STUDENT_LABEL,
+  UNCLASSIFIED_SUBJECT_LABEL,
+} from '../../feature/dimensions/dimensionConstants';
+import { useDimensions } from '../DimensionContext';
+import {
   getProblemById,
   insertGeneratedVariations,
   listAiConversations,
@@ -32,6 +37,7 @@ import {
   usePalette,
 } from '../components';
 import { computeImageDisplayHeight } from '../../feature/capture/imageDisplay';
+import { DimensionAssignmentPicker } from '../DimensionAssignmentPicker';
 import { applicationStyles } from '../styles';
 
 interface ProblemDetailScreenProps {
@@ -84,6 +90,8 @@ function fieldsFromDetail(detail: ProblemDetail): EditableProblemFields {
     knowledgePoints: detail.knowledgePoints,
     difficulty: detail.difficulty,
     masteryLevel: detail.masteryLevel,
+    subjectId: detail.subjectId,
+    studentId: detail.studentId,
   };
 }
 
@@ -96,6 +104,8 @@ export default function ProblemDetailScreen({
   onOpenAiChat,
 }: ProblemDetailScreenProps) {
   const palette = usePalette(isDarkMode);
+  const { students, subjects, resolveStudentName, resolveSubjectName } =
+    useDimensions();
   const [detail, setDetail] = useState<ProblemDetail | null>(null);
   const [fields, setFields] = useState<EditableProblemFields | null>(null);
   const [knowledgePointsText, setKnowledgePointsText] = useState('');
@@ -367,6 +377,16 @@ export default function ProblemDetailScreen({
               }
               isDarkMode={isDarkMode}
             />
+            <StatusLine
+              label="学科"
+              value={resolveSubjectName(detail.subjectId)}
+              isDarkMode={isDarkMode}
+            />
+            <StatusLine
+              label="学生"
+              value={resolveStudentName(detail.studentId)}
+              isDarkMode={isDarkMode}
+            />
           </Card>
 
           {detail.isGroup ||
@@ -512,6 +532,34 @@ export default function ProblemDetailScreen({
               style={applicationStyles.inputFlex}
             />
           </View>
+
+          <SectionTitle isDarkMode={isDarkMode}>归属划分</SectionTitle>
+          <DimensionAssignmentPicker
+            heading="学科"
+            choices={[
+              ...subjects.map(profile => ({
+                identifier: profile.id,
+                label: profile.name,
+              })),
+              { identifier: null, label: UNCLASSIFIED_SUBJECT_LABEL },
+            ]}
+            activeIdentifier={fields.subjectId}
+            onSelect={identifier => updateField('subjectId', identifier)}
+            isDarkMode={isDarkMode}
+          />
+          <DimensionAssignmentPicker
+            heading="学生"
+            choices={[
+              ...students.map(profile => ({
+                identifier: profile.id,
+                label: profile.name,
+              })),
+              { identifier: null, label: UNCLASSIFIED_STUDENT_LABEL },
+            ]}
+            activeIdentifier={fields.studentId}
+            onSelect={identifier => updateField('studentId', identifier)}
+            isDarkMode={isDarkMode}
+          />
           <ActionButton label="保存校对结果" onPress={handleSave} />
 
           <SectionTitle isDarkMode={isDarkMode}>云端辅助</SectionTitle>

@@ -20,10 +20,13 @@ import {
 import { inspectCloudConfiguration } from '../feature/artificial_intelligence/cloudConfiguration';
 import { refreshInstalledVersionCode } from '../feature/update/updateFlow';
 import { useAutomaticUpdate } from './useAutomaticUpdate';
+import { useDimensions } from './DimensionContext';
+import { DimensionFilterBar } from './DimensionFilterBar';
 import { MessageText, usePalette } from './components';
 import { RADIUS, SPACING } from './styles';
 import AiChatScreen from './screens/AiChatScreen';
 import CaptureReviewScreen from './screens/CaptureReviewScreen';
+import DimensionManagementScreen from './screens/DimensionManagementScreen';
 import HomeScreen from './screens/HomeScreen';
 import LibraryScreen from './screens/LibraryScreen';
 import ProblemDetailScreen from './screens/ProblemDetailScreen';
@@ -39,6 +42,7 @@ type TabKey =
   | 'review'
   | 'statistics'
   | 'synchronization'
+  | 'dimensions'
   | 'settings';
 
 /** 手机端保持五个常规 tab；局域网同步收进设置页，避免六项挤压。 */
@@ -50,6 +54,14 @@ const TAB_DEFINITIONS: Array<{ key: TabKey; icon: string; label: string }> = [
   { key: 'settings', icon: '⚙', label: '设置' },
 ];
 
+/** 这四个 tab 的数据按当前学生 / 学科划分，顶部统一显示筛选条。 */
+const DIMENSION_FILTER_TABS: readonly TabKey[] = [
+  'home',
+  'library',
+  'review',
+  'statistics',
+];
+
 interface ActiveConversation {
   problemIdentifier: string;
   conversationIdentifier: string | null;
@@ -58,6 +70,7 @@ interface ActiveConversation {
 export default function WorkbenchApp() {
   const isDarkMode = useColorScheme() === 'dark';
   const palette = usePalette(isDarkMode);
+  const dimensions = useDimensions();
   const [activeTab, setActiveTab] = useState<TabKey>('home');
   const [detailIdentifier, setDetailIdentifier] = useState<string | null>(null);
   const [captureBatch, setCaptureBatch] =
@@ -85,7 +98,12 @@ export default function WorkbenchApp() {
 
   useEffect(() => {
     try {
-      initializeDatabase();
+      const initialization = initializeDatabase();
+      if (initialization.reassignedLegacyProblemCount > 0) {
+        setMessage(
+          `已将 ${initialization.reassignedLegacyProblemCount} 道原有错题归入「默认学生」，可在档案管理页改名或调整归属`,
+        );
+      }
       refreshInstalledVersionCode()
         .then(() => {
           notifyDataChanged();
@@ -152,6 +170,7 @@ export default function WorkbenchApp() {
             source,
             scope,
             controller.signal,
+            dimensions.captureAssignment,
           );
           setMessage(`已直接录入 ${result.problemIdentifiers.length} 道题`);
           notifyDataChanged();
@@ -160,7 +179,11 @@ export default function WorkbenchApp() {
         if (!cloudStatus.isReady) {
           setCanCancelCapture(false);
           setMessage('正在打开相机…将进入手动录入（照片会保留）');
-          const batch = await captureManualProblemCandidates(source, scope);
+          const batch = await captureManualProblemCandidates(
+            source,
+            scope,
+            dimensions.captureAssignment,
+          );
           setCaptureBatch(batch);
           setMessage(null);
           return;
@@ -170,6 +193,7 @@ export default function WorkbenchApp() {
         const batch = await captureProblemCandidates(source, undefined, {
           scope,
           signal: controller.signal,
+          assignment: dimensions.captureAssignment,
         });
         setCaptureBatch(batch);
         setMessage(null);
@@ -182,7 +206,7 @@ export default function WorkbenchApp() {
         setIsCapturing(false);
       }
     },
-    [notifyDataChanged],
+    [notifyDataChanged, dimensions.captureAssignment],
   );
 
   const handleManualCapture = useCallback(
@@ -191,7 +215,11 @@ export default function WorkbenchApp() {
       setCapturePhase('camera');
       setMessage('正在打开相机…手动录入不会调用云端模型');
       try {
-        const batch = await captureManualProblemCandidates(source, scope);
+        const batch = await captureManualProblemCandidates(
+          source,
+          scope,
+          dimensions.captureAssignment,
+        );
         setCaptureBatch(batch);
         setMessage(null);
       } catch (error) {
@@ -201,7 +229,7 @@ export default function WorkbenchApp() {
         setIsCapturing(false);
       }
     },
-    [],
+    [dimensions.captureAssignment],
   );
 
   const handleOpenAiChat = useCallback(
@@ -227,6 +255,11 @@ export default function WorkbenchApp() {
 
   const handleOpenSynchronization = useCallback(() => {
     setActiveTab('synchronization');
+    setMessage(null);
+  }, []);
+
+  const handleOpenDimensionManagement = useCallback(() => {
+    setActiveTab('dimensions');
     setMessage(null);
   }, []);
 
@@ -301,6 +334,15 @@ export default function WorkbenchApp() {
             onMessage={setMessage}
           />
         );
+      case 'dimensions':
+        return (
+          <DimensionManagementScreen
+            isDarkMode={isDarkMode}
+            onMessage={setMessage}
+            onDataChanged={notifyDataChanged}
+            onBack={() => setActiveTab('settings')}
+          />
+        );
       case 'settings':
         return (
           <SettingsScreen
@@ -308,6 +350,7 @@ export default function WorkbenchApp() {
             onMessage={setMessage}
             onAutomaticUpdateSettingsChanged={automaticUpdate.checkNow}
             onOpenSynchronization={handleOpenSynchronization}
+            onOpenDimensionManagement={handleOpenDimensionManagement}
           />
         );
       default:
@@ -336,7 +379,9 @@ export default function WorkbenchApp() {
     detailIdentifier !== null ||
     activeConversation !== null;
   const highlightedTab: TabKey =
-    activeTab === 'synchronization' ? 'settings' : activeTab;
+    activeTab === 'synchronization' || activeTab === 'dimensions'
+      ? 'settings'
+      : activeTab;
 
   return (
     <SafeAreaView
@@ -383,6 +428,10 @@ export default function WorkbenchApp() {
             <Text style={{ color: palette.primary, fontSize: 13 }}>✕</Text>
           </View>
         </TouchableOpacity>
+      ) : null}
+
+      {!isOverlayVisible && DIMENSION_FILTER_TABS.includes(activeTab) ? (
+        <DimensionFilterBar isDarkMode={isDarkMode} />
       ) : null}
 
       <View style={applicationStyles.flexFill}>{renderActiveScreen()}</View>

@@ -1,5 +1,6 @@
 import { createHash } from 'react-native-quick-crypto';
 import { SCHEMA_VERSION, TABLE_NAMES } from '../../data/database/schema';
+import { DEFAULT_STUDENT_ID } from '../dimensions/dimensionConstants';
 import type { SynchronizedRecord } from '../synchronization/protocol';
 
 export const BACKUP_FORMAT_NAME = 'error-workbench-backup';
@@ -97,15 +98,18 @@ export function parseBackupArchive(raw: string): BackupArchive | null {
 }
 
 /**
- * schema 2 及更早的归档里 problem 记录没有 v3 两列，直接交给
- * applyIncomingRecords() 会因字段缺失被拒绝。这里在校验和通过之后补齐默认值；
- * 返回的记录副本不写回归档，原始 checksum 仍然有效。
+ * 旧归档的 problem 记录缺少后加的列，直接交给 applyIncomingRecords() 会因字段
+ * 缺失被拒绝。这里在校验和通过之后补齐默认值；返回的记录副本不写回归档，
+ * 原始 checksum 仍然有效。
+ *
+ * schema 1/2 缺 v3 的大题两列；schema 1/2/3 都缺 v4 的学科与学生两列。
+ * 旧题目统一归到默认学生、学科留空（未分类），与本机升级时的回填口径一致。
  */
 export function normalizeLegacyBackupRecords(
   records: readonly SynchronizedRecord[],
   schemaVersion: number,
 ): SynchronizedRecord[] {
-  if (schemaVersion >= 3) {
+  if (schemaVersion >= 4) {
     return [...records];
   }
   return records.map(record => {
@@ -113,11 +117,19 @@ export function normalizeLegacyBackupRecords(
       return record;
     }
     const fields = { ...record.fields };
-    if (fields.parent_problem_id === undefined) {
-      fields.parent_problem_id = null;
+    if (schemaVersion < 3) {
+      if (fields.parent_problem_id === undefined) {
+        fields.parent_problem_id = null;
+      }
+      if (fields.is_group === undefined) {
+        fields.is_group = 0;
+      }
     }
-    if (fields.is_group === undefined) {
-      fields.is_group = 0;
+    if (fields.subject_id === undefined) {
+      fields.subject_id = null;
+    }
+    if (fields.student_id === undefined) {
+      fields.student_id = DEFAULT_STUDENT_ID;
     }
     return { ...record, fields };
   });

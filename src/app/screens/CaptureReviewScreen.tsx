@@ -25,6 +25,12 @@ import {
 } from '../../feature/capture/boundingBox';
 import type { NormalizedBoundingBox } from '../../feature/artificial_intelligence/types';
 import {
+  UNCLASSIFIED_STUDENT_LABEL,
+  UNCLASSIFIED_SUBJECT_LABEL,
+} from '../../feature/dimensions/dimensionConstants';
+import { useDimensions } from '../DimensionContext';
+import { DimensionAssignmentPicker } from '../DimensionAssignmentPicker';
+import {
   ActionButton,
   Card,
   ChoiceChip,
@@ -67,8 +73,15 @@ export default function CaptureReviewScreen({
   onCommitted,
 }: CaptureReviewScreenProps) {
   const palette = usePalette(isDarkMode);
+  const { students, subjects } = useDimensions();
   const [candidates, setCandidates] = useState<EditableProblemCandidate[]>(
     batch.candidates,
+  );
+  const [batchSubjectId, setBatchSubjectId] = useState<string | null>(
+    batch.subjectId,
+  );
+  const [batchStudentId, setBatchStudentId] = useState<string | null>(
+    batch.studentId,
   );
   const [message, setMessage] = useState<string | null>(null);
   const [isCommitting, setIsCommitting] = useState(false);
@@ -298,14 +311,21 @@ export default function CaptureReviewScreen({
     setIsCommitting(true);
     setMessage('正在写入本地数据库…');
     try {
-      const result = await commitProblemCandidates(batch, candidates);
+      const result = await commitProblemCandidates(
+        {
+          ...batch,
+          subjectId: batchSubjectId,
+          studentId: batchStudentId,
+        },
+        candidates,
+      );
       onCommitted(result.problemIdentifiers.length);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '入库失败');
     } finally {
       setIsCommitting(false);
     }
-  }, [batch, candidates, onCommitted]);
+  }, [batch, batchStudentId, batchSubjectId, candidates, onCommitted]);
 
   const renderBox = (
     box: NormalizedBoundingBox,
@@ -372,6 +392,40 @@ export default function CaptureReviewScreen({
             模型返回 {batch.candidates.length} 个题目区域；若仍有合并的题目，用每张卡片上的「拆分此候选」手工拆开。大题只作分组，不进入复习排程。
           </Text>
         ) : null}
+      </Card>
+      <Card isDarkMode={isDarkMode}>
+        <Text style={[applicationStyles.label, { color: palette.text }]}>
+          整批归属
+        </Text>
+        <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+          本批题目统一归入所选学科与学生；保存后仍可在题目详情里逐题修改。
+        </Text>
+        <DimensionAssignmentPicker
+          heading="学科"
+          choices={[
+            ...subjects.map(profile => ({
+              identifier: profile.id,
+              label: profile.name,
+            })),
+            { identifier: null, label: UNCLASSIFIED_SUBJECT_LABEL },
+          ]}
+          activeIdentifier={batchSubjectId}
+          onSelect={setBatchSubjectId}
+          isDarkMode={isDarkMode}
+        />
+        <DimensionAssignmentPicker
+          heading="学生"
+          choices={[
+            ...students.map(profile => ({
+              identifier: profile.id,
+              label: profile.name,
+            })),
+            { identifier: null, label: UNCLASSIFIED_STUDENT_LABEL },
+          ]}
+          activeIdentifier={batchStudentId}
+          onSelect={setBatchStudentId}
+          isDarkMode={isDarkMode}
+        />
       </Card>
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
         勾选并填好题干后才会入库。照片按原图比例显示，橙框是云端给出的归一化题界；倾斜或翻拍照片里模型定位常不准，点「重画题界」在照片上拖一次即可替换。

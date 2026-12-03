@@ -61,6 +61,8 @@ function mapProblemDetail(
         boundingBox: attachment.boundingBox,
       })),
     updatedAt: detail.updatedAt,
+    subjectName: detail.subjectName,
+    studentName: detail.studentName,
   };
 }
 
@@ -73,7 +75,10 @@ export async function exportProblemsAsMarkdown(
 ): Promise<MarkdownExportResult> {
   const exportedAt = options.exportedAt ?? Date.now();
   const includeImages = options.includeImages ?? true;
-  const records = searchProblems({ limit: 100_000 });
+  const records = searchProblems({
+    limit: 100_000,
+    dimension: options.dimension,
+  });
   const problems: MarkdownProblem[] = [];
   for (const record of records) {
     const detail = getProblemById(record.id);

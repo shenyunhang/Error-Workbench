@@ -21,6 +21,7 @@ import {
   type PermissionReport,
 } from '../../platform/permissions';
 import type { AutomaticUpdateViewState } from '../useAutomaticUpdate';
+import { useDimensions } from '../DimensionContext';
 import {
   ActionButton,
   Banner,
@@ -116,6 +117,7 @@ export default function HomeScreen({
   automaticUpdate,
 }: HomeScreenProps) {
   const palette = usePalette(isDarkMode);
+  const { selection, profilesVersion } = useDimensions();
   const [captureScope, setCaptureScope] =
     useState<CaptureScope>('incorrect-only');
   const [statistics, setStatistics] = useState<Statistics | null>(null);
@@ -133,18 +135,18 @@ export default function HomeScreen({
 
   const refresh = useCallback(() => {
     try {
-      setStatistics(getWorkbenchStatistics());
+      setStatistics(getWorkbenchStatistics(selection));
       setDeviceIdentifier(getDeviceIdentifier());
       setInstalledVersionCode(getSetting('current_version_code') ?? '1');
       setCaptureTimeoutSeconds(readCaptureTimeoutSeconds());
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取统计失败');
     }
-  }, [onMessage]);
+  }, [onMessage, selection]);
 
   useEffect(() => {
     refresh();
-  }, [refresh, refreshVersion]);
+  }, [refresh, refreshVersion, profilesVersion]);
 
   // 权限检查与首屏渲染解耦：只读、异步、失败静默忽略，绝不阻塞启动。
   useEffect(() => {

@@ -1,13 +1,15 @@
 /**
  * v2 新增 variation_attempt / ai_conversation / ai_conversation_message。
  * v3 给 problem 增加 parent_problem_id / is_group，支持「大题 → 小题」两级结构。
+ * v4 新增 student 档案表，并给 problem 增加 subject_id / student_id，支持学科与学生划分。
  *
  * 新建表靠 CREATE TABLE IF NOT EXISTS；给已存在的表加列必须走 ALTER，
  * 由 openDatabaseClient() 在每次冷启动时按 PRAGMA table_info 判断后执行。
  */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const TABLE_NAMES = {
+  student: 'student',
   subject: 'subject',
   knowledgePoint: 'knowledge_point',
   problem: 'problem',
@@ -30,6 +32,7 @@ export const TABLE_NAMES = {
 export type TableName = (typeof TABLE_NAMES)[keyof typeof TABLE_NAMES];
 
 export const SYNCHRONIZED_TABLE_NAMES: readonly TableName[] = [
+  TABLE_NAMES.student,
   TABLE_NAMES.subject,
   TABLE_NAMES.knowledgePoint,
   TABLE_NAMES.problem,
@@ -51,7 +54,7 @@ export interface ColumnMigration {
   addColumnStatement: string;
 }
 
-/** v3 起的新列；旧库靠这组语句补齐，新库已由 CREATE TABLE 直接带上。 */
+/** v3、v4 起的新列；旧库靠这组语句补齐，新库已由 CREATE TABLE 直接带上。 */
 export const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
   {
     tableName: TABLE_NAMES.problem,
@@ -64,17 +67,39 @@ export const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
     addColumnStatement:
       'ALTER TABLE problem ADD COLUMN is_group INTEGER NOT NULL DEFAULT 0',
   },
+  {
+    tableName: TABLE_NAMES.problem,
+    columnName: 'subject_id',
+    addColumnStatement: 'ALTER TABLE problem ADD COLUMN subject_id TEXT',
+  },
+  {
+    tableName: TABLE_NAMES.problem,
+    columnName: 'student_id',
+    addColumnStatement: 'ALTER TABLE problem ADD COLUMN student_id TEXT',
+  },
 ];
 
 /**
- * 必须在 COLUMN_MIGRATIONS 之后执行：旧库在没有 parent_problem_id 列时
- * 建这个索引会直接报错，导致冷启动失败。
+ * 必须在 COLUMN_MIGRATIONS 之后执行：旧库在没有 parent_problem_id / subject_id /
+ * student_id 列时建这些索引会直接报错，导致冷启动失败。
  */
 export const POST_MIGRATION_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS index_problem_parent ON problem (parent_problem_id)`,
+  `CREATE INDEX IF NOT EXISTS index_problem_subject ON problem (subject_id)`,
+  `CREATE INDEX IF NOT EXISTS index_problem_student ON problem (student_id)`,
 ];
 
 export const CREATE_TABLE_STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS student (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    grade TEXT,
+    note TEXT,
+    updated_at INTEGER NOT NULL,
+    modified_by_device_id TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at INTEGER
+  )`,
   `CREATE TABLE IF NOT EXISTS subject (
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL,
@@ -108,6 +133,8 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
     knowledge_point_ids TEXT NOT NULL DEFAULT '[]',
     parent_problem_id TEXT,
     is_group INTEGER NOT NULL DEFAULT 0,
+    subject_id TEXT,
+    student_id TEXT,
     updated_at INTEGER NOT NULL,
     modified_by_device_id TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,

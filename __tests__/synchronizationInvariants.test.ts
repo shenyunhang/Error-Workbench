@@ -109,19 +109,34 @@ describe('同步实体定义', () => {
     expect(() => getEntityDefinition('attachment' as never)).toThrow();
   });
 
-  test('problem 同步字段包含 v3 的两级结构列', () => {
+  test('problem 同步字段包含 v3 的两级结构列与 v4 的划分列', () => {
     const definition = getEntityDefinition('problem');
     expect(definition.fieldColumns).toContain('parent_problem_id');
     expect(definition.fieldColumns).toContain('is_group');
+    expect(definition.fieldColumns).toContain('subject_id');
+    expect(definition.fieldColumns).toContain('student_id');
+  });
+
+  test('student 档案是可编辑实体，参与同步但不属于 append-only', () => {
+    expect(isSynchronizedEntityName('student')).toBe(true);
+    expect(getEntityDefinition('student').fieldColumns).toEqual([
+      'id',
+      'name',
+      'grade',
+      'note',
+    ]);
+    expect(isAppendOnly('student')).toBe(false);
   });
 });
 
-describe('schema 3 列迁移', () => {
-  test('版本号为 3，且新列都有对应的 ALTER 语句', () => {
-    expect(SCHEMA_VERSION).toBe(3);
+describe('schema 4 列迁移', () => {
+  test('版本号为 4，v3 与 v4 新列都有对应的 ALTER 语句', () => {
+    expect(SCHEMA_VERSION).toBe(4);
     expect(COLUMN_MIGRATIONS.map(migration => migration.columnName)).toEqual([
       'parent_problem_id',
       'is_group',
+      'subject_id',
+      'student_id',
     ]);
     for (const migration of COLUMN_MIGRATIONS) {
       expect(migration.addColumnStatement).toContain(migration.columnName);
@@ -130,12 +145,31 @@ describe('schema 3 列迁移', () => {
   });
 
   test('依赖新列的索引只能在迁移之后创建', () => {
-    expect(POST_MIGRATION_STATEMENTS.join('\n')).toContain(
+    for (const indexName of [
       'index_problem_parent',
-    );
-    expect(CREATE_TABLE_STATEMENTS.join('\n')).not.toContain(
-      'index_problem_parent',
-    );
+      'index_problem_subject',
+      'index_problem_student',
+    ]) {
+      expect(POST_MIGRATION_STATEMENTS.join('\n')).toContain(indexName);
+      expect(CREATE_TABLE_STATEMENTS.join('\n')).not.toContain(indexName);
+    }
     expect(CREATE_TABLE_STATEMENTS.join('\n')).toContain('parent_problem_id');
+    expect(CREATE_TABLE_STATEMENTS.join('\n')).toContain('subject_id');
+    expect(CREATE_TABLE_STATEMENTS.join('\n')).toContain('student_id');
+  });
+
+  test('student 建表语句带齐同步元数据四列', () => {
+    const studentTable = CREATE_TABLE_STATEMENTS.find(statement =>
+      statement.includes('CREATE TABLE IF NOT EXISTS student'),
+    );
+    expect(studentTable).toBeDefined();
+    for (const column of [
+      'updated_at',
+      'modified_by_device_id',
+      'version',
+      'deleted_at',
+    ]) {
+      expect(studentTable).toContain(column);
+    }
   });
 });

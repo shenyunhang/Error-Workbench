@@ -8,6 +8,7 @@ import {
   MARKDOWN_EXPORT_DIRECTORY,
 } from '../../feature/export/markdownExporter';
 import type { MarkdownGrouping } from '../../feature/export/markdown';
+import { matchesDimensionSelection } from '../../feature/dimensions/dimensionFilter';
 import {
   DASHBOARD_DAY_COUNT,
   buildDashboard,
@@ -30,6 +31,7 @@ import {
   ToggleRow,
   usePalette,
 } from '../components';
+import { useDimensions } from '../DimensionContext';
 import { applicationStyles } from '../styles';
 
 interface StatisticsScreenProps {
@@ -42,6 +44,8 @@ const GROUPING_OPTIONS: Array<{ key: MarkdownGrouping; label: string }> = [
   { key: 'knowledgePoint', label: '按知识点' },
   { key: 'difficulty', label: '按难度' },
   { key: 'source', label: '按来源' },
+  { key: 'subject', label: '按学科' },
+  { key: 'student', label: '按学生' },
   { key: 'none', label: '不分组' },
 ];
 
@@ -135,6 +139,7 @@ export default function StatisticsScreen({
   onMessage,
 }: StatisticsScreenProps) {
   const palette = usePalette(isDarkMode);
+  const { selection, profilesVersion } = useDimensions();
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
   const [grouping, setGrouping] = useState<MarkdownGrouping>('knowledgePoint');
   const [includeImages, setIncludeImages] = useState(true);
@@ -149,15 +154,22 @@ export default function StatisticsScreen({
 
   const refresh = useCallback(() => {
     try {
-      setDashboard(buildDashboard(listReviewAttemptDetails()));
+      const rows = listReviewAttemptDetails().filter(row =>
+        matchesDimensionSelection(
+          selection,
+          row.studentId ?? null,
+          row.subjectId ?? null,
+        ),
+      );
+      setDashboard(buildDashboard(rows));
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取复习记录失败');
     }
-  }, [onMessage]);
+  }, [onMessage, selection]);
 
   useEffect(() => {
     refresh();
-  }, [refresh, refreshVersion]);
+  }, [refresh, refreshVersion, profilesVersion]);
 
   const handleSummarize = useCallback(async () => {
     if (dashboard === null) {
@@ -190,6 +202,7 @@ export default function StatisticsScreen({
         grouping,
         includeImages,
         includeAnswers,
+        dimension: selection,
       });
       setLocalMessageTone('success');
       setLocalMessage(
@@ -202,7 +215,7 @@ export default function StatisticsScreen({
     } finally {
       setIsExporting(false);
     }
-  }, [grouping, includeAnswers, includeImages, onMessage]);
+  }, [grouping, includeAnswers, includeImages, onMessage, selection]);
 
   return (
     <ScrollView
@@ -315,6 +328,66 @@ export default function StatisticsScreen({
         isDarkMode={isDarkMode}
         trailing={
           <Pill
+            label={`${dashboard?.bySubject.length ?? 0} 个学科`}
+            tone="primary"
+            isDarkMode={isDarkMode}
+          />
+        }>
+        按学科
+      </SectionTitle>
+      <Card isDarkMode={isDarkMode}>
+        {dashboard === null || dashboard.bySubject.length === 0 ? (
+          <EmptyState
+            icon="◇"
+            title="暂无学科数据"
+            description="录入时选择学科，复习记录就会按学科汇总正确率。"
+            isDarkMode={isDarkMode}
+          />
+        ) : (
+          dashboard.bySubject.map(bucket => (
+            <AccuracyRow
+              key={bucket.label}
+              bucket={bucket}
+              isDarkMode={isDarkMode}
+            />
+          ))
+        )}
+      </Card>
+
+      <SectionTitle
+        isDarkMode={isDarkMode}
+        trailing={
+          <Pill
+            label={`${dashboard?.byStudent.length ?? 0} 位学生`}
+            tone="info"
+            isDarkMode={isDarkMode}
+          />
+        }>
+        按学生
+      </SectionTitle>
+      <Card isDarkMode={isDarkMode}>
+        {dashboard === null || dashboard.byStudent.length === 0 ? (
+          <EmptyState
+            icon="☺"
+            title="暂无学生数据"
+            description="录入时选择学生，复习记录就会按学生汇总正确率。"
+            isDarkMode={isDarkMode}
+          />
+        ) : (
+          dashboard.byStudent.map(bucket => (
+            <AccuracyRow
+              key={bucket.label}
+              bucket={bucket}
+              isDarkMode={isDarkMode}
+            />
+          ))
+        )}
+      </Card>
+
+      <SectionTitle
+        isDarkMode={isDarkMode}
+        trailing={
+          <Pill
             label={`${dashboard?.byDay.length ?? 0} 天`}
             tone="neutral"
             isDarkMode={isDarkMode}
@@ -332,7 +405,7 @@ export default function StatisticsScreen({
 
       <SectionTitle isDarkMode={isDarkMode}>薄弱点总结（云端模型）</SectionTitle>
       <Banner tone="info" icon="◇" isDarkMode={isDarkMode}>
-        只把按知识点、难度、日期聚合后的数字发往云端，不上传题干、答案、原图或设备标识；结果不落库。
+        只把按知识点、学科、学生、难度、日期聚合后的数字发往云端，不上传题干、答案、原图或设备标识；结果不落库。
       </Banner>
       <ActionButton
         label={isSummarizing ? '正在生成…' : '生成薄弱点总结'}
@@ -377,7 +450,7 @@ export default function StatisticsScreen({
           isDarkMode={isDarkMode}
         />
         <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
-          导出内容按大题分组，含 LaTeX 公式块与题目原图引用。请自行把导出的 .md 与 attachments 目录一起复制到其它设备。
+          导出范围跟随顶部「当前划分」，可选按知识点、难度、来源、学科或学生分组，含 LaTeX 公式块与题目原图引用。请自行把导出的 .md 与 attachments 目录一起复制到其它设备。
         </Text>
       </Card>
       <ActionButton

@@ -1,14 +1,20 @@
+import { ensureDefaultDimensions } from '../../feature/dimensions/dimensionDefaults';
 import { openDatabaseClient } from './client';
+import { getDeviceIdentifier } from './repository';
 import { SCHEMA_VERSION } from './schema';
 
 export interface DatabaseInitializationResult {
   schemaVersion: number;
   appliedNewSchema: boolean;
+  reassignedLegacyProblemCount: number;
 }
 
 interface SchemaVersionRow extends Record<string, unknown> {
   version: number | null;
 }
+
+/** 引入学生维度的 schema 版本；从更低版本升级时把旧题目归到默认学生。 */
+const DIMENSION_SCHEMA_VERSION = 4;
 
 export function initializeDatabase(): DatabaseInitializationResult {
   // openDatabaseClient() 在首次打开时已经建好全部表，这里只登记 schema 版本。
@@ -26,8 +32,17 @@ export function initializeDatabase(): DatabaseInitializationResult {
     );
   }
 
+  // 子组件的 useEffect 可能早于本函数执行，Provider 里也会再调一次；
+  // ensureDefaultDimensions 是幂等的，只有升级场景才批准回填旧题目。
+  const initialization = ensureDefaultDimensions({
+    deviceIdentifier: getDeviceIdentifier(),
+    assignLegacyProblems:
+      appliedVersion > 0 && appliedVersion < DIMENSION_SCHEMA_VERSION,
+  });
+
   return {
     schemaVersion: SCHEMA_VERSION,
     appliedNewSchema: appliedVersion < SCHEMA_VERSION,
+    reassignedLegacyProblemCount: initialization.reassignedProblemCount,
   };
 }
