@@ -285,19 +285,24 @@ export async function synchronizeWithHost(
   const pairingMode: PairingMode =
     capabilities.pairingMode ?? announcement.pairingMode ?? 'code';
   const identity = getOrCreateLocalPairingIdentity();
+  const peer = getPairedPeer(capabilities.deviceIdentifier);
 
   let sessionKey: string;
   let pairingCode: string | undefined;
   let pairingSecret: string | undefined;
   if (pairingMode === 'persistent') {
-    const peer = getPairedPeer(capabilities.deviceIdentifier);
     if (peer === null) {
       throw new Error('该设备尚未完成配对，请先在同步页输入一次配对码');
     }
     sessionKey = derivePersistentSessionKey(peer.pairingSecret, pairingSalt);
     pairingSecret = peer.pairingSecret;
   } else {
-    const normalizedCode = (options.pairingCode ?? '').replace(/\D/g, '');
+    // 自动重连时服务端可能还没重启、仍广播 code 模式；用首次配对时保存的码。
+    const normalizedCode = (
+      options.pairingCode ??
+      peer?.pairingCode ??
+      ''
+    ).replace(/\D/g, '');
     if (!isPairingCodeComplete(normalizedCode)) {
       throw new Error('请输入对端显示的六位配对码');
     }
@@ -311,6 +316,7 @@ export async function synchronizeWithHost(
     displayName: options.displayName,
     clientPairingSecret: identity.pairingSecret,
     clientPairingSalt: identity.pairingSalt,
+    clientPairingCode: identity.pairingCode,
     pairingCode,
     pairingSecret,
     clientTime: Date.now(),
@@ -330,6 +336,8 @@ export async function synchronizeWithHost(
       displayName: pairing.displayName,
       pairingSecret: pairing.pairingSecret,
       pairingSalt: pairing.pairingSalt,
+      pairingCode:
+        typeof pairing.pairingCode === 'string' ? pairing.pairingCode : '',
       pairedAt: Date.now(),
     });
     emit('已保存长期配对凭据，之后无需再次输入配对码');

@@ -225,6 +225,10 @@ export function createSynchronizationRequestHandler(
           displayName: pairing.displayName,
           pairingSecret: pairing.clientPairingSecret,
           pairingSalt: pairing.clientPairingSalt,
+          pairingCode:
+            typeof pairing.clientPairingCode === 'string'
+              ? pairing.clientPairingCode
+              : '',
           pairedAt: Date.now(),
         });
       }
@@ -249,6 +253,9 @@ export function createSynchronizationRequestHandler(
           (typeof pairing.clientTime === 'number' ? pairing.clientTime : serverTime),
         pairingSecret: state.pairingSecret,
         pairingSalt: state.pairingSalt,
+        // 本次服务可能仍是 code 模式；下发配对码让对端立刻能免输入重连，
+        // 不必等服务端重启切到 persistent 模式。
+        pairingCode: state.pairingCode,
         deviceIdentifier: capabilities.deviceIdentifier,
         displayName: state.displayName,
       };

@@ -77,7 +77,7 @@ npm run android
 
 同步协议从 v1 升到 v2，`SESSION_ADDITIONAL_AUTHENTICATED_DATA` 同步改为 `protocol-v2`；两端协议版本不一致会被 `fetchCapabilities()` 直接拒绝，请把两台设备都升级到同一版本。
 
-每台设备首次使用时生成并持久化三个 `local_` 本机设置：`local_pairing_secret`（256 位长期密钥）、`local_pairing_salt`、`local_pairing_code`（六位配对码），重启不变。没有已配对设备时临时服务走 `code` 模式，用「六位码 + 盐」派生会话密钥；首次 `/pair` 成功后，两端在加密响应里交换各自的长期密钥并写进 `local_paired_peers`，服务重启即切到 `persistent` 模式，用「长期密钥 + 广播盐」派生会话密钥，不再需要人工输码。`pull` / `push` 始终携带 `credentials`，不再有两端开关；凭据只落钥匙串。
+每台设备首次使用时生成并持久化三个 `local_` 本机设置：`local_pairing_secret`（256 位长期密钥）、`local_pairing_salt`、`local_pairing_code`（六位配对码），重启不变。没有已配对设备时临时服务走 `code` 模式，用「六位码 + 盐」派生会话密钥；首次 `/pair` 成功后，两端在加密响应里交换各自的长期密钥并写进 `local_paired_peers`，服务重启即切到 `persistent` 模式，用「长期密钥 + 广播盐」派生会话密钥，不再需要人工输码。服务端在首次配对后并不会重启、仍广播 `code` 模式，所以配对响应同时下发持久配对码，客户端把它连同长期密钥一起保存：`findPairedPeerService()` 对 `persistent` 服务用长期密钥、对 `code` 服务用已保存的配对码，同一会话内就能免输入重连，不必等任一端重启。`pull` / `push` 始终携带 `credentials`，不再有两端开关；凭据只落钥匙串。
 
 前台循环由 `src/app/useRealtimeSynchronization.ts` 管理：App 冷启动且数据库就绪后自动启动临时服务并持续 NSD 扫描，两端都在前台时按 `deviceIdentifier` 字典序选出发起方，每 10 秒做一次双向 pull/push；`shouldInitiateSynchronization()` 保证同一时刻只有一个方向发起，避免并发全量收敛。进后台立即停服务、停扫描并中止在途请求，回前台自动恢复，不引入 Android 后台常驻服务。同步页只展示状态与首次配对入口，不再各自启停服务或单独扫描。清除配对记录会同时更换六位配对码，并让服务退回 `code` 模式。
 

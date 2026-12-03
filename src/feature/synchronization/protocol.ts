@@ -83,9 +83,10 @@ export interface ProviderCredentialPayload {
 export interface PairingRequest {
   deviceIdentifier: string;
   displayName: string;
-  /** 客户端自己的长期密钥与会话盐，服务端保存后可在角色互换时反向连接。 */
+  /** 客户端自己的长期密钥、会话盐与首次配对码，服务端保存后可在角色互换时反向连接。 */
   clientPairingSecret: string;
   clientPairingSalt: string;
+  clientPairingCode: string;
   /** code 模式必填：用户面对面交换的六位数字。 */
   pairingCode?: string;
   /** persistent 模式必填：先前配对时服务端下发的长期密钥。 */
@@ -97,9 +98,11 @@ export interface PairingResponse {
   sessionToken: string;
   expiresAt: number;
   clockOffsetMilliseconds: number;
-  /** 服务端的长期密钥，客户端保存后即可免码重连。 */
+  /** 服务端的长期密钥，客户端保存后即可在下次启动的 persistent 会话里免码重连。 */
   pairingSecret: string;
   pairingSalt: string;
+  /** 服务端当前会话仍在 code 模式时，客户端凭这个码就能在同一会话内免输入重连。 */
+  pairingCode: string;
   deviceIdentifier: string;
   displayName: string;
 }

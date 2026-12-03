@@ -91,15 +91,16 @@ export default function SynchronizationScreen({
   const selectedService = realtime.services.find(
     service => service.name === selectedServiceName,
   );
-  const selectedNeedsPairingCode =
-    selectedService?.announcement.pairingMode === 'code';
-  const selectedPersistentPeer =
-    selectedService?.announcement.pairingMode === 'persistent' &&
+  const selectedAlreadyPaired =
+    selectedService !== undefined &&
     realtime.pairedPeers.some(
       peer =>
         peer.deviceIdentifier ===
         selectedService.announcement.deviceIdentifier,
     );
+  const selectedNeedsPairingCode =
+    selectedService?.announcement.pairingMode === 'code' &&
+    !selectedAlreadyPaired;
 
   const handleSynchronize = useCallback(async () => {
     if (selectedService === undefined) {
@@ -299,7 +300,7 @@ export default function SynchronizationScreen({
         label={
           realtime.isSynchronizing
             ? '正在同步…'
-            : selectedPersistentPeer
+            : selectedAlreadyPaired
               ? '立即同步一次'
               : '配对并同步'
         }

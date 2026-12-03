@@ -22,6 +22,7 @@ const SECRET_A = 'a'.repeat(64);
 const SECRET_B = 'b'.repeat(64);
 const SALT_A = 'c'.repeat(32);
 const SALT_B = 'd'.repeat(32);
+const PAIRING_CODE = '482913';
 
 function makePeer(overrides: Partial<PairedPeer> = {}): PairedPeer {
   return {
@@ -29,6 +30,7 @@ function makePeer(overrides: Partial<PairedPeer> = {}): PairedPeer {
     displayName: '平板',
     pairingSecret: SECRET_A,
     pairingSalt: SALT_A,
+    pairingCode: PAIRING_CODE,
     pairedAt: 1_700_000_000_000,
     ...overrides,
   };
@@ -97,9 +99,10 @@ describe('已配对设备清单解析', () => {
     const parsed = parsePairedPeers(raw);
     expect(parsed).toHaveLength(1);
     expect(parsed[0].deviceIdentifier).toBe('device-b');
+    expect(parsed[0].pairingCode).toBe(PAIRING_CODE);
   });
 
-  test('缺显示名与配对时间时补默认值，不丢整条记录', () => {
+  test('缺显示名、配对时间与配对码时补默认值，不丢整条记录', () => {
     const raw = JSON.stringify([
       {
         deviceIdentifier: 'device-d',
@@ -113,6 +116,7 @@ describe('已配对设备清单解析', () => {
         displayName: 'device-d',
         pairingSecret: SECRET_B,
         pairingSalt: SALT_B,
+        pairingCode: '',
         pairedAt: 0,
       },
     ]);
@@ -153,27 +157,43 @@ describe('前台自动同步循环的决策', () => {
     ).toBe(false);
   });
 
-  test('只连接 persistent 模式且已保存长期密钥的设备', () => {
+  test('persistent 服务凭长期密钥匹配已配对设备', () => {
     const peers = [makePeer()];
     const services = [
       makeService('device-a', 'persistent'),
-      makeService('device-b', 'code'),
       makeService('device-b', 'persistent'),
       makeService('device-c', 'persistent'),
     ];
     const match = findPairedPeerService(services, peers);
     expect(match?.peer.deviceIdentifier).toBe('device-b');
-    expect(match?.service).toBe(services[2]);
+    expect(match?.service).toBe(services[1]);
   });
 
-  test('缺少配对记录或全是 code 模式时不自动同步', () => {
+  test('服务端仍是 code 模式时，凭配对时下发的六位码也能免输入重连', () => {
+    const peers = [makePeer()];
+    const services = [makeService('device-b', 'code')];
+    const match = findPairedPeerService(services, peers);
+    expect(match?.peer.deviceIdentifier).toBe('device-b');
+    expect(match?.service).toBe(services[0]);
+  });
+
+  test('没有配对记录或对应凭据缺失时不自动同步', () => {
     expect(
       findPairedPeerService([makeService('device-b', 'persistent')], []),
     ).toBeNull();
     expect(
+      findPairedPeerService([makeService('device-b', 'code')], []),
+    ).toBeNull();
+    expect(
       findPairedPeerService(
         [makeService('device-b', 'code')],
-        [makePeer()],
+        [makePeer({ pairingCode: '' })],
+      ),
+    ).toBeNull();
+    expect(
+      findPairedPeerService(
+        [makeService('device-b', 'persistent')],
+        [makePeer({ pairingSecret: 'short' })],
       ),
     ).toBeNull();
   });

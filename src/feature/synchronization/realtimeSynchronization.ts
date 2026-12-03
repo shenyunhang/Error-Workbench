@@ -21,6 +21,8 @@ export interface PairedPeer {
   /** 对端作为服务端时使用的长期密钥，由首次配对的加密响应下发。 */
   pairingSecret: string;
   pairingSalt: string;
+  /** 对端当前 code 会话的配对码；服务端重启切到 persistent 前，自动重连靠它。 */
+  pairingCode: string;
   pairedAt: number;
 }
 
@@ -85,6 +87,8 @@ export function parsePairedPeers(raw: string | null): PairedPeer[] {
           : peer.deviceIdentifier,
       pairingSecret: peer.pairingSecret,
       pairingSalt: peer.pairingSalt,
+      pairingCode:
+        typeof peer.pairingCode === 'string' ? peer.pairingCode : '',
       pairedAt:
         typeof peer.pairedAt === 'number' && Number.isFinite(peer.pairedAt)
           ? peer.pairedAt
@@ -126,19 +130,25 @@ export function shouldInitiateSynchronization(options: {
 }
 
 /**
- * 只连接「persistent 模式且已保存长期密钥」的对端服务；
- * 未配对设备仍停留在 code 模式，必须由用户手动输入一次配对码。
+ * 自动重连接受两种已配对服务：persistent（对端已重启，用 256 位长期密钥）
+ * 与 code（对端仍在首次配对的同一会话，用配对时下发的六位码）。
+ * 未配对设备没有任何可用凭据，必须由用户手动输入一次配对码。
  */
 export function findPairedPeerService<T extends DiscoveredServiceShape>(
   services: readonly T[],
   peers: readonly PairedPeer[],
 ): { peer: PairedPeer; service: T } | null {
   for (const service of services) {
-    if (service.announcement.pairingMode !== 'persistent') {
+    const peer = findPairedPeer(peers, service.announcement.deviceIdentifier);
+    if (peer === null) {
       continue;
     }
-    const peer = findPairedPeer(peers, service.announcement.deviceIdentifier);
-    if (peer !== null) {
+    const pairingMode = service.announcement.pairingMode;
+    if (
+      (pairingMode === 'persistent' &&
+        isPairingSecretValid(peer.pairingSecret)) ||
+      (pairingMode === 'code' && isPairingCodeComplete(peer.pairingCode))
+    ) {
       return { peer, service };
     }
   }
