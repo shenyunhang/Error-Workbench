@@ -7,7 +7,9 @@ import {
 } from '../../data/database/repository';
 import {
   ChoiceChip,
-  MessageText,
+  EmptyState,
+  PageHeader,
+  Pill,
   SectionTitle,
   TextField,
   usePalette,
@@ -35,6 +37,96 @@ function formatTimestamp(value: number): string {
     return '';
   }
   return new Date(value).toLocaleDateString();
+}
+
+function describeMastery(level: number): {
+  label: string;
+  tone: 'success' | 'warning' | 'danger';
+} {
+  if (level >= 4) {
+    return { label: '已掌握', tone: 'success' };
+  }
+  if (level <= 1) {
+    return { label: '待巩固', tone: 'danger' };
+  }
+  return { label: '掌握中', tone: 'warning' };
+}
+
+function ProblemCard({
+  problem,
+  isDarkMode,
+  onPress,
+}: {
+  problem: ProblemRecord;
+  isDarkMode: boolean;
+  onPress: () => void;
+}) {
+  const palette = usePalette(isDarkMode);
+  const isGroup = Number(problem.is_group ?? 0) === 1;
+  const mastery = describeMastery(problem.mastery_level);
+  const isDue =
+    !isGroup &&
+    problem.due_at !== undefined &&
+    problem.due_at !== null &&
+    problem.due_at <= Date.now();
+
+  return (
+    <TouchableOpacity
+      style={[
+        applicationStyles.listItem,
+        { backgroundColor: palette.surface, borderColor: palette.border },
+      ]}
+      onPress={onPress}
+      activeOpacity={0.85}>
+      <View style={applicationStyles.statusLine}>
+        <View style={applicationStyles.chipRow}>
+          <Pill
+            label={isGroup ? '大题分组' : `难度 ${problem.difficulty}`}
+            tone={isGroup ? 'info' : 'primary'}
+            isDarkMode={isDarkMode}
+          />
+          {isGroup ? null : (
+            <Pill label={mastery.label} tone={mastery.tone} isDarkMode={isDarkMode} />
+          )}
+          {isDue ? (
+            <Pill label="今日待复习" tone="danger" isDarkMode={isDarkMode} />
+          ) : null}
+        </View>
+        <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
+          {formatTimestamp(problem.updated_at)}
+        </Text>
+      </View>
+
+      <Text
+        style={[applicationStyles.listItemTitle, { color: palette.text }]}
+        numberOfLines={2}>
+        {`${isGroup ? '［大题］' : ''}${problem.stem_text || '（题干为空）'}`}
+      </Text>
+
+      {isGroup ? (
+        <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
+          分组容器 · 不参与复习排程 · 点开可查看子题
+        </Text>
+      ) : problem.answer ? (
+        <Text
+          style={[applicationStyles.note, { color: palette.textSubtle }]}
+          numberOfLines={1}>
+          {`正确答案：${problem.answer}`}
+        </Text>
+      ) : null}
+
+      <View style={applicationStyles.statusLine}>
+        <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
+          {isGroup
+            ? '查看子题列表'
+            : `掌握度 ${problem.mastery_level}/5 · 点击查看解析与举一反三`}
+        </Text>
+        <Text style={[applicationStyles.sectionTitle, { color: palette.primary }]}>
+          ›
+        </Text>
+      </View>
+    </TouchableOpacity>
+  );
 }
 
 export default function LibraryScreen({
@@ -77,9 +169,11 @@ export default function LibraryScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <Text style={[applicationStyles.title, { color: palette.text }]}>
-        错题库
-      </Text>
+      <PageHeader
+        title="错题库"
+        subtitle="筛选 · 校对 · 重做"
+        isDarkMode={isDarkMode}
+      />
       <TextField
         value={query}
         onChangeText={setQuery}
@@ -104,42 +198,33 @@ export default function LibraryScreen({
         />
       </View>
 
-      <SectionTitle isDarkMode={isDarkMode}>
-        {`共 ${problems.length} 题`}
+      <SectionTitle
+        isDarkMode={isDarkMode}
+        trailing={
+          <Pill
+            label={`共 ${problems.length} 题`}
+            tone="neutral"
+            isDarkMode={isDarkMode}
+          />
+        }>
+        题目列表
       </SectionTitle>
 
       {problems.length === 0 ? (
-        <MessageText isDarkMode={isDarkMode}>
-          还没有符合条件的错题。先到「首页」拍照录入，或调整筛选条件。
-        </MessageText>
+        <EmptyState
+          icon="▤"
+          title="还没有符合条件的错题"
+          description="先到首页拍照录入，或调整筛选条件。"
+          isDarkMode={isDarkMode}
+        />
       ) : (
         problems.map(problem => (
-          <TouchableOpacity
+          <ProblemCard
             key={problem.id}
-            style={[
-              applicationStyles.listItem,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-            onPress={() => onOpenDetail(problem.id)}>
-            <Text
-              style={[applicationStyles.listItemTitle, { color: palette.text }]}
-              numberOfLines={2}>
-              {`${Number(problem.is_group ?? 0) === 1 ? '［大题］' : ''}${problem.stem_text || '（题干为空）'}`}
-            </Text>
-            <Text
-              style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
-              {Number(problem.is_group ?? 0) === 1
-                ? '分组容器 · 不参与复习排程 · 点开可查看子题'
-                : `难度 ${problem.difficulty} · 掌握度 ${problem.mastery_level} · 更新 ${formatTimestamp(problem.updated_at)}`}
-            </Text>
-            {problem.due_at !== undefined &&
-            problem.due_at !== null &&
-            problem.due_at <= Date.now() ? (
-              <Text style={[applicationStyles.listItemMeta, { color: palette.secondary }]}>
-                今日待复习
-              </Text>
-            ) : null}
-          </TouchableOpacity>
+            problem={problem}
+            isDarkMode={isDarkMode}
+            onPress={() => onOpenDetail(problem.id)}
+          />
         ))
       )}
     </ScrollView>

@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>错题工作台 · 界面与品牌预览</title>
+<style>
+  :root {
+    --violet: #6C4CF1;
+    --violet-deep: #5533D8;
+    --violet-soft: #F1ECFF;
+    --violet-border: #E4DBFF;
+    --ink: #17142C;
+    --slate: #4B4766;
+    --muted: #7C7897;
+    --canvas: #F7F7FC;
+    --border: #EBEAF3;
+    --mint: #10B981;
+    --mint-soft: #E7F8F1;
+    --coral: #EF5350;
+    --coral-soft: #FFF0F0;
+    --amber: #F59E0B;
+    --amber-soft: #FFF5E3;
+    --sky: #3B82F6;
+    --sky-soft: #EBF3FF;
+    --white: #FFFFFF;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 48px 32px 72px;
+    background: #FBF9F4;
+    color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1640px; margin: 0 auto; }
+  .eyebrow {
+    display: inline-block; font-size: 12px; letter-spacing: 2px;
+    color: var(--violet); font-weight: 700; margin-bottom: 12px;
+  }
+  h1 { font-size: 38px; margin: 0 0 10px; letter-spacing: -0.5px; }
+  .lead { color: var(--slate); font-size: 15px; line-height: 24px; margin: 0; max-width: 760px; }
+  .divider { height: 1px; background: #E9E4DA; margin: 36px 0; }
+
+  .brand-row {
+    display: grid; grid-template-columns: 240px 1fr 1fr; gap: 28px;
+    align-items: center; background: var(--white); border: 1px solid #EEEAE0;
+    border-radius: 24px; padding: 28px; box-shadow: 0 8px 30px rgba(43,35,82,.05);
+  }
+  .brand-logo { width: 160px; height: 160px; border-radius: 38px; display: block;
+    box-shadow: 0 12px 28px rgba(108,76,241,.24); }
+  .brand-copy h2 { margin: 0 0 8px; font-size: 20px; }
+  .brand-copy p { margin: 0; color: var(--slate); font-size: 13px; line-height: 22px; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+  .swatch { width: 78px; }
+  .swatch i { display: block; height: 46px; border-radius: 12px; border: 1px solid rgba(0,0,0,.05); }
+  .swatch span { display: block; font-size: 10px; color: var(--slate); margin-top: 6px; line-height: 15px; }
+
+  .section-label { font-size: 13px; font-weight: 700; color: var(--slate);
+    letter-spacing: 1px; margin: 0 0 18px; }
+  .screens { display: flex; gap: 26px; flex-wrap: wrap; }
+  .phone-wrap { flex: 0 0 auto; }
+  .phone-label { font-size: 13px; font-weight: 700; color: var(--slate); margin: 0 0 12px; }
+  .phone {
+    width: 320px; height: 668px; background: var(--canvas);
+    border-radius: 38px; border: 9px solid #201D31;
+    box-shadow: 0 20px 48px rgba(23,20,44,.18); overflow: hidden;
+    display: flex; flex-direction: column; position: relative;
+  }
+  .status-bar { height: 30px; flex: 0 0 30px; display: flex; align-items: center;
+    justify-content: space-between; padding: 0 20px; font-size: 11px;
+    font-weight: 700; color: var(--ink); }
+  .screen { flex: 1; overflow-y: auto; padding: 8px 15px 16px; scrollbar-width: none; }
+  .screen::-webkit-scrollbar { display: none; }
+
+  .header { display: flex; align-items: center; gap: 10px; padding: 6px 0 14px; }
+  .header img { width: 44px; height: 44px; border-radius: 12px; }
+  .header .name { font-size: 20px; font-weight: 800; line-height: 24px; }
+  .header .tag { font-size: 10px; color: var(--muted); line-height: 15px; }
+  .badge { margin-left: auto; font-size: 9px; font-weight: 700; color: var(--violet);
+    background: var(--violet-soft); padding: 4px 8px; border-radius: 999px; }
+
+  .page-header { display: flex; align-items: center; gap: 9px; margin: 4px 0 14px; }
+  .page-header .bar { width: 4px; height: 20px; border-radius: 2px; background: var(--violet); }
+  .page-header .name { font-size: 20px; font-weight: 800; }
+  .page-header .tag { font-size: 10px; color: var(--muted); margin-left: 2px; }
+
+  .cta { width: 100%; height: 50px; border-radius: 14px; background: var(--violet);
+    color: white; font-size: 14px; font-weight: 700; display: flex;
+    align-items: center; justify-content: center; gap: 8px;
+    box-shadow: 0 8px 20px rgba(108,76,241,.28); }
+  .hint { font-size: 10px; color: var(--muted); line-height: 16px; margin: 7px 2px 12px; }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .stat { border-radius: 15px; padding: 11px; border: 1px solid transparent; }
+  .stat .top { display: flex; align-items: center; gap: 6px; font-size: 10px; font-weight: 700; }
+  .stat .ico { width: 24px; height: 24px; border-radius: 7px; background: white;
+    display: flex; align-items: center; justify-content: center; font-size: 12px; }
+  .stat .value { font-size: 27px; font-weight: 800; line-height: 34px; }
+  .stat .value small { font-size: 11px; font-weight: 600; }
+  .stat.violet { background: var(--violet-soft); color: var(--violet); }
+  .stat.coral { background: var(--coral-soft); color: var(--coral); }
+  .stat.mint { background: var(--mint-soft); color: var(--mint); }
+  .stat.sky { background: var(--sky-soft); color: var(--sky); }
+
+  .section { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px;
+    font-size: 14px; font-weight: 700; }
+  .section .bar { width: 4px; height: 15px; border-radius: 2px; background: var(--violet); }
+  .section .trail { margin-left: auto; font-size: 9px; font-weight: 700;
+    color: var(--muted); background: #EFEDF7; padding: 3px 8px; border-radius: 999px; }
+
+  .card { background: white; border: 1px solid var(--border); border-radius: 16px;
+    padding: 13px; box-shadow: 0 4px 14px rgba(43,35,82,.05); margin-bottom: 12px; }
+  .card.tinted { background: var(--violet-soft); border-color: var(--violet-soft); }
+  .card.note { background: #F4F3FB; border-color: #F4F3FB; box-shadow: none; padding: 10px; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .muted { color: var(--muted); font-size: 11px; line-height: 17px; }
+  .strong { font-size: 12px; font-weight: 700; }
+  .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+  .chip { font-size: 11px; font-weight: 600; padding: 6px 12px; border-radius: 999px;
+    border: 1px solid var(--border); background: white; color: var(--slate); }
+  .chip.active { background: var(--violet); color: white; border-color: var(--violet); }
+  .pill { font-size: 9px; font-weight: 700; padding: 3px 8px; border-radius: 999px; display: inline-block; }
+  .pill.violet { background: var(--violet-soft); color: var(--violet); }
+  .pill.coral { background: #FFE3E3; color: var(--coral); }
+  .pill.mint { background: #D6F5E7; color: var(--mint); }
+  .pill.amber { background: #FFE9C7; color: #B4740A; }
+  .pill.neutral { background: #EFEDF7; color: var(--muted); }
+  .banner { background: #F4F3FB; border-radius: 10px; padding: 9px;
+    font-size: 10px; line-height: 16px; color: var(--slate); margin-top: 10px; }
+  .quick { display: flex; gap: 8px; }
+  .quick > div { flex: 1; background: white; border: 1px solid var(--border);
+    border-radius: 12px; padding: 10px 4px; text-align: center; font-size: 10px; font-weight: 600; }
+  .quick .qi { width: 30px; height: 30px; border-radius: 8px; margin: 0 auto 6px;
+    display: flex; align-items: center; justify-content: center; font-size: 14px; }
+  .btn { width: 100%; border-radius: 11px; padding: 10px; text-align: center;
+    font-size: 12px; font-weight: 700; margin-top: 8px; }
+  .btn.primary { background: var(--violet); color: white; }
+  .btn.outline { background: white; color: var(--violet); border: 1px solid #DEDCEC; }
+  .btn.ghost { background: transparent; color: var(--muted); }
+  .progress { height: 7px; border-radius: 999px; background: var(--border); margin: 9px 0; }
+  .progress i { display: block; height: 7px; border-radius: 999px; background: var(--violet); }
+
+  .search { background: #FAFAFE; border: 1px solid var(--border); border-radius: 12px;
+    padding: 10px 12px; font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+  .problem { background: white; border: 1px solid var(--border); border-radius: 16px;
+    padding: 13px; box-shadow: 0 4px 14px rgba(43,35,82,.05); margin-bottom: 10px; }
+  .problem .stem { font-size: 13px; font-weight: 600; line-height: 20px; margin: 10px 0 6px; }
+  .problem .answer { font-size: 11px; color: var(--slate); }
+  .problem .foot { display: flex; align-items: center; justify-content: space-between;
+    margin-top: 11px; font-size: 10px; color: var(--muted); }
+  .problem .foot b { color: var(--violet); font-size: 17px; font-weight: 400; }
+
+  .tabbar { height: 58px; flex: 0 0 58px; background: white; border-top: 1px solid var(--border);
+    display: flex; align-items: center; padding: 0 4px; box-shadow: 0 -6px 18px rgba(43,35,82,.06); }
+  .tab { flex: 1; text-align: center; font-size: 9px; color: var(--muted); font-weight: 600; }
+  .tab .ti { width: 30px; height: 24px; margin: 0 auto 3px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center; font-size: 15px; }
+  .tab.on { color: var(--violet); }
+  .tab.on .ti { background: var(--violet-soft); }
+
+  .form-label { font-size: 10px; color: var(--slate); font-weight: 600; margin: 10px 0 5px; }
+  .form-input { border: 1px solid var(--border); background: #FAFAFE; border-radius: 11px;
+    padding: 10px; font-size: 11px; color: var(--ink); }
+  .answer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .answer-grid div { border-radius: 10px; padding: 9px; font-size: 11px; font-weight: 700; }
+  .wrong { background: var(--coral-soft); color: var(--coral); }
+  .right { background: var(--mint-soft); color: var(--mint); }
+  .photo { height: 132px; border-radius: 12px; background: #E9E7F2;
+    display: flex; align-items: center; justify-content: center; color: #A9A4C2; font-size: 11px;
+    position: relative; overflow: hidden; }
+  .box { position: absolute; border: 2px solid var(--amber); background: rgba(245,158,11,.12);
+    border-radius: 4px; }
+  .stepper { display: flex; align-items: center; justify-content: center; gap: 8px;
+    background: white; border: 1px solid var(--border); border-radius: 12px;
+    padding: 9px; font-size: 10px; font-weight: 700; margin-bottom: 12px; }
+  .step { width: 20px; height: 20px; border-radius: 999px; background: var(--violet);
+    color: white; display: flex; align-items: center; justify-content: center; font-size: 10px; }
+  .step.off { background: #E9E7F2; color: var(--muted); }
+  .step-line { width: 40px; height: 2px; background: var(--violet-border); }
+
+  .footer { margin-top: 40px; font-size: 12px; color: var(--muted); line-height: 21px; }
+  .footer code { background: #EFEBE2; padding: 2px 6px; border-radius: 5px; font-size: 11px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="eyebrow">ERROR WORKBENCH · DESIGN PREVIEW</div>
+  <h1>错题工作台 · 界面与品牌</h1>
+  <p class="lead">以参考产品的深紫主色、语义浅底统计卡、圆角卡片与 pill 标签为基调，重做移动端信息架构：品牌头、主录入 CTA、四格数据、识别范围、快捷入口、可折叠本机信息，底部五项导航。</p>
+
+  <div class="divider"></div>
+
+  <div class="brand-row">
+    <div><img class="brand-logo" src="../assets/brand/logo-1024.png" alt="错题工作台 Logo" /></div>
+    <div class="brand-copy">
+      <h2>品牌标记</h2>
+      <p>紫色渐变圆角底 + 打开的书 + 绿色对勾徽章 + 黄色星芒。矢量源稿 <code>assets/brand/logo.svg</code>，全部位图由 <code>scripts/generate_brand_assets.py</code> 生成，Android 使用 adaptive icon + 五档密度 PNG。</p>
+    </div>
+    <div>
+      <div class="section-label">色板</div>
+      <div class="swatches">
+        <div class="swatch"><i style="background:#6C4CF1"></i><span>主色<br>#6C4CF1</span></div>
+        <div class="swatch"><i style="background:#F1ECFF"></i><span>浅紫<br>#F1ECFF</span></div>
+        <div class="swatch"><i style="background:#10B981"></i><span>成功<br>#10B981</span></div>
+        <div class="swatch"><i style="background:#EF5350"></i><span>警示<br>#EF5350</span></div>
+        <div class="swatch"><i style="background:#FFF5E3"></i><span>暖橙<br>#FFF5E3</span></div>
+        <div class="swatch"><i style="background:#17142C"></i><span>墨色<br>#17142C</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="divider"></div>
+  <p class="section-label">主要界面（320dp 手机框）</p>
+  <div class="screens">
+
+    <!-- 首页 -->
+    <div class="phone-wrap">
+      <p class="phone-label">01 / 首页工作台</p>
+      <div class="phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="header">
+            <img src="../assets/brand/logo-1024.png" alt="logo" />
+            <div><div class="name">错题工作台</div><div class="tag">拍卷录题 · 智能拆题 · 间隔复习</div></div>
+            <span class="badge">本机优先</span>
+          </div>
+          <div class="cta">◉ &nbsp;拍照录入错题</div>
+          <div class="hint">支持拍照 / 相册 · 整页多题按最小判分单位拆分 · 校对后入库</div>
+          <div class="stats">
+            <div class="stat violet"><div class="top"><span class="ico">▤</span>累计错题</div><div class="value">36<small> 道</small></div></div>
+            <div class="stat coral"><div class="top"><span class="ico">◎</span>今日待练</div><div class="value">8<small> 道</small></div></div>
+            <div class="stat mint"><div class="top"><span class="ico">✓</span>已掌握</div><div class="value">21<small> 道</small></div></div>
+            <div class="stat sky"><div class="top"><span class="ico">↻</span>今日复习</div><div class="value">11<small> 道</small></div></div>
+          </div>
+          <div class="section"><span class="bar"></span>识别范围</div>
+          <div class="card">
+            <div class="chips"><span class="chip active">只收错题</span><span class="chip">整页全部</span></div>
+            <div class="banner">按每个可独立判分的格子或填空拆成独立题目，只保存答错、有批改标记或与答案不一致的项目。</div>
+          </div>
+          <div class="section"><span class="bar"></span>快捷录入</div>
+          <div class="quick">
+            <div><div class="qi" style="background:#EBF3FF;color:#3B82F6">▧</div>从相册</div>
+            <div><div class="qi" style="background:#E7F8F1;color:#10B981">✎</div>手动录入</div>
+            <div><div class="qi" style="background:#F1ECFF;color:#6C4CF1">⚡</div>快速入库</div>
+          </div>
+          <div class="section"><span class="bar"></span>版本更新<span class="trail">已开启</span></div>
+          <div class="card">
+            <div class="row"><span class="muted">已开启：冷启动 / 回前台自动检查</span><span class="pill neutral">已开启</span></div>
+            <div class="btn outline">立即检查 GitHub 最新版本</div>
+          </div>
+        </div>
+        <div class="tabbar">
+          <div class="tab on"><div class="ti">⌂</div>首页</div>
+          <div class="tab"><div class="ti">▤</div>错题库</div>
+          <div class="tab"><div class="ti">↻</div>复习</div>
+          <div class="tab"><div class="ti">▥</div>统计</div>
+          <div class="tab"><div class="ti">⚙</div>设置</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 错题库 -->
+    <div class="phone-wrap">
+      <p class="phone-label">02 / 错题库</p>
+      <div class="phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="page-header"><span class="bar"></span><span class="name">错题库</span></div>
+          <div class="tag muted" style="display:block;margin:-10px 0 12px">筛选 · 校对 · 重做</div>
+          <div class="search">搜索题干、答案或解析</div>
+          <div class="chips" style="margin-bottom:14px">
+            <span class="chip active">全部</span><span class="chip">待复习</span>
+            <span class="chip">待巩固</span><span class="chip">已掌握</span>
+          </div>
+          <div class="section"><span class="bar"></span>题目列表<span class="trail">共 36 题</span></div>
+          <div class="problem">
+            <div class="row">
+              <div class="chips"><span class="pill violet">难度 3</span><span class="pill amber">掌握中</span><span class="pill coral">今日待复习</span></div>
+              <span class="muted">12/03</span>
+            </div>
+            <div class="stem">一根绳子长 24 米，第一次用去全长的 1/3，第二次用去全长的 1/4，还剩多少米？</div>
+            <div class="answer">正确答案：10 米</div>
+            <div class="foot"><span>掌握度 2/5 · 点击查看解析与举一反三</span><b>›</b></div>
+          </div>
+          <div class="problem">
+            <div class="row">
+              <div class="chips"><span class="pill violet">难度 2</span><span class="pill mint">已掌握</span></div>
+              <span class="muted">12/01</span>
+            </div>
+            <div class="stem">长方体长 8 厘米、宽 5 厘米、高 3 厘米，体积是多少？</div>
+            <div class="answer">正确答案：120 立方厘米</div>
+            <div class="foot"><span>掌握度 5/5 · 点击查看解析与举一反三</span><b>›</b></div>
+          </div>
+          <div class="problem">
+            <div class="row"><span class="pill violet">难度 1</span><span class="muted">11/28</span></div>
+            <div class="stem">看词语，写拼音：站立</div>
+            <div class="foot"><span>掌握度 1/5 · 点击查看解析与举一反三</span><b>›</b></div>
+          </div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><div class="ti">⌂</div>首页</div>
+          <div class="tab on"><div class="ti">▤</div>错题库</div>
+          <div class="tab"><div class="ti">↻</div>复习</div>
+          <div class="tab"><div class="ti">▥</div>统计</div>
+          <div class="tab"><div class="ti">⚙</div>设置</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 统计 -->
+    <div class="phone-wrap">
+      <p class="phone-label">03 / 统计与导出</p>
+      <div class="phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="page-header"><span class="bar"></span><span class="name">统计与导出</span></div>
+          <div class="tag muted" style="display:block;margin:-10px 0 12px">数据来自本机 review_attempt</div>
+          <div class="stats">
+            <div class="stat violet"><div class="top"><span class="ico">▤</span>累计作答</div><div class="value">84<small> 次</small></div></div>
+            <div class="stat mint"><div class="top"><span class="ico">✓</span>累计答对</div><div class="value">71<small> 次</small></div></div>
+            <div class="stat sky"><div class="top"><span class="ico">◎</span>总正确率</div><div class="value">84<small> %</small></div></div>
+            <div class="stat amber"><div class="top"><span class="ico">▥</span>涉及题目</div><div class="value">36<small> 道</small></div></div>
+          </div>
+          <div class="section"><span class="bar"></span>按知识点</div>
+          <div class="card">
+            <div class="row"><span class="strong">分数应用题 · 24 次</span><span class="strong" style="color:var(--violet)">79%</span></div>
+            <div class="progress"><i style="width:79%"></i></div>
+            <div class="row" style="margin-top:12px"><span class="strong">长方体体积 · 18 次</span><span class="strong" style="color:var(--mint)">94%</span></div>
+            <div class="progress"><i style="width:94%;background:var(--mint)"></i></div>
+            <div class="row" style="margin-top:12px"><span class="strong">拼音拼写 · 12 次</span><span class="strong" style="color:var(--coral)">58%</span></div>
+            <div class="progress"><i style="width:58%;background:var(--coral)"></i></div>
+          </div>
+          <div class="section"><span class="bar"></span>薄弱点总结</div>
+          <div class="card note">只把聚合后的数字发往云端，不上传题干、答案、原图或设备标识。</div>
+          <div class="btn outline">生成薄弱点总结</div>
+          <div class="section"><span class="bar"></span>导出 Markdown</div>
+          <div class="chips"><span class="chip active">按知识点</span><span class="chip">按难度</span><span class="chip">按来源</span></div>
+          <div class="btn primary">导出本机错题 Markdown</div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><div class="ti">⌂</div>首页</div>
+          <div class="tab"><div class="ti">▤</div>错题库</div>
+          <div class="tab"><div class="ti">↻</div>复习</div>
+          <div class="tab on"><div class="ti">▥</div>统计</div>
+          <div class="tab"><div class="ti">⚙</div>设置</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 校对 -->
+    <div class="phone-wrap">
+      <p class="phone-label">04 / 识别结果校对</p>
+      <div class="phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="page-header"><span class="bar"></span><span class="name">识别结果校对</span></div>
+          <div class="tag muted" style="display:block;margin:-10px 0 12px">逐题确认题干、答案与题界后再入库</div>
+          <div class="stepper"><span class="step">1</span>上传题目<span class="step-line"></span><span class="step off">2</span>核对并入库</div>
+          <div class="card" style="padding:10px">
+            <div class="strong" style="margin-bottom:8px">原图预览</div>
+            <div class="photo">
+              倾斜拍摄的练习册照片
+              <div class="box" style="left:12%;top:22%;width:76%;height:26%"></div>
+              <div class="box" style="left:12%;top:56%;width:76%;height:22%"></div>
+            </div>
+            <div class="muted" style="margin-top:8px">模型返回 2 个题目区域 · 照片按原图比例显示</div>
+          </div>
+          <div class="card">
+            <div class="row"><span class="strong">识别结果 · 可编辑</span><span class="pill violet">可编辑</span></div>
+            <div class="form-label">题目（可编辑）</div>
+            <div class="form-input">一根绳子长 24 米，第一次用去全长的 1/3，还剩多少米？</div>
+            <div class="form-label">原答案 / 核对答案</div>
+            <div class="answer-grid"><div class="wrong">× 14 米</div><div class="right">✓ 10 米</div></div>
+            <div class="chips" style="margin-top:10px"><span class="chip">重画题界</span><span class="chip">清除题界</span><span class="chip">拆分此候选</span></div>
+          </div>
+          <div class="card tinted">
+            <div class="row"><span class="strong">正在调用云端模型…</span><span class="pill violet">进行中</span></div>
+            <div class="muted" style="margin-top:6px">已用时 18 秒 · 上限 60 秒</div>
+            <div class="progress"><i style="width:30%"></i></div>
+            <div class="btn outline">取消识别（不写入任何题目）</div>
+          </div>
+          <div class="btn primary">确认入库 2 道题</div>
+        </div>
+        <div class="tabbar">
+          <div class="tab on"><div class="ti">⌂</div>首页</div>
+          <div class="tab"><div class="ti">▤</div>错题库</div>
+          <div class="tab"><div class="ti">↻</div>复习</div>
+          <div class="tab"><div class="ti">▥</div>统计</div>
+          <div class="tab"><div class="ti">⚙</div>设置</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <p class="footer">
+    预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。
+  </p>
+</div>
+</body>
+</html>

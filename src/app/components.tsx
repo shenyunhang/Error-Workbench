@@ -1,3 +1,4 @@
+/* eslint-disable react-native/no-inline-styles -- 品牌标记按 size 缩放，语义色与开关状态由 props 决定，无法预编译成静态 StyleSheet。 */
 import React from 'react';
 import {
   StyleProp,
@@ -5,12 +6,16 @@ import {
   TextInput,
   TextStyle,
   TouchableOpacity,
+  useColorScheme,
   View,
   ViewStyle,
 } from 'react-native';
 import {
   applicationStyles,
+  BRAND_COLORS,
+  RADIUS,
   resolvePalette,
+  SPACING,
   type ApplicationPalette,
 } from './styles';
 
@@ -18,31 +23,278 @@ export function usePalette(isDarkMode: boolean): ApplicationPalette {
   return resolvePalette(isDarkMode);
 }
 
+type SemanticTone =
+  | 'primary'
+  | 'success'
+  | 'danger'
+  | 'warning'
+  | 'info'
+  | 'neutral';
+
+function semanticColors(
+  tone: SemanticTone,
+  palette: ApplicationPalette,
+): { background: string; foreground: string } {
+  switch (tone) {
+    case 'primary':
+      return { background: palette.primarySoft, foreground: palette.primary };
+    case 'success':
+      return { background: palette.secondarySoft, foreground: palette.secondary };
+    case 'danger':
+      return { background: palette.dangerSoft, foreground: palette.danger };
+    case 'warning':
+      return { background: palette.warningSoft, foreground: palette.warning };
+    case 'info':
+      return { background: palette.infoSoft, foreground: palette.info };
+    default:
+      return { background: palette.surfaceAlt, foreground: palette.mutedText };
+  }
+}
+
+/* ---------------------------------------------------------------- 品牌 */
+
+interface BrandLogoProps {
+  size?: number;
+  /** 外框是否使用品牌紫；关闭后适合放在深色品牌头上。 */
+  showFrame?: boolean;
+}
+
+/** 纯 View 绘制的品牌标记：紫色圆角底 + 打开的书 + 绿色对勾 + 星芒。 */
+export function BrandLogo({ size = 48, showFrame = true }: BrandLogoProps) {
+  const unit = size / 48;
+  const frameColor = showFrame ? BRAND_COLORS.violet : BRAND_COLORS.violetDeep;
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size * 0.28,
+        backgroundColor: frameColor,
+        overflow: 'hidden',
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}>
+      <View
+        style={{
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          right: 0,
+          height: size * 0.55,
+          backgroundColor: 'rgba(255,255,255,0.11)',
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          top: size * 0.27,
+          left: size * 0.19,
+          width: size * 0.62,
+          height: size * 0.46,
+          borderRadius: size * 0.06,
+          backgroundColor: '#FFFFFF',
+          flexDirection: 'row',
+          overflow: 'hidden',
+        }}>
+        <View
+          style={{
+            flex: 1,
+            paddingLeft: size * 0.07,
+            paddingTop: size * 0.09,
+            gap: size * 0.055,
+            borderRightWidth: Math.max(1, unit),
+            borderRightColor: BRAND_COLORS.violetBorder,
+          }}>
+          <View style={{ height: Math.max(1, unit * 1.6), width: '70%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetLight }} />
+          <View style={{ height: Math.max(1, unit * 1.6), width: '55%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetBorder }} />
+          <View style={{ height: Math.max(1, unit * 1.6), width: '64%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetBorder }} />
+        </View>
+        <View
+          style={{
+            flex: 1,
+            paddingLeft: size * 0.07,
+            paddingTop: size * 0.09,
+            gap: size * 0.055,
+          }}>
+          <View style={{ height: Math.max(1, unit * 1.6), width: '68%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetBorder }} />
+          <View style={{ height: Math.max(1, unit * 1.6), width: '52%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetBorder }} />
+          <View style={{ height: Math.max(1, unit * 1.6), width: '60%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetBorder }} />
+        </View>
+      </View>
+      <View
+        style={{
+          position: 'absolute',
+          right: size * 0.08,
+          bottom: size * 0.1,
+          width: size * 0.34,
+          height: size * 0.34,
+          borderRadius: RADIUS.pill,
+          backgroundColor: BRAND_COLORS.mint,
+          borderWidth: Math.max(1, unit * 1.5),
+          borderColor: '#FFFFFF',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}>
+        <Text
+          style={{
+            color: '#FFFFFF',
+            fontSize: size * 0.22,
+            fontWeight: '800',
+            lineHeight: size * 0.26,
+          }}>
+          ✓
+        </Text>
+      </View>
+      <Text
+        style={{
+          position: 'absolute',
+          top: size * 0.05,
+          right: size * 0.1,
+          color: '#FFD36E',
+          fontSize: size * 0.2,
+          lineHeight: size * 0.24,
+        }}>
+        ✦
+      </Text>
+    </View>
+  );
+}
+
+interface ScreenHeaderProps {
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  isDarkMode: boolean;
+  right?: React.ReactNode;
+}
+
+export function ScreenHeader({
+  title,
+  subtitle,
+  badge,
+  isDarkMode,
+  right,
+}: ScreenHeaderProps) {
+  const palette = usePalette(isDarkMode);
+  return (
+    <View style={applicationStyles.brandHeader}>
+      <BrandLogo size={48} />
+      <View style={applicationStyles.brandHeaderText}>
+        <Text style={[applicationStyles.brandName, { color: palette.text }]}>
+          {title}
+        </Text>
+        {subtitle !== undefined ? (
+          <Text style={[applicationStyles.brandTagline, { color: palette.mutedText }]}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+      {badge !== undefined ? (
+        <View
+          style={[
+            applicationStyles.brandBadge,
+            { backgroundColor: palette.primarySoft },
+          ]}>
+          <Text
+            style={[
+              applicationStyles.brandBadgeText,
+              { color: palette.primary },
+            ]}>
+            {badge}
+          </Text>
+        </View>
+      ) : null}
+      {right !== undefined ? right : null}
+    </View>
+  );
+}
+
+interface PageHeaderProps {
+  title: string;
+  subtitle?: string;
+  isDarkMode: boolean;
+  right?: React.ReactNode;
+}
+
+/** 二级页面统一页头：品牌色竖条 + 大标题 + 可选副标题。 */
+export function PageHeader({
+  title,
+  subtitle,
+  isDarkMode,
+  right,
+}: PageHeaderProps) {
+  const palette = usePalette(isDarkMode);
+  return (
+    <View style={{ gap: 4, paddingTop: 2 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View
+          style={{
+            width: 4,
+            height: 22,
+            borderRadius: 2,
+            backgroundColor: palette.primary,
+          }}
+        />
+        <Text style={[applicationStyles.title, { color: palette.text, flex: 1 }]}>
+          {title}
+        </Text>
+        {right !== undefined ? right : null}
+      </View>
+      {subtitle !== undefined ? (
+        <Text style={[applicationStyles.subtitle, { color: palette.mutedText }]}>
+          {subtitle}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/* ---------------------------------------------------------------- 容器 */
+
 interface CardProps {
   children: React.ReactNode;
   isDarkMode: boolean;
+  tone?: SemanticTone;
+  compact?: boolean;
+  onPress?: () => void;
   style?: StyleProp<ViewStyle>;
 }
 
-export function Card({ children, isDarkMode, style }: CardProps) {
+export function Card({
+  children,
+  isDarkMode,
+  tone = 'neutral',
+  compact = false,
+  onPress,
+  style,
+}: CardProps) {
   const palette = usePalette(isDarkMode);
-  return (
-    <View
-      style={[
-        applicationStyles.card,
-        { backgroundColor: palette.surface },
-        style,
-      ]}>
-      {children}
-    </View>
-  );
+  const colors = semanticColors(tone, palette);
+  const cardStyle: StyleProp<ViewStyle> = [
+    compact ? applicationStyles.cardCompact : applicationStyles.card,
+    {
+      backgroundColor: tone === 'neutral' ? palette.surface : colors.background,
+      borderColor: tone === 'neutral' ? palette.border : colors.background,
+    },
+    style,
+  ];
+  if (onPress !== undefined) {
+    return (
+      <TouchableOpacity style={cardStyle} onPress={onPress} activeOpacity={0.8}>
+        {children}
+      </TouchableOpacity>
+    );
+  }
+  return <View style={cardStyle}>{children}</View>;
 }
 
 interface ActionButtonProps {
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  tone?: 'primary' | 'secondary' | 'danger';
+  tone?: 'primary' | 'secondary' | 'danger' | 'success' | 'ghost';
+  icon?: string;
+  size?: 'normal' | 'large' | 'small';
   isDarkMode?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -52,28 +304,76 @@ export function ActionButton({
   onPress,
   disabled = false,
   tone = 'primary',
-  isDarkMode = false,
+  icon,
+  size = 'normal',
+  isDarkMode,
   style,
 }: ActionButtonProps) {
-  const palette = usePalette(isDarkMode);
-  const backgroundColor =
-    tone === 'secondary'
-      ? palette.secondary
-      : tone === 'danger'
-        ? palette.danger
-        : palette.primary;
+  const systemIsDarkMode = useColorScheme() === 'dark';
+  const palette = usePalette(isDarkMode ?? systemIsDarkMode);
+  const appearance = ((): {
+    backgroundColor: string;
+    borderColor: string;
+    textColor: string;
+  } => {
+    switch (tone) {
+      case 'secondary':
+        return {
+          backgroundColor: palette.surface,
+          borderColor: palette.borderStrong,
+          textColor: palette.primary,
+        };
+      case 'danger':
+        return {
+          backgroundColor: palette.dangerSoft,
+          borderColor: palette.danger,
+          textColor: palette.danger,
+        };
+      case 'success':
+        return {
+          backgroundColor: palette.secondary,
+          borderColor: palette.secondary,
+          textColor: '#FFFFFF',
+        };
+      case 'ghost':
+        return {
+          backgroundColor: 'transparent',
+          borderColor: 'transparent',
+          textColor: palette.mutedText,
+        };
+      default:
+        return {
+          backgroundColor: palette.primary,
+          borderColor: palette.primary,
+          textColor: palette.onPrimary,
+        };
+    }
+  })();
   return (
     <TouchableOpacity
       style={[
         applicationStyles.button,
-        { backgroundColor },
+        size === 'large' ? applicationStyles.buttonLarge : null,
+        size === 'small' ? applicationStyles.buttonSmall : null,
+        {
+          backgroundColor: appearance.backgroundColor,
+          borderColor: appearance.borderColor,
+        },
         disabled ? applicationStyles.buttonDisabled : null,
         style,
       ]}
       onPress={onPress}
       disabled={disabled}
+      activeOpacity={0.82}
       accessibilityRole="button">
-      <Text style={applicationStyles.buttonText}>{label}</Text>
+      {icon !== undefined ? (
+        <Text style={[applicationStyles.buttonIcon, { color: appearance.textColor }]}>
+          {icon}
+        </Text>
+      ) : null}
+      <Text style={[applicationStyles.buttonText, { color: appearance.textColor }]}>
+        {label}
+      </Text>
     </TouchableOpacity>
   );
 }
@@ -111,16 +411,17 @@ export function TextField({
       color: palette.text,
     },
   ];
-  const labelStyle = [
-    applicationStyles.label,
-    applicationStyles.fieldLabelSpacing,
-    { color: palette.mutedText },
-  ];
-
   return (
     <View style={style}>
       {label !== undefined ? (
-        <Text style={labelStyle}>{label}</Text>
+        <Text
+          style={[
+            applicationStyles.label,
+            applicationStyles.fieldLabelSpacing,
+            { color: palette.textSubtle },
+          ]}>
+          {label}
+        </Text>
       ) : null}
       <TextInput
         style={inputStyle}
@@ -141,14 +442,28 @@ export function TextField({
 interface SectionTitleProps {
   children: React.ReactNode;
   isDarkMode: boolean;
+  trailing?: React.ReactNode;
 }
 
-export function SectionTitle({ children, isDarkMode }: SectionTitleProps) {
+export function SectionTitle({
+  children,
+  isDarkMode,
+  trailing,
+}: SectionTitleProps) {
   const palette = usePalette(isDarkMode);
   return (
-    <Text style={[applicationStyles.sectionTitle, { color: palette.text }]}>
-      {children}
-    </Text>
+    <View style={applicationStyles.sectionHeaderRow}>
+      <View
+        style={[
+          applicationStyles.sectionAccent,
+          { backgroundColor: palette.primary },
+        ]}
+      />
+      <Text style={[applicationStyles.sectionTitle, { color: palette.text, flex: 1 }]}>
+        {children}
+      </Text>
+      {trailing !== undefined ? trailing : null}
+    </View>
   );
 }
 
@@ -162,7 +477,7 @@ export function StatusLine({ label, value, isDarkMode }: StatusLineProps) {
   const palette = usePalette(isDarkMode);
   return (
     <View style={applicationStyles.statusLine}>
-      <Text style={[applicationStyles.label, { color: palette.mutedText }]}>
+      <Text style={[applicationStyles.label, { color: palette.mutedText, fontWeight: '400' }]}>
         {label}
       </Text>
       <Text
@@ -189,12 +504,230 @@ export function MessageText({
   const palette = usePalette(isDarkMode);
   const color =
     tone === 'error'
-      ? '#DC2626'
+      ? palette.danger
       : tone === 'success'
-        ? '#0F9D6E'
+        ? palette.secondary
         : palette.mutedText;
   return <Text style={[applicationStyles.message, { color }]}>{children}</Text>;
 }
+
+/* ---------------------------------------------------------------- 语义件 */
+
+interface StatCardProps {
+  label: string;
+  value: string | number;
+  unit?: string;
+  icon: string;
+  tone: SemanticTone;
+  isDarkMode: boolean;
+  onPress?: () => void;
+}
+
+export function StatCard({
+  label,
+  value,
+  unit = '道',
+  icon,
+  tone,
+  isDarkMode,
+  onPress,
+}: StatCardProps) {
+  const palette = usePalette(isDarkMode);
+  const colors = semanticColors(tone, palette);
+  return (
+    <TouchableOpacity
+      style={[
+        applicationStyles.statCard,
+        { backgroundColor: colors.background, borderColor: colors.background },
+      ]}
+      onPress={onPress}
+      disabled={onPress === undefined}
+      activeOpacity={0.82}>
+      <View style={applicationStyles.statCardHeader}>
+        <View
+          style={[
+            applicationStyles.statIconBubble,
+            { backgroundColor: palette.surface },
+          ]}>
+          <Text style={[applicationStyles.statIcon, { color: colors.foreground }]}>
+            {icon}
+          </Text>
+        </View>
+        <Text style={[applicationStyles.statLabel, { color: colors.foreground }]}>
+          {label}
+        </Text>
+      </View>
+      <Text style={[applicationStyles.statValue, { color: colors.foreground }]}>
+        {value}
+        {unit !== '' ? (
+          <Text style={[applicationStyles.statUnit, { color: colors.foreground }]}>
+            {` ${unit}`}
+          </Text>
+        ) : null}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
+interface PillProps {
+  label: string;
+  tone?: SemanticTone;
+  isDarkMode: boolean;
+}
+
+export function Pill({ label, tone = 'primary', isDarkMode }: PillProps) {
+  const palette = usePalette(isDarkMode);
+  const colors = semanticColors(tone, palette);
+  return (
+    <View style={[applicationStyles.pill, { backgroundColor: colors.background }]}>
+      <Text style={[applicationStyles.pillText, { color: colors.foreground }]}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+interface BannerProps {
+  children: React.ReactNode;
+  tone?: SemanticTone;
+  icon?: string;
+  isDarkMode: boolean;
+}
+
+export function Banner({
+  children,
+  tone = 'info',
+  icon = '✦',
+  isDarkMode,
+}: BannerProps) {
+  const palette = usePalette(isDarkMode);
+  const colors = semanticColors(tone, palette);
+  return (
+    <View
+      style={[
+        applicationStyles.banner,
+        { backgroundColor: colors.background, borderColor: colors.background },
+      ]}>
+      <Text style={[applicationStyles.bannerIcon, { color: colors.foreground }]}>
+        {icon}
+      </Text>
+      <View style={applicationStyles.bannerBody}>
+        {React.isValidElement(children) ? (
+          children
+        ) : (
+          <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
+            {children}
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}
+
+export function ProgressBar({
+  progress,
+  tone = 'primary',
+  isDarkMode,
+}: {
+  progress: number;
+  tone?: SemanticTone;
+  isDarkMode: boolean;
+}) {
+  const palette = usePalette(isDarkMode);
+  const colors = semanticColors(tone, palette);
+  const clamped = Math.max(0, Math.min(1, progress));
+  return (
+    <View style={[applicationStyles.progressTrack, { backgroundColor: palette.border }]}>
+      <View
+        style={[
+          applicationStyles.progressFill,
+          {
+            width: `${Math.round(clamped * 100)}%`,
+            backgroundColor: colors.foreground,
+          },
+        ]}
+      />
+    </View>
+  );
+}
+
+export function EmptyState({
+  icon = '◌',
+  title,
+  description,
+  isDarkMode,
+}: {
+  icon?: string;
+  title: string;
+  description?: string;
+  isDarkMode: boolean;
+}) {
+  const palette = usePalette(isDarkMode);
+  return (
+    <View style={applicationStyles.emptyState}>
+      <Text style={[applicationStyles.emptyStateIcon, { color: palette.primary }]}>
+        {icon}
+      </Text>
+      <Text style={[applicationStyles.emptyStateTitle, { color: palette.text }]}>
+        {title}
+      </Text>
+      {description !== undefined ? (
+        <MessageText isDarkMode={isDarkMode}>{description}</MessageText>
+      ) : null}
+    </View>
+  );
+}
+
+interface QuickActionProps {
+  icon: string;
+  label: string;
+  onPress: () => void;
+  isDarkMode: boolean;
+  tone?: SemanticTone;
+}
+
+export function QuickAction({
+  icon,
+  label,
+  onPress,
+  isDarkMode,
+  tone = 'primary',
+}: QuickActionProps) {
+  const palette = usePalette(isDarkMode);
+  const colors = semanticColors(tone, palette);
+  return (
+    <TouchableOpacity
+      style={{
+        flex: 1,
+        minWidth: '29%',
+        borderRadius: RADIUS.medium,
+        paddingVertical: SPACING.medium + 2,
+        paddingHorizontal: SPACING.small,
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: palette.surface,
+        borderWidth: 1,
+        borderColor: palette.border,
+      }}
+      onPress={onPress}
+      activeOpacity={0.82}>
+      <View
+        style={[
+          applicationStyles.statIconBubble,
+          { backgroundColor: colors.background, width: 32, height: 32 },
+        ]}>
+        <Text style={[applicationStyles.statIcon, { color: colors.foreground }]}>
+          {icon}
+        </Text>
+      </View>
+      <Text style={[applicationStyles.note, { color: palette.text, fontWeight: '600' }]}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
+/* ---------------------------------------------------------------- 选择件 */
 
 interface ChoiceChipProps {
   label: string;
@@ -226,7 +759,7 @@ export function CompactButton({
         applicationStyles.compactButton,
         {
           borderColor: isActive ? palette.primary : palette.border,
-          backgroundColor: isActive ? palette.overlay : palette.surface,
+          backgroundColor: isActive ? palette.primarySoft : palette.surface,
         },
         disabled ? applicationStyles.compactButtonDisabled : null,
       ]}
@@ -234,7 +767,10 @@ export function CompactButton({
       disabled={disabled}
       accessibilityRole="button">
       <Text
-        style={[applicationStyles.compactButtonText, { color: palette.text }]}>
+        style={[
+          applicationStyles.compactButtonText,
+          { color: isActive ? palette.primary : palette.textSubtle },
+        ]}>
         {label}
       </Text>
     </TouchableOpacity>
@@ -248,16 +784,22 @@ export function ChoiceChip({
   isDarkMode,
 }: ChoiceChipProps) {
   const palette = usePalette(isDarkMode);
-  const chipStyle = [
-    applicationStyles.chip,
-    {
-      borderColor: isSelected ? palette.primary : palette.border,
-      backgroundColor: isSelected ? palette.overlay : 'transparent',
-    },
-  ];
   return (
-    <TouchableOpacity style={chipStyle} onPress={onPress}>
-      <Text style={[applicationStyles.chipText, { color: palette.text }]}>
+    <TouchableOpacity
+      style={[
+        applicationStyles.chip,
+        {
+          borderColor: isSelected ? palette.primary : palette.border,
+          backgroundColor: isSelected ? palette.primary : palette.surface,
+        },
+      ]}
+      onPress={onPress}
+      activeOpacity={0.82}>
+      <Text
+        style={[
+          applicationStyles.chipText,
+          { color: isSelected ? palette.onPrimary : palette.textSubtle },
+        ]}>
         {label}
       </Text>
     </TouchableOpacity>
@@ -283,7 +825,8 @@ export function ToggleRow({
   return (
     <TouchableOpacity
       style={applicationStyles.statusLine}
-      onPress={() => onValueChange(!value)}>
+      onPress={() => onValueChange(!value)}
+      activeOpacity={0.8}>
       <View style={applicationStyles.flexFill}>
         <Text style={[applicationStyles.label, { color: palette.text }]}>
           {label}
@@ -294,9 +837,16 @@ export function ToggleRow({
           </Text>
         ) : null}
       </View>
-      <Text style={[applicationStyles.label, { color: palette.primary }]}>
-        {value ? '已开启' : '已关闭'}
-      </Text>
+      <View
+        style={[
+          applicationStyles.switchTrack,
+          {
+            backgroundColor: value ? palette.primary : palette.borderStrong,
+            alignItems: value ? 'flex-end' : 'flex-start',
+          },
+        ]}>
+        <View style={applicationStyles.switchThumb} />
+      </View>
     </TouchableOpacity>
   );
 }

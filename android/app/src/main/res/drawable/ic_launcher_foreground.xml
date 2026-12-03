@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自适应图标前景：108dp 画布，图形落在中心 66dp 安全区内。
+     与 assets/brand/logo.svg、src/app/components.tsx 的 BrandLogo 形状一致。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 打开的书 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,37 L52,37 L52,71 L30,71 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,37 L78,37 L78,71 L54,71 Z" />
+    <path
+        android:fillColor="#E4DBFF"
+        android:pathData="M52,37 L54,37 L54,71 L52,71 Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#C9BCFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M34,45 L48,45 M34,54 L45,54 M34,63 L47,63 M58,45 L72,45 M58,54 L69,54 M58,63 L71,63" />
+
+    <!-- 对勾徽章 -->
+    <path
+        android:fillColor="#10B981"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.2"
+        android:pathData="M74,63 C79.5,63 84,67.5 84,73 C84,78.5 79.5,83 74,83 C68.5,83 64,78.5 64,73 C64,67.5 68.5,63 74,63 Z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M69,73 L73,77 L80,68" />
+
+    <!-- 星芒 -->
+    <path
+        android:fillColor="#FFD36E"
+        android:pathData="M80,27 L82,31 L86,33 L82,35 L80,39 L78,35 L74,33 L78,31 Z" />
+</vector>

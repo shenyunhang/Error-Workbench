@@ -49,6 +49,25 @@ npm run android
 | 识别范围口径 | 拍照前选择「只收错题」或「整页全部」；第五版提示词以可独立判分的最小单位拆题，表格/田字格/填空按格拆，一个候选题只含一个待答项目 |
 | 合并结果自动拆分 | 云端仍把多个词语用分号或编号合进一道题时，解析层自动拆成独立候选并给出估算题界；校对页还能手动「拆分此候选」（允许按顿号切）、设为大题、指定所属大题 |
 | 大题/小题两级结构 | schema 3 给 `problem` 增加 `parent_problem_id` / `is_group`；云端给出整页标题且有多道小题时自动建立大题，大题不进入复习排程、不计入错题总数与掌握度分布，错题库可切换显示分组，详情页显示所属大题与子题列表 |
+| 产品级界面与品牌 | 统一设计令牌与深浅色板、语义状态卡、四格统计、主录入 CTA、五项底部导航、中文应用名与自适应启动图标 |
+
+## 界面与品牌
+
+界面令牌集中在 `src/app/theme.ts`（主色 `#6C4CF1`、浅底 `#F1ECFF`、成功 `#10B981`、警示 `#EF5350`、暖橙 `#F59E0B`、信息 `#3B82F6`，间距 4/8/12/16/20/28，圆角 8/12/16/20/pill，卡片与浮层两级阴影），`src/app/styles.ts` 保留原有 `applicationStyles` 属性名并 re-export 令牌，`src/app/components.tsx` 提供品牌 Logo、页头、统计卡、语义 pill、提示条、进度条、空状态与快捷入口等组件。
+
+首页为品牌头 + 拍照主 CTA + 四格统计 + 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息；底部导航五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步入口收进设置页。`docs/ui-preview.html` 是四屏静态预览，直接用浏览器打开即可查看，不需要编译 App。
+
+品牌标记是紫色渐变圆角底 + 打开的书 + 绿色对勾徽章 + 黄色星芒：
+
+| 资源 | 位置 |
+| --- | --- |
+| 矢量源稿 | `assets/brand/logo.svg` |
+| 品牌 PNG | `assets/brand/logo-1024.png`、`logo-mark-1024.png`、`play-store-512.png` |
+| 再生成脚本 | `python scripts/generate_brand_assets.py`（Python 3 + Pillow） |
+| Android 启动图标 | `android/app/src/main/res/mipmap-*/ic_launcher.png` 与 `ic_launcher_round.png`（五档密度）；Android 8.0+ 走 `mipmap-anydpi-v26/ic_launcher.xml` + `drawable/ic_launcher_foreground.xml` |
+| 应用名与主题色 | `android/app/src/main/res/values/strings.xml`（错题工作台）、`colors.xml`、`styles.xml` |
+
+App 内的 `BrandLogo` 用纯 View 按尺寸绘制，不引用图片资源。品牌形状在生成脚本/SVG、adaptive icon 的 vector path、`BrandLogo` 三处手工维护，改形状时三处需同步。
 
 ## 拍照录入与云端模型配置
 

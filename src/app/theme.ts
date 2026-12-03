@@ -1,0 +1,151 @@
+/**
+ * 产品级视觉基线：品牌色、语义色、间距、圆角、阴影与字号。
+ * 所有页面只从这里取色，不在组件里写死十六进制值。
+ */
+export const BRAND_COLORS = {
+  violet: '#6C4CF1',
+  violetDeep: '#5533D8',
+  violetLight: '#8B6DFF',
+  violetSoft: '#F1ECFF',
+  violetBorder: '#E4DBFF',
+  ink: '#17142C',
+  inkSoft: '#2A2545',
+  slate: '#6B6885',
+  mint: '#10B981',
+  mintSoft: '#E7F8F1',
+  coral: '#EF5350',
+  coralSoft: '#FFF0F0',
+  amber: '#F59E0B',
+  amberSoft: '#FFF5E3',
+  sky: '#3B82F6',
+  skySoft: '#EBF3FF',
+  canvas: '#F7F7FC',
+  white: '#FFFFFF',
+} as const;
+
+export const SPACING = {
+  tiny: 4,
+  small: 8,
+  medium: 12,
+  large: 16,
+  extraLarge: 20,
+  section: 28,
+} as const;
+
+export const RADIUS = {
+  small: 8,
+  medium: 12,
+  large: 16,
+  extraLarge: 20,
+  pill: 999,
+} as const;
+
+export const FONT_SIZE = {
+  caption: 11,
+  note: 12,
+  body: 13,
+  label: 14,
+  section: 16,
+  title: 22,
+  headline: 26,
+  metric: 30,
+} as const;
+
+export interface ApplicationPalette {
+  background: string;
+  surface: string;
+  surfaceAlt: string;
+  border: string;
+  borderStrong: string;
+  text: string;
+  textSubtle: string;
+  mutedText: string;
+  inputBackground: string;
+  primary: string;
+  primaryStrong: string;
+  primarySoft: string;
+  secondary: string;
+  secondarySoft: string;
+  danger: string;
+  dangerSoft: string;
+  warning: string;
+  warningSoft: string;
+  info: string;
+  infoSoft: string;
+  overlay: string;
+  onPrimary: string;
+  shadowColor: string;
+}
+
+export const LIGHT_PALETTE: ApplicationPalette = {
+  background: '#F7F7FC',
+  surface: '#FFFFFF',
+  surfaceAlt: '#F4F3FB',
+  border: '#EBEAF3',
+  borderStrong: '#DEDCEC',
+  text: '#17142C',
+  textSubtle: '#4B4766',
+  mutedText: '#7C7897',
+  inputBackground: '#FAFAFE',
+  primary: BRAND_COLORS.violet,
+  primaryStrong: BRAND_COLORS.violetDeep,
+  primarySoft: BRAND_COLORS.violetSoft,
+  secondary: BRAND_COLORS.mint,
+  secondarySoft: BRAND_COLORS.mintSoft,
+  danger: BRAND_COLORS.coral,
+  dangerSoft: BRAND_COLORS.coralSoft,
+  warning: BRAND_COLORS.amber,
+  warningSoft: BRAND_COLORS.amberSoft,
+  info: BRAND_COLORS.sky,
+  infoSoft: BRAND_COLORS.skySoft,
+  overlay: 'rgba(108, 76, 241, 0.10)',
+  onPrimary: '#FFFFFF',
+  shadowColor: '#2B2352',
+};
+
+export const DARK_PALETTE: ApplicationPalette = {
+  background: '#131126',
+  surface: '#1E1B34',
+  surfaceAlt: '#262244',
+  border: '#332F52',
+  borderStrong: '#433E66',
+  text: '#F5F3FF',
+  textSubtle: '#CFC9E8',
+  mutedText: '#9C96BC',
+  inputBackground: '#252142',
+  primary: '#9B82FF',
+  primaryStrong: '#B9A6FF',
+  primarySoft: '#33275F',
+  secondary: '#4ADE9F',
+  secondarySoft: '#183B31',
+  danger: '#FF8585',
+  dangerSoft: '#42232C',
+  warning: '#FBC66A',
+  warningSoft: '#41301B',
+  info: '#7FB0FF',
+  infoSoft: '#1E3153',
+  overlay: 'rgba(155, 130, 255, 0.16)',
+  onPrimary: '#17142C',
+  shadowColor: '#000000',
+};
+
+export function resolvePalette(isDarkMode: boolean): ApplicationPalette {
+  return isDarkMode ? DARK_PALETTE : LIGHT_PALETTE;
+}
+
+/** 卡片与浮层的通用阴影；Android 主要依赖 elevation。 */
+export const CARD_SHADOW = {
+  shadowColor: '#2B2352',
+  shadowOffset: { width: 0, height: 4 },
+  shadowOpacity: 0.07,
+  shadowRadius: 12,
+  elevation: 3,
+};
+
+export const FLOATING_SHADOW = {
+  shadowColor: '#2B2352',
+  shadowOffset: { width: 0, height: 8 },
+  shadowOpacity: 0.16,
+  shadowRadius: 18,
+  elevation: 8,
+};

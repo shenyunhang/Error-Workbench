@@ -21,6 +21,7 @@ import {
   Card,
   ChoiceChip,
   MessageText,
+  PageHeader,
   SectionTitle,
   StatusLine,
   ToggleRow,
@@ -148,12 +149,11 @@ export default function StatisticsScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <Text style={[applicationStyles.title, { color: palette.text }]}>
-        统计与导出
-      </Text>
-      <Text style={[applicationStyles.subtitle, { color: palette.mutedText }]}>
-        数据来自本机 review_attempt，不依赖云端服务
-      </Text>
+      <PageHeader
+        title="统计与导出"
+        subtitle="数据来自本机 review_attempt，不依赖云端服务"
+        isDarkMode={isDarkMode}
+      />
 
       <Card isDarkMode={isDarkMode}>
         <StatusLine

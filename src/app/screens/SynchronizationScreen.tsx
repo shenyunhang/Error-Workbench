@@ -22,6 +22,7 @@ import {
   Card,
   ChoiceChip,
   MessageText,
+  PageHeader,
   SectionTitle,
   StatusLine,
   TextField,
@@ -239,9 +240,7 @@ export default function SynchronizationScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <Text style={[applicationStyles.title, { color: palette.text }]}>
-        局域网同步
-      </Text>
+      <PageHeader title="局域网同步" isDarkMode={isDarkMode} />
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
         一端在前台点「开始同步」并广播临时服务，另一端扫描后输入配对码。两台设备都需保持前台，同步完成后关闭服务。数据不经过任何服务器。
       </Text>

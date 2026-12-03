@@ -1,3 +1,4 @@
+/* eslint-disable react-native/no-inline-styles -- 全局提示条与导航选中态随主题色动态着色。 */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   SafeAreaView,
@@ -19,6 +20,7 @@ import { inspectCloudConfiguration } from '../feature/artificial_intelligence/cl
 import { refreshInstalledVersionCode } from '../feature/update/updateFlow';
 import { useAutomaticUpdate } from './useAutomaticUpdate';
 import { MessageText, usePalette } from './components';
+import { RADIUS, SPACING } from './styles';
 import AiChatScreen from './screens/AiChatScreen';
 import CaptureReviewScreen from './screens/CaptureReviewScreen';
 import HomeScreen from './screens/HomeScreen';
@@ -38,12 +40,12 @@ type TabKey =
   | 'synchronization'
   | 'settings';
 
+/** 手机端保持五个常规 tab；局域网同步收进设置页，避免六项挤压。 */
 const TAB_DEFINITIONS: Array<{ key: TabKey; icon: string; label: string }> = [
   { key: 'home', icon: '⌂', label: '首页' },
   { key: 'library', icon: '▤', label: '错题库' },
   { key: 'review', icon: '↻', label: '复习' },
-  { key: 'statistics', icon: '▦', label: '统计' },
-  { key: 'synchronization', icon: '⇄', label: '同步' },
+  { key: 'statistics', icon: '▥', label: '统计' },
   { key: 'settings', icon: '⚙', label: '设置' },
 ];
 
@@ -222,6 +224,11 @@ export default function WorkbenchApp() {
     setDetailIdentifier(problemIdentifier);
   }, []);
 
+  const handleOpenSynchronization = useCallback(() => {
+    setActiveTab('synchronization');
+    setMessage(null);
+  }, []);
+
   const renderActiveScreen = () => {
     if (activeConversation !== null) {
       return (
@@ -299,6 +306,7 @@ export default function WorkbenchApp() {
             isDarkMode={isDarkMode}
             onMessage={setMessage}
             onAutomaticUpdateSettingsChanged={automaticUpdate.checkNow}
+            onOpenSynchronization={handleOpenSynchronization}
           />
         );
       default:
@@ -326,6 +334,8 @@ export default function WorkbenchApp() {
     captureBatch !== null ||
     detailIdentifier !== null ||
     activeConversation !== null;
+  const highlightedTab: TabKey =
+    activeTab === 'synchronization' ? 'settings' : activeTab;
 
   return (
     <SafeAreaView
@@ -339,9 +349,37 @@ export default function WorkbenchApp() {
         </MessageText>
       ) : null}
       {message !== null && !isOverlayVisible ? (
-        <View style={applicationStyles.messageContainer}>
-          <MessageText isDarkMode={isDarkMode}>{message}</MessageText>
-        </View>
+        <TouchableOpacity
+          style={{
+            marginHorizontal: SPACING.large,
+            marginTop: SPACING.small,
+          }}
+          onPress={() => setMessage(null)}
+          activeOpacity={0.9}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: SPACING.small,
+              borderRadius: RADIUS.medium,
+              paddingHorizontal: SPACING.medium,
+              paddingVertical: 10,
+              backgroundColor: palette.primarySoft,
+            }}>
+            <Text style={{ color: palette.primary, fontSize: 14 }}>✦</Text>
+            <Text
+              style={{
+                flex: 1,
+                color: palette.primary,
+                fontSize: 13,
+                lineHeight: 18,
+                fontWeight: '600',
+              }}>
+              {message}
+            </Text>
+            <Text style={{ color: palette.primary, fontSize: 13 }}>✕</Text>
+          </View>
+        </TouchableOpacity>
       ) : null}
 
       <View style={applicationStyles.flexFill}>{renderActiveScreen()}</View>
@@ -355,36 +393,49 @@ export default function WorkbenchApp() {
               backgroundColor: palette.surface,
             },
           ]}>
-          {TAB_DEFINITIONS.map(tab => (
-            <TouchableOpacity
-              key={tab.key}
-              style={applicationStyles.tabItem}
-              onPress={() => {
-                setActiveTab(tab.key);
-                setMessage(null);
-              }}>
-              <Text
-                style={[
-                  applicationStyles.tabIcon,
-                  {
-                    color:
-                      activeTab === tab.key ? palette.primary : palette.mutedText,
-                  },
-                ]}>
-                {tab.icon}
-              </Text>
-              <Text
-                style={[
-                  applicationStyles.tabLabel,
-                  {
-                    color:
-                      activeTab === tab.key ? palette.primary : palette.mutedText,
-                  },
-                ]}>
-                {tab.label}
-              </Text>
-            </TouchableOpacity>
-          ))}
+          {TAB_DEFINITIONS.map(tab => {
+            const isActive = highlightedTab === tab.key;
+            return (
+              <TouchableOpacity
+                key={tab.key}
+                style={applicationStyles.tabItem}
+                onPress={() => {
+                  setActiveTab(tab.key);
+                  setMessage(null);
+                }}
+                activeOpacity={0.8}>
+                <View
+                  style={[
+                    applicationStyles.tabIconWrap,
+                    {
+                      backgroundColor: isActive
+                        ? palette.primarySoft
+                        : 'transparent',
+                    },
+                  ]}>
+                  <Text
+                    style={[
+                      applicationStyles.tabIcon,
+                      {
+                        color: isActive ? palette.primary : palette.mutedText,
+                        fontWeight: isActive ? '700' : '400',
+                      },
+                    ]}>
+                    {tab.icon}
+                  </Text>
+                </View>
+                <Text
+                  style={[
+                    applicationStyles.tabLabel,
+                    {
+                      color: isActive ? palette.primary : palette.mutedText,
+                    },
+                  ]}>
+                  {tab.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
       ) : null}
     </SafeAreaView>

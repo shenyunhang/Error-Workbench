@@ -48,6 +48,7 @@ import {
   Card,
   ChoiceChip,
   MessageText,
+  PageHeader,
   SectionTitle,
   StatusLine,
   TextField,
@@ -61,12 +62,14 @@ interface SettingsScreenProps {
   isDarkMode: boolean;
   onMessage: (message: string) => void;
   onAutomaticUpdateSettingsChanged: () => void;
+  onOpenSynchronization: () => void;
 }
 
 export default function SettingsScreen({
   isDarkMode,
   onMessage,
   onAutomaticUpdateSettingsChanged,
+  onOpenSynchronization,
 }: SettingsScreenProps) {
   const palette = usePalette(isDarkMode);
   const [providerForm, setProviderForm] = useState({
@@ -271,11 +274,27 @@ export default function SettingsScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <Text style={[applicationStyles.title, { color: palette.text }]}>
-        设置
-      </Text>
+      <PageHeader
+        title="设置"
+        subtitle="云端模型 · 更新 · 备份 · 权限"
+        isDarkMode={isDarkMode}
+      />
 
       <PermissionCenter isDarkMode={isDarkMode} />
+
+      <SectionTitle isDarkMode={isDarkMode}>局域网同步</SectionTitle>
+      <Card isDarkMode={isDarkMode} compact tone="info">
+        <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
+          同一 WiFi 下临时启服务，用六位 PIN 配对后同步错题、复习记录与附件；两端需保持前台运行。
+        </Text>
+        <ActionButton
+          label="打开局域网同步"
+          icon="⇄"
+          onPress={onOpenSynchronization}
+          tone="secondary"
+          isDarkMode={isDarkMode}
+        />
+      </Card>
 
       <SectionTitle isDarkMode={isDarkMode}>云端模型</SectionTitle>
       <TextField

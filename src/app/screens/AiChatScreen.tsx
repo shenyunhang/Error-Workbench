@@ -24,6 +24,7 @@ import {
   Card,
   CompactButton,
   MessageText,
+  PageHeader,
   SectionTitle,
   StatusLine,
   TextField,
@@ -234,9 +235,11 @@ export default function AiChatScreen({
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
       <ActionButton label="返回题目详情" onPress={onBack} tone="secondary" />
-      <Text style={[applicationStyles.title, { color: palette.text }]}>
-        AI 讲解对话
-      </Text>
+      <PageHeader
+        title="AI 讲解对话"
+        subtitle="流式讲解 · 会话可中断恢复"
+        isDarkMode={isDarkMode}
+      />
       <Card isDarkMode={isDarkMode}>
         <StatusLine
           label="题目上下文"

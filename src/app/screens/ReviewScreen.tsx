@@ -9,6 +9,7 @@ import {
   ActionButton,
   Card,
   MessageText,
+  PageHeader,
   StatusLine,
   usePalette,
 } from '../components';
@@ -82,9 +83,11 @@ export default function ReviewScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <Text style={[applicationStyles.title, { color: palette.text }]}>
-        今日复习
-      </Text>
+      <PageHeader
+        title="今日复习"
+        subtitle="按间隔复习队列逐题作答"
+        isDarkMode={isDarkMode}
+      />
       <Card isDarkMode={isDarkMode}>
         <StatusLine label="队列剩余" value={String(queue.length)} isDarkMode={isDarkMode} />
         <StatusLine label="本次答对" value={String(tally.correct)} isDarkMode={isDarkMode} />

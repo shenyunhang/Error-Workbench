@@ -30,6 +30,7 @@ import {
   ChoiceChip,
   CompactButton,
   MessageText,
+  PageHeader,
   SectionTitle,
   TextField,
   usePalette,
@@ -342,9 +343,11 @@ export default function CaptureReviewScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <Text style={[applicationStyles.title, { color: palette.text }]}>
-        {batch.mode === 'manual' ? '手动录入校对' : '识别结果校对'}
-      </Text>
+      <PageHeader
+        title={batch.mode === 'manual' ? '手动录入校对' : '识别结果校对'}
+        subtitle="逐题确认题干、答案与题界后再入库"
+        isDarkMode={isDarkMode}
+      />
       {batch.notice !== null ? (
         <Card isDarkMode={isDarkMode}>
           <MessageText isDarkMode={isDarkMode} tone="error">

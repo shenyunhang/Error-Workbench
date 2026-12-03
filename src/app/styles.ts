@@ -1,133 +1,292 @@
 import { StyleSheet } from 'react-native';
+import {
+  CARD_SHADOW,
+  FLOATING_SHADOW,
+  FONT_SIZE,
+  RADIUS,
+  SPACING,
+} from './theme';
 
-export interface ApplicationPalette {
-  background: string;
-  surface: string;
-  border: string;
-  text: string;
-  mutedText: string;
-  inputBackground: string;
-  primary: string;
-  secondary: string;
-  danger: string;
-  overlay: string;
-  onPrimary: string;
-}
-
-export const LIGHT_PALETTE: ApplicationPalette = {
-  background: '#F5F5F4',
-  surface: '#FFFFFF',
-  border: '#D4D4D8',
-  text: '#18181B',
-  mutedText: '#52525B',
-  inputBackground: '#FFFFFF',
-  primary: '#185FA5',
-  secondary: '#0F6E56',
-  danger: '#B91C1C',
-  overlay: 'rgba(24, 24, 27, 0.08)',
-  onPrimary: '#FFFFFF',
-};
-
-export const DARK_PALETTE: ApplicationPalette = {
-  background: '#18181B',
-  surface: '#27272A',
-  border: '#3F3F46',
-  text: '#F4F4F5',
-  mutedText: '#A1A1AA',
-  inputBackground: '#27272A',
-  primary: '#3B82C4',
-  secondary: '#159C7B',
-  danger: '#F87171',
-  overlay: 'rgba(244, 244, 245, 0.10)',
-  onPrimary: '#FFFFFF',
-};
-
-export function resolvePalette(isDarkMode: boolean): ApplicationPalette {
-  return isDarkMode ? DARK_PALETTE : LIGHT_PALETTE;
-}
+export {
+  BRAND_COLORS,
+  CARD_SHADOW,
+  DARK_PALETTE,
+  FLOATING_SHADOW,
+  FONT_SIZE,
+  LIGHT_PALETTE,
+  RADIUS,
+  SPACING,
+  resolvePalette,
+  type ApplicationPalette,
+} from './theme';
 
 export const applicationStyles = StyleSheet.create({
   container: { flex: 1 },
-  content: { padding: 16, gap: 12, paddingBottom: 40 },
-  title: { fontSize: 23, fontWeight: '600', marginBottom: 2 },
-  subtitle: { fontSize: 13, marginBottom: 6 },
-  sectionTitle: { fontSize: 15, fontWeight: '600', marginTop: 8, marginBottom: 2 },
-  card: { borderRadius: 12, padding: 14, gap: 10 },
-  statusLine: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
-  label: { fontSize: 13, flexShrink: 0 },
-  value: { fontSize: 13, flex: 1, textAlign: 'right' },
+  content: {
+    paddingHorizontal: SPACING.large,
+    paddingTop: SPACING.medium,
+    paddingBottom: 48,
+    gap: SPACING.medium,
+  },
+  title: {
+    fontSize: FONT_SIZE.title,
+    fontWeight: '800',
+    lineHeight: 30,
+    letterSpacing: 0.2,
+  },
+  subtitle: { fontSize: FONT_SIZE.body, lineHeight: 19, marginBottom: 2 },
+  sectionTitle: {
+    fontSize: FONT_SIZE.section,
+    fontWeight: '700',
+    lineHeight: 22,
+    marginTop: SPACING.small,
+    marginBottom: 2,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.small,
+    marginTop: SPACING.medium,
+    marginBottom: 2,
+  },
+  sectionAccent: {
+    width: 4,
+    height: 16,
+    borderRadius: 2,
+  },
+  card: {
+    borderRadius: RADIUS.large,
+    padding: SPACING.large,
+    gap: SPACING.medium,
+    borderWidth: 1,
+    ...CARD_SHADOW,
+  },
+  cardCompact: {
+    borderRadius: RADIUS.medium,
+    padding: SPACING.medium,
+    gap: SPACING.small,
+    borderWidth: 1,
+  },
+  statusLine: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: SPACING.medium,
+    paddingVertical: 2,
+  },
+  label: { fontSize: FONT_SIZE.body, lineHeight: 18, fontWeight: '500', flexShrink: 0 },
+  value: {
+    fontSize: FONT_SIZE.body,
+    lineHeight: 18,
+    flex: 1,
+    textAlign: 'right',
+    fontWeight: '600',
+  },
   input: {
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 13,
+    borderRadius: RADIUS.medium,
+    paddingHorizontal: SPACING.medium + 2,
+    paddingVertical: 11,
+    fontSize: FONT_SIZE.label,
+    lineHeight: 20,
   },
   inputMultiline: { minHeight: 92, textAlignVertical: 'top' },
-  inputRow: { flexDirection: 'row', gap: 8 },
+  inputRow: { flexDirection: 'row', gap: SPACING.small },
   inputFlex: { flex: 1 },
-  button: { borderRadius: 10, paddingVertical: 12, alignItems: 'center' },
-  buttonDisabled: { opacity: 0.55 },
-  buttonText: { color: '#FFFFFF', fontSize: 14, fontWeight: '500' },
-  message: { fontSize: 13, lineHeight: 19 },
-  note: { fontSize: 12, lineHeight: 18 },
-  errorText: { color: '#DC2626', fontSize: 13, lineHeight: 18 },
-  successText: { color: '#0F6E56', fontSize: 13, lineHeight: 18 },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  button: {
+    borderRadius: RADIUS.medium,
+    paddingVertical: 12,
+    paddingHorizontal: SPACING.large,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexDirection: 'row',
+    gap: SPACING.small,
+    minHeight: 46,
+    borderWidth: 1,
+  },
+  buttonLarge: { minHeight: 56, borderRadius: RADIUS.large, ...FLOATING_SHADOW },
+  buttonSmall: { minHeight: 36, paddingVertical: 7, paddingHorizontal: SPACING.medium },
+  buttonDisabled: { opacity: 0.5 },
+  buttonText: { fontSize: FONT_SIZE.label, fontWeight: '700', letterSpacing: 0.2 },
+  buttonIcon: { fontSize: 17 },
+  message: { fontSize: FONT_SIZE.body, lineHeight: 20 },
+  note: { fontSize: FONT_SIZE.note, lineHeight: 19 },
+  errorText: { color: '#DC2626', fontSize: FONT_SIZE.body, lineHeight: 18 },
+  successText: { color: '#0F9D6E', fontSize: FONT_SIZE.body, lineHeight: 18 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.small },
   chip: {
     borderWidth: 1,
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: SPACING.medium,
+    paddingVertical: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  chipText: { fontSize: 12 },
-  listItem: { borderRadius: 10, padding: 12, gap: 4, borderWidth: 1 },
-  listItemTitle: { fontSize: 14, lineHeight: 19 },
-  listItemMeta: { fontSize: 11 },
-  divider: { height: StyleSheet.hairlineWidth, marginVertical: 4 },
+  chipText: { fontSize: FONT_SIZE.body, fontWeight: '600' },
+  listItem: {
+    borderRadius: RADIUS.large,
+    padding: SPACING.large,
+    gap: 6,
+    borderWidth: 1,
+    ...CARD_SHADOW,
+  },
+  listItemTitle: { fontSize: FONT_SIZE.label, lineHeight: 21, fontWeight: '600' },
+  listItemMeta: { fontSize: FONT_SIZE.note, lineHeight: 18 },
+  divider: { height: StyleSheet.hairlineWidth, marginVertical: SPACING.tiny },
+
+  // 品牌头
+  brandHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.medium,
+    paddingVertical: SPACING.small,
+  },
+  brandHeaderText: { flex: 1, gap: 2 },
+  brandName: { fontSize: FONT_SIZE.headline, fontWeight: '800', lineHeight: 32 },
+  brandTagline: { fontSize: FONT_SIZE.note, lineHeight: 18 },
+  brandBadge: {
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  brandBadgeText: { fontSize: FONT_SIZE.caption, fontWeight: '700' },
+
+  // 统计卡
+  statsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.medium,
+  },
+  statCard: {
+    width: '47.5%',
+    borderRadius: RADIUS.large,
+    padding: SPACING.medium + 2,
+    gap: 6,
+    borderWidth: 1,
+  },
+  statCardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  statIconBubble: {
+    width: 28,
+    height: 28,
+    borderRadius: RADIUS.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  statIcon: { fontSize: 15 },
+  statLabel: { fontSize: FONT_SIZE.note, fontWeight: '600' },
+  statValue: { fontSize: FONT_SIZE.metric, fontWeight: '800', lineHeight: 34 },
+  statUnit: { fontSize: FONT_SIZE.body, fontWeight: '600' },
+
+  // 语义标签、提示条、进度
+  pill: {
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    alignSelf: 'flex-start',
+  },
+  pillText: { fontSize: FONT_SIZE.caption, fontWeight: '700' },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.small,
+    borderRadius: RADIUS.medium,
+    padding: SPACING.medium,
+    borderWidth: 1,
+  },
+  bannerIcon: { fontSize: 16 },
+  bannerBody: { flex: 1, gap: 4 },
+  progressTrack: {
+    width: '100%',
+    height: 8,
+    borderRadius: RADIUS.pill,
+    overflow: 'hidden',
+  },
+  progressFill: { height: 8, borderRadius: RADIUS.pill },
+  emptyState: { alignItems: 'center', gap: SPACING.small, paddingVertical: 28 },
+  emptyStateIcon: { fontSize: 32 },
+  emptyStateTitle: { fontSize: FONT_SIZE.label, fontWeight: '700' },
+
+  // 开关
+  switchTrack: {
+    width: 44,
+    height: 26,
+    borderRadius: RADIUS.pill,
+    padding: 3,
+    justifyContent: 'center',
+  },
+  switchThumb: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+  },
+
+  // 底部导航
   tabBar: {
     flexDirection: 'row',
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingVertical: 6,
+    paddingHorizontal: SPACING.small,
+    paddingTop: 6,
+    paddingBottom: 8,
+    ...FLOATING_SHADOW,
   },
-  tabItem: { flex: 1, alignItems: 'center', paddingVertical: 6, gap: 2 },
-  tabLabel: { fontSize: 11 },
+  tabItem: { flex: 1, alignItems: 'center', gap: 3, paddingVertical: 4 },
+  tabIconWrap: {
+    width: 34,
+    height: 28,
+    borderRadius: RADIUS.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   tabIcon: { fontSize: 17 },
+  tabLabel: { fontSize: FONT_SIZE.caption, fontWeight: '600' },
+
   pairingCode: {
     fontSize: 34,
-    fontWeight: '700',
+    fontWeight: '800',
     letterSpacing: 8,
     textAlign: 'center',
   },
-  logLine: { fontSize: 12, lineHeight: 18 },
-  // 高度由外层 cropSurface 决定：图片必须与题界容器完全重合，不能少 20dp。
-  attachmentImage: { width: '100%', height: '100%', borderRadius: 8 },
+  logLine: { fontSize: FONT_SIZE.note, lineHeight: 18 },
+
+  // 题界：高度由外层 cropSurface 决定，图片必须与题界容器完全重合。
+  attachmentImage: { width: '100%', height: '100%', borderRadius: RADIUS.small },
   boundingBox: {
     position: 'absolute',
     borderWidth: 2,
+    borderRadius: 4,
     borderColor: '#F59E0B',
     backgroundColor: 'rgba(245, 158, 11, 0.12)',
   },
-  cropSurface: { width: '100%', height: 260, borderRadius: 8, overflow: 'hidden' },
+  cropSurface: {
+    width: '100%',
+    height: 260,
+    borderRadius: RADIUS.medium,
+    overflow: 'hidden',
+  },
   flexFill: { flex: 1 },
-  messageContainer: { paddingHorizontal: 16, paddingTop: 8 },
-  fieldLabelSpacing: { marginBottom: 4 },
+  messageContainer: { paddingHorizontal: SPACING.large, paddingTop: SPACING.small },
+  fieldLabelSpacing: { marginBottom: 5 },
   absoluteFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   compactButtonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   compactButton: {
     borderWidth: 1,
-    borderRadius: 6,
+    borderRadius: RADIUS.small,
     paddingHorizontal: 10,
     paddingVertical: 6,
   },
-  compactButtonText: { fontSize: 12 },
+  compactButtonText: { fontSize: FONT_SIZE.note, fontWeight: '600' },
   compactButtonDisabled: { opacity: 0.5 },
-  bubble: { borderRadius: 10, padding: 10, marginBottom: 8 },
+  bubble: { borderRadius: RADIUS.medium, padding: SPACING.medium, marginBottom: 8 },
   accuracyTrack: {
     width: '100%',
     height: 8,
-    borderRadius: 4,
+    borderRadius: RADIUS.pill,
     overflow: 'hidden',
   },
-  accuracyBarFill: { height: 8 },
+  accuracyBarFill: { height: 8, borderRadius: RADIUS.pill },
 });

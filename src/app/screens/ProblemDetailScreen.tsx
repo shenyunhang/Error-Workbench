@@ -25,6 +25,7 @@ import {
   Card,
   CompactButton,
   MessageText,
+  PageHeader,
   SectionTitle,
   StatusLine,
   TextField,
@@ -334,9 +335,7 @@ export default function ProblemDetailScreen({
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
       <ActionButton label="返回错题库" onPress={onBack} tone="secondary" />
-      <Text style={[applicationStyles.title, { color: palette.text }]}>
-        题目详情
-      </Text>
+      <PageHeader title="题目详情" isDarkMode={isDarkMode} />
 
       {detail === null || fields === null ? (
         <MessageText isDarkMode={isDarkMode}>题目不存在或已删除</MessageText>
