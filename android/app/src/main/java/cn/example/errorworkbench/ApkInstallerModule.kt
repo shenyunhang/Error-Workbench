@@ -1,6 +1,9 @@
 package cn.example.errorworkbench
 
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -51,6 +54,40 @@ class ApkInstallerModule(private val reactContext: ReactApplicationContext) :
             promise.resolve(packageInfo.versionCode)
         } catch (error: Exception) {
             promise.reject("VERSION_CODE_LOOKUP_FAILED", error.message, error)
+        }
+    }
+
+    /**
+     * 自动更新默认只在 WiFi 下载上百 MB 的 APK。只需要 ACCESS_NETWORK_STATE，
+     * 该权限已在 AndroidManifest 声明，无动态授权。
+     */
+    @ReactMethod
+    fun getNetworkConnectionType(promise: Promise) {
+        try {
+            val connectivityManager = reactContext
+                .getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            if (connectivityManager == null) {
+                promise.resolve("unknown")
+                return
+            }
+            val activeNetwork = connectivityManager.activeNetwork
+            if (activeNetwork == null) {
+                promise.resolve("none")
+                return
+            }
+            val capabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
+            if (capabilities == null) {
+                promise.resolve("unknown")
+                return
+            }
+            val connectionType = when {
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cellular"
+                else -> "other"
+            }
+            promise.resolve(connectionType)
+        } catch (error: Exception) {
+            promise.reject("NETWORK_TYPE_LOOKUP_FAILED", error.message, error)
         }
     }
 

@@ -29,6 +29,25 @@ function extractApkFileName(downloadUrl: string): string {
   return fileName.endsWith('.apk') ? fileName : 'error-workbench-update.apk';
 }
 
+/**
+ * 自动更新可能因为「未授予安装未知应用权限」或用户取消系统安装器而重跑。
+ * 已下载且 SHA-256 匹配时直接复用，避免每次重试都重新下载上百 MB。
+ */
+async function hasVerifiedApk(
+  apkPath: string,
+  expectedSha256: string,
+): Promise<boolean> {
+  if (!(await RNFS.exists(apkPath))) {
+    return false;
+  }
+  try {
+    const existingSha256 = await RNFS.hash(apkPath, 'sha256');
+    return existingSha256.toLowerCase() === expectedSha256.toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 export async function downloadAndInstall(
   release: ReleaseInformation,
   onProgress?: (progress: UpdateProgress) => void,
@@ -36,30 +55,34 @@ export async function downloadAndInstall(
   await RNFS.mkdir(UPDATE_DIRECTORY);
   const apkPath = buildApkPath(extractApkFileName(release.apkDownloadUrl));
 
-  try {
-    const downloadResult = await RNFS.downloadFile({
-      fromUrl: release.apkDownloadUrl,
-      toFile: apkPath,
-      background: false,
-      progress: result => {
-        onProgress?.({
-          bytesWritten: result.bytesWritten,
-          totalBytes: result.contentLength,
-        });
-      },
-    }).promise;
+  if (!(await hasVerifiedApk(apkPath, release.sha256))) {
+    try {
+      const downloadResult = await RNFS.downloadFile({
+        fromUrl: release.apkDownloadUrl,
+        toFile: apkPath,
+        background: false,
+        progress: result => {
+          onProgress?.({
+            bytesWritten: result.bytesWritten,
+            totalBytes: result.contentLength,
+          });
+        },
+      }).promise;
 
-    if (downloadResult.statusCode !== 200) {
+      if (downloadResult.statusCode !== 200) {
+        return {
+          status: 'download-failed',
+          message: `下载返回 HTTP ${downloadResult.statusCode}`,
+        };
+      }
+    } catch (error) {
       return {
         status: 'download-failed',
-        message: `下载返回 HTTP ${downloadResult.statusCode}`,
+        message: error instanceof Error ? error.message : '下载失败',
       };
     }
-  } catch (error) {
-    return {
-      status: 'download-failed',
-      message: error instanceof Error ? error.message : '下载失败',
-    };
+  } else {
+    onProgress?.({ bytesWritten: 1, totalBytes: 1 });
   }
 
   const actualSha256 = await RNFS.hash(apkPath, 'sha256');

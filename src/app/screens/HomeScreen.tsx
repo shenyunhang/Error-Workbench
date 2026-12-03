@@ -7,12 +7,7 @@ import {
 } from '../../data/database/repository';
 import { SCHEMA_VERSION } from '../../data/database/schema';
 import type { CaptureSource } from '../../feature/capture/capturePipeline';
-import {
-  checkForApplicationUpdate,
-  describeReleaseCheckResult,
-  installApplicationUpdate,
-} from '../../feature/update/updateFlow';
-import type { ReleaseCheckResult } from '../../feature/update/releaseClient';
+import type { AutomaticUpdateViewState } from '../useAutomaticUpdate';
 import {
   ActionButton,
   Card,
@@ -29,6 +24,7 @@ interface HomeScreenProps {
   refreshVersion: number;
   onCapture: (source: CaptureSource, skipReview: boolean) => void;
   onMessage: (message: string) => void;
+  automaticUpdate: AutomaticUpdateViewState;
 }
 
 interface Statistics {
@@ -38,23 +34,41 @@ interface Statistics {
   masteryDistribution: number[];
 }
 
+function describeAutomaticUpdatePhase(
+  automaticUpdate: AutomaticUpdateViewState,
+): string {
+  if (automaticUpdate.phase === 'checking') {
+    return '正在检查 GitHub 最新版本…';
+  }
+  if (automaticUpdate.phase === 'downloading') {
+    return automaticUpdate.progressPercent === null
+      ? '正在下载更新包…'
+      : `正在下载更新包… ${automaticUpdate.progressPercent}%`;
+  }
+  if (automaticUpdate.release !== null) {
+    return `发现 ${automaticUpdate.release.versionName}（${automaticUpdate.release.tagName}）`;
+  }
+  if (automaticUpdate.phase === 'installed') {
+    return '已唤起系统安装器';
+  }
+  if (automaticUpdate.phase === 'failed') {
+    return '上次检查或下载失败';
+  }
+  return '已开启：冷启动 / 回前台自动检查';
+}
+
 export default function HomeScreen({
   isDarkMode,
   isCapturing,
   refreshVersion,
   onCapture,
   onMessage,
+  automaticUpdate,
 }: HomeScreenProps) {
   const palette = usePalette(isDarkMode);
   const [statistics, setStatistics] = useState<Statistics | null>(null);
   const [deviceIdentifier, setDeviceIdentifier] = useState('');
   const [installedVersionCode, setInstalledVersionCode] = useState('1');
-  const [updateResult, setUpdateResult] = useState<ReleaseCheckResult | null>(
-    null,
-  );
-  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
-  const [isInstalling, setIsInstalling] = useState(false);
-  const [installMessage, setInstallMessage] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     try {
@@ -70,56 +84,7 @@ export default function HomeScreen({
     refresh();
   }, [refresh, refreshVersion]);
 
-  const handleCheckUpdate = useCallback(async () => {
-    setIsCheckingUpdate(true);
-    try {
-      const result = await checkForApplicationUpdate();
-      setUpdateResult(result);
-    } catch (error) {
-      setUpdateResult({
-        status: 'check-failed',
-        reason: 'network-error',
-        message: error instanceof Error ? error.message : '检查更新失败',
-      });
-    } finally {
-      setIsCheckingUpdate(false);
-    }
-  }, []);
-
-  const handleInstall = useCallback(async () => {
-    if (updateResult?.status !== 'update-available') {
-      return;
-    }
-    setIsInstalling(true);
-    setInstallMessage('正在下载更新包…');
-    try {
-      const result = await installApplicationUpdate(
-        updateResult.release,
-        progress => {
-          const percent =
-            progress.totalBytes > 0
-              ? Math.round((progress.bytesWritten / progress.totalBytes) * 100)
-              : 0;
-          setInstallMessage(`正在下载更新包… ${percent}%`);
-        },
-      );
-      if (result.status === 'installed') {
-        setInstallMessage('校验通过，已唤起系统安装器');
-      } else if (result.status === 'permission-required') {
-        setInstallMessage('请先允许「安装未知应用」，然后重新点击安装');
-      } else if (result.status === 'checksum-mismatch') {
-        setInstallMessage(
-          `更新包 SHA-256 不匹配，已删除。期望 ${result.expected.slice(0, 12)}…，实际 ${result.actual.slice(0, 12)}…`,
-        );
-      } else {
-        setInstallMessage(`下载失败：${result.message}`);
-      }
-    } catch (error) {
-      setInstallMessage(error instanceof Error ? error.message : '安装失败');
-    } finally {
-      setIsInstalling(false);
-    }
-  }, [updateResult]);
+  const isUpdateAvailable = automaticUpdate.release !== null;
 
   return (
     <ScrollView
@@ -149,22 +114,30 @@ export default function HomeScreen({
           value={statistics === null ? '读取中' : String(statistics.reviewedToday)}
           isDarkMode={isDarkMode}
         />
-          <StatusLine
-            label="本机标识"
-            value={deviceIdentifier || '读取中'}
-            isDarkMode={isDarkMode}
-          />
-          <StatusLine
-            label="已安装版本"
-            value={installedVersionCode}
-            isDarkMode={isDarkMode}
-          />
         <StatusLine
-          label="更新检查"
-          value={describeReleaseCheckResult(updateResult)}
+          label="本机标识"
+          value={deviceIdentifier || '读取中'}
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="已安装版本"
+          value={installedVersionCode}
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="自动更新"
+          value={describeAutomaticUpdatePhase(automaticUpdate)}
           isDarkMode={isDarkMode}
         />
       </Card>
+
+      {automaticUpdate.message !== null ? (
+        <MessageText
+          isDarkMode={isDarkMode}
+          tone={automaticUpdate.phase === 'failed' ? 'error' : 'normal'}>
+          {automaticUpdate.message}
+        </MessageText>
+      ) : null}
 
       {statistics !== null ? (
         <Card isDarkMode={isDarkMode}>
@@ -204,21 +177,33 @@ export default function HomeScreen({
 
       <SectionTitle isDarkMode={isDarkMode}>版本更新</SectionTitle>
       <ActionButton
-        label={isCheckingUpdate ? '检查中…' : '检查 GitHub 更新'}
-        onPress={handleCheckUpdate}
-        disabled={isCheckingUpdate}
+        label={automaticUpdate.isBusy ? '处理中…' : '立即检查 GitHub 最新版本'}
+        onPress={automaticUpdate.checkNow}
+        disabled={automaticUpdate.isBusy}
       />
-      {updateResult?.status === 'update-available' ? (
+      {isUpdateAvailable ? (
         <ActionButton
-          label={isInstalling ? '处理中…' : `下载并安装 ${updateResult.release.versionName}`}
-          onPress={handleInstall}
-          disabled={isInstalling}
+          label={
+            automaticUpdate.phase === 'downloading'
+              ? `下载中… ${automaticUpdate.progressPercent ?? 0}%`
+              : `下载并安装 ${automaticUpdate.release?.versionName ?? ''}`
+          }
+          onPress={automaticUpdate.installNow}
+          disabled={automaticUpdate.isBusy}
           tone="secondary"
         />
       ) : null}
-      {installMessage !== null ? (
-        <MessageText isDarkMode={isDarkMode}>{installMessage}</MessageText>
+      {isUpdateAvailable ? (
+        <ActionButton
+          label="跳过此版本"
+          onPress={automaticUpdate.skipRelease}
+          disabled={automaticUpdate.isBusy}
+          tone="secondary"
+        />
       ) : null}
+      <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+        默认开启自动更新：冷启动、回到前台或长时间使用时按间隔检查 GitHub 最新 Release，在 WiFi 下自动下载并校验 SHA-256 后唤起系统安装器。可在设置页关闭，或改为手动下载。
+      </Text>
 
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
         题目原图会发送给你配置的云端模型；已入库的错题、复习记录与解析保存在本机，可离线查阅。局域网同步与本机备份都不经过任何服务器。

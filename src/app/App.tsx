@@ -14,6 +14,7 @@ import {
   type CaptureSource,
 } from '../feature/capture/capturePipeline';
 import { refreshInstalledVersionCode } from '../feature/update/updateFlow';
+import { useAutomaticUpdate } from './useAutomaticUpdate';
 import { MessageText, usePalette } from './components';
 import CaptureReviewScreen from './screens/CaptureReviewScreen';
 import HomeScreen from './screens/HomeScreen';
@@ -47,6 +48,8 @@ export default function WorkbenchApp() {
   const [initializationError, setInitializationError] = useState<string | null>(
     null,
   );
+  // 自动更新要读数据库配置与真实 versionCode，必须等启动初始化完成再开启。
+  const [startupReady, setStartupReady] = useState(false);
 
   const notifyDataChanged = useCallback(() => {
     setRefreshVersion(current => current + 1);
@@ -56,14 +59,22 @@ export default function WorkbenchApp() {
     try {
       initializeDatabase();
       refreshInstalledVersionCode()
-        .then(notifyDataChanged)
-        .catch(() => notifyDataChanged());
+        .then(() => {
+          notifyDataChanged();
+          setStartupReady(true);
+        })
+        .catch(() => {
+          notifyDataChanged();
+          setStartupReady(true);
+        });
     } catch (error) {
       setInitializationError(
         error instanceof Error ? error.message : '本地数据库初始化失败',
       );
     }
   }, [notifyDataChanged]);
+
+  const automaticUpdate = useAutomaticUpdate(startupReady);
 
   const handleCapture = useCallback(
     async (source: CaptureSource, skipReview: boolean) => {
@@ -154,7 +165,13 @@ export default function WorkbenchApp() {
           />
         );
       case 'settings':
-        return <SettingsScreen isDarkMode={isDarkMode} onMessage={setMessage} />;
+        return (
+          <SettingsScreen
+            isDarkMode={isDarkMode}
+            onMessage={setMessage}
+            onAutomaticUpdateSettingsChanged={automaticUpdate.checkNow}
+          />
+        );
       default:
         return (
           <HomeScreen
@@ -163,6 +180,7 @@ export default function WorkbenchApp() {
             refreshVersion={refreshVersion}
             onCapture={handleCapture}
             onMessage={setMessage}
+            automaticUpdate={automaticUpdate}
           />
         );
     }

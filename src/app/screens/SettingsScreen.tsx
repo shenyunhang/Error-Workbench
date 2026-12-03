@@ -14,6 +14,16 @@ import {
   saveRepositorySettings,
 } from '../../feature/settings/providerSettings';
 import {
+  DEFAULT_AUTOMATIC_UPDATE_PREFERENCES,
+  type AutomaticUpdatePreferences,
+} from '../../feature/update/autoUpdatePolicy';
+import {
+  clearSkippedAutomaticReleaseVersion,
+  describeLastAutomaticCheck,
+  readAutomaticUpdatePreferences,
+  saveAutomaticUpdatePreferences,
+} from '../../feature/update/automaticUpdateStorage';
+import {
   BACKUP_DIRECTORY,
   exportBackupArchive,
   getBackupStatus,
@@ -27,6 +37,7 @@ import {
   SectionTitle,
   StatusLine,
   TextField,
+  ToggleRow,
   usePalette,
 } from '../components';
 import { applicationStyles } from '../styles';
@@ -34,11 +45,13 @@ import { applicationStyles } from '../styles';
 interface SettingsScreenProps {
   isDarkMode: boolean;
   onMessage: (message: string) => void;
+  onAutomaticUpdateSettingsChanged: () => void;
 }
 
 export default function SettingsScreen({
   isDarkMode,
   onMessage,
+  onAutomaticUpdateSettingsChanged,
 }: SettingsScreenProps) {
   const palette = usePalette(isDarkMode);
   const [providerForm, setProviderForm] = useState({
@@ -68,6 +81,10 @@ export default function SettingsScreen({
     releaseEtag: '未缓存',
     lastSynchronizationAt: '从未',
   });
+  const [automaticUpdatePreferences, setAutomaticUpdatePreferences] =
+    useState<AutomaticUpdatePreferences>(
+      DEFAULT_AUTOMATIC_UPDATE_PREFERENCES,
+    );
 
   const refresh = useCallback(() => {
     const provider = getEnabledProviderConfiguration();
@@ -82,6 +99,7 @@ export default function SettingsScreen({
     }));
     setRepositoryForm(readRepositorySettings());
     setBackupStatus(getBackupStatus());
+    setAutomaticUpdatePreferences(readAutomaticUpdatePreferences());
     const lastSynchronization = getSetting('last_synchronization_at');
     setLocalInformation({
       deviceIdentifier: getDeviceIdentifier(),
@@ -125,6 +143,32 @@ export default function SettingsScreen({
     setLocalMessage('GitHub 仓库信息已保存，首页可直接检查更新');
     onMessage('GitHub 仓库信息已更新');
   }, [onMessage, repositoryForm]);
+
+  const handleAutomaticUpdateChange = useCallback(
+    (patch: Partial<Pick<
+      AutomaticUpdatePreferences,
+      | 'automaticCheckEnabled'
+      | 'automaticDownloadEnabled'
+      | 'downloadOnlyOnWifi'
+    >>) => {
+      const next = saveAutomaticUpdatePreferences(patch);
+      setAutomaticUpdatePreferences(next);
+      setLocalMessage('自动更新设置已保存');
+      // 刚打开自动检查时立刻跑一次；关闭时不需要额外网络请求。
+      if (patch.automaticCheckEnabled === true) {
+        onAutomaticUpdateSettingsChanged();
+      }
+    },
+    [onAutomaticUpdateSettingsChanged],
+  );
+
+  const handleClearSkippedVersion = useCallback(() => {
+    clearSkippedAutomaticReleaseVersion();
+    const next = readAutomaticUpdatePreferences();
+    setAutomaticUpdatePreferences(next);
+    setLocalMessage('已清除跳过的版本');
+    onAutomaticUpdateSettingsChanged();
+  }, [onAutomaticUpdateSettingsChanged]);
 
   const handleExport = useCallback(async () => {
     setIsExporting(true);
@@ -229,10 +273,59 @@ export default function SettingsScreen({
         isDarkMode={isDarkMode}
       />
       <ActionButton label="保存仓库信息" onPress={handleSaveRepository} />
+
       <Card isDarkMode={isDarkMode}>
+        <ToggleRow
+          label="自动检查最新版本"
+          description="冷启动、回到前台和前台轮询时按间隔检查 GitHub /releases/latest；ETag 条件请求避免触发限流"
+          value={automaticUpdatePreferences.automaticCheckEnabled}
+          onValueChange={value =>
+            handleAutomaticUpdateChange({ automaticCheckEnabled: value })
+          }
+          isDarkMode={isDarkMode}
+        />
+        <ToggleRow
+          label="发现新版本后自动下载"
+          description="关闭后只在首页提示，由你手动点下载"
+          value={automaticUpdatePreferences.automaticDownloadEnabled}
+          onValueChange={value =>
+            handleAutomaticUpdateChange({ automaticDownloadEnabled: value })
+          }
+          isDarkMode={isDarkMode}
+        />
+        <ToggleRow
+          label="仅在 WiFi 下自动下载"
+          description="APK 约百 MB，蜂窝网络下会等待 WiFi；已下载且校验通过的包会复用，不重复下载"
+          value={automaticUpdatePreferences.downloadOnlyOnWifi}
+          onValueChange={value =>
+            handleAutomaticUpdateChange({ downloadOnlyOnWifi: value })
+          }
+          isDarkMode={isDarkMode}
+        />
         <StatusLine
           label="已安装 versionCode"
           value={localInformation.installedVersionCode}
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="上次自动检查"
+          value={describeLastAutomaticCheck(automaticUpdatePreferences)}
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="检查间隔"
+          value={`${Math.round(
+            automaticUpdatePreferences.checkIntervalMilliseconds / 3_600_000,
+          )} 小时（失败后 1 小时重试）`}
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="跳过的版本"
+          value={
+            automaticUpdatePreferences.skippedVersionCode > 0
+              ? `versionCode ${automaticUpdatePreferences.skippedVersionCode}`
+              : '无'
+          }
           isDarkMode={isDarkMode}
         />
         <StatusLine
@@ -240,10 +333,15 @@ export default function SettingsScreen({
           value={localInformation.releaseEtag}
           isDarkMode={isDarkMode}
         />
-        <MessageText isDarkMode={isDarkMode}>
-          检查、下载、SHA-256 校验与安装都在「首页 → 版本更新」完成。更新包必须使用同一签名，否则无法覆盖安装。
-        </MessageText>
       </Card>
+      <ActionButton
+        label="清除跳过的版本并重新检查"
+        onPress={handleClearSkippedVersion}
+        tone="secondary"
+      />
+      <MessageText isDarkMode={isDarkMode}>
+        Android 不允许静默安装：自动流程的终点是校验 SHA-256 后唤起系统安装器，仍需在系统弹窗里确认。更新包必须与已装版本使用同一签名，否则无法覆盖安装。
+      </MessageText>
 
       <SectionTitle isDarkMode={isDarkMode}>本地备份</SectionTitle>
       <Card isDarkMode={isDarkMode}>
