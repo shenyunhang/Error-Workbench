@@ -8,7 +8,9 @@
 与 src/app/components.tsx 的 BrandLogo 组件使用同一套形状与色值。
 """
 
+import base64
 import math
+import re
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -227,6 +229,27 @@ def draw_adaptive_foreground(size: int) -> Image.Image:
     return canvas.resize((size, size), Image.LANCZOS)
 
 
+def sync_preview_logo() -> int:
+    """把 Logo 内嵌进静态预览页，保证预览面板/离线打开都不依赖相对路径。
+
+    幂等：无论页面里当前是相对路径还是旧的 data URI，都会换成最新的 Logo。
+    """
+    preview_path = ROOT / "docs" / "ui-preview.html"
+    if not preview_path.exists():
+        return 0
+    encoded = base64.b64encode(
+        (BRAND_DIRECTORY / "logo-1024.png").read_bytes()
+    ).decode("ascii")
+    data_uri = f"data:image/png;base64,{encoded}"
+    pattern = re.compile(
+        r'src="(?:data:image/png;base64,[^"]+|\.\./assets/brand/logo-1024\.png)"'
+    )
+    source = preview_path.read_text(encoding="utf-8")
+    updated, count = pattern.subn(f'src="{data_uri}"', source)
+    preview_path.write_text(updated, encoding="utf-8")
+    return count
+
+
 def main() -> None:
     BRAND_DIRECTORY.mkdir(parents=True, exist_ok=True)
     (BRAND_DIRECTORY / "logo.svg").write_text(SVG_SOURCE, encoding="utf-8")
@@ -256,6 +279,8 @@ def main() -> None:
         print(f"  assets/brand/{item}")
     for item in generated:
         print(f"  {item} (ic_launcher.png / ic_launcher_round.png)")
+    embedded_count = sync_preview_logo()
+    print(f"  docs/ui-preview.html: 内嵌 Logo {embedded_count} 处（自包含）")
 
 
 if __name__ == "__main__":

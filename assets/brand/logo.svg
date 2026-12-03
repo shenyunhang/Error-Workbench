@@ -22,12 +22,10 @@
   <g fill="#C9BCFF">
     <rect x="246" y="369" width="205" height="18" rx="9"/>
     <rect x="246" y="461" width="154" height="18" rx="9"/>
-    <rect x="246" y="553" width="205" height="18" rx="9"/>
-    <rect x="246" y="645" width="154" height="18" rx="9"/>
+    <rect x="246" y="553" width="184" height="18" rx="9"/>
     <rect x="558" y="369" width="205" height="18" rx="9"/>
     <rect x="558" y="461" width="154" height="18" rx="9"/>
-    <rect x="558" y="553" width="205" height="18" rx="9"/>
-    <rect x="558" y="645" width="154" height="18" rx="9"/>
+    <rect x="558" y="553" width="184" height="18" rx="9"/>
   </g>
   <!-- 对勾徽章 -->
   <circle cx="768" cy="778" r="174" fill="#10B981" stroke="#FFFFFF" stroke-width="31"/>

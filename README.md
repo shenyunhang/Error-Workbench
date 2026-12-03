@@ -63,7 +63,7 @@ npm run android
 | --- | --- |
 | 矢量源稿 | `assets/brand/logo.svg` |
 | 品牌 PNG | `assets/brand/logo-1024.png`、`logo-mark-1024.png`、`play-store-512.png` |
-| 再生成脚本 | `python scripts/generate_brand_assets.py`（Python 3 + Pillow） |
+| 再生成脚本 | `python scripts/generate_brand_assets.py`（Python 3 + Pillow）；同时把 Logo 以内嵌 data URI 同步到 `docs/ui-preview.html`，预览页可离线打开 |
 | Android 启动图标 | `android/app/src/main/res/mipmap-*/ic_launcher.png` 与 `ic_launcher_round.png`（五档密度）；Android 8.0+ 走 `mipmap-anydpi-v26/ic_launcher.xml` + `drawable/ic_launcher_foreground.xml` |
 | 应用名与主题色 | `android/app/src/main/res/values/strings.xml`（错题工作台）、`colors.xml`、`styles.xml` |
 
