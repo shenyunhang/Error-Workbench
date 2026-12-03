@@ -24,7 +24,7 @@ npm test -- --runInBand
 npm run android
 ```
 
-`.github/workflows/verify.yml` 在推送与 PR 时跑类型检查、lint 和测试。`release-android.yml` 在 tag `v*` 时构建签名 APK，并把 APK、`version.json` 与 SHA-256 校验文件附到 GitHub Release；签名材料通过仓库 Secrets 注入。App 内检查 `/releases/latest`，用 ETag 条件请求控制频率，下载后校验哈希并唤起系统安装器。
+`.github/workflows/verify.yml` 在推送与 PR 时跑类型检查、lint 和测试。`release-android.yml` 在 tag `v*` 时构建签名 APK，并把 APK、`version.json` 与 SHA-256 校验文件附到 GitHub Release。4 个 Secrets（`ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD`）齐备时使用正式 release keystore；未配置时退化到仓库内公开的 `debug.keystore`，同一签名在后续未配置 Secrets 的构建间保持一致，因此覆盖升级仍然成立。**首个版本是在未配置 Secrets 的状态下用该公开密钥签名的**；之后若切换为正式 keystore，已安装的旧版本无法覆盖升级，必须卸载重装且本地数据会丢失。App 内检查 `/releases/latest`，用 ETag 条件请求控制频率，下载后校验哈希并唤起系统安装器。
 
 ## 首期功能
 

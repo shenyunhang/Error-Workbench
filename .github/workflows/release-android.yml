@@ -27,6 +27,10 @@ jobs:
       # RN 0.88.1 的 libs.versions.toml 固定 compileSdk=37 / build-tools=37.0.0 /
       # ndkVersion=27.1.12297006；API 37 平台目前在 SDK 预览通道，包名是 android-37.0。
       # Nitro Modules、op-sqlite、quick-crypto 都有 C++ 代码，NDK 必须就位。
+      # react-native-image-picker 在自身 build.gradle 里硬编码 compileSdkVersion 35，
+      # 不读根项目 ext，因此还必须显式装 platforms;android-35，否则 AGP 会在
+      # 解析 :react-native-image-picker:compileReleaseJavaWithJavac 依赖时失败。
+      # 其余库通过 safeExtGet / getExtOrDefault 读取根项目 ext 的 compileSdkVersion=37。
       - name: Ensure Android SDK packages
         run: |
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -37,6 +41,7 @@ jobs:
             yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
             "$SDKMANAGER" --channel=3 --install \
               "platforms;android-37.0" \
+              "platforms;android-35" \
               "build-tools;37.0.0" \
               "ndk;27.1.12297006" > /dev/null || true
           else
