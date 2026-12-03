@@ -8,6 +8,7 @@
 
 - Node.js 22 或更高、JDK 17、Android SDK（API 37 / build-tools 37 / NDK 27.1.12297006）
 - React Native 0.88.1、React 19.3.0
+- Windows 本机构建要求工程放在纯 ASCII 路径。`android.overridePathCheck=true` 只能让 AGP 接受非 ASCII 路径；Nitro Modules、op-sqlite、quick-crypto 的 NDK/CMake 会生成 ninja 批处理，中文路径在 `cmd.exe` 下被按不同代码页解释，导致 `ninja: fatal: chdir ... No such file or directory`。`subst`、目录联接、CMake staging 重定向都无法绕开（Java 会还原真实路径，且 AGP 仍在中文路径下查找 `.so`）。请把仓库克隆到 ASCII 目录后本机编译，或直接使用 CI 生成的 Release APK。
 
 ## 本地校验
 

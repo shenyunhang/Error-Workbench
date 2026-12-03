@@ -7,6 +7,13 @@ on:
 permissions:
   contents: write
 
+# 同一个 tag 被强推重建时会触发多个 run；它们会抢着覆盖同一 Release 的
+# APK / .sha256 / version.json，后结束的 run 可能留下互相不匹配的三件套。
+# 按 ref 串行化，并取消同一 ref 上仍在跑的旧构建。
+concurrency:
+  group: release-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
