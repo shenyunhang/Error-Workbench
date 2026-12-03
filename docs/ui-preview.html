@@ -16,12 +16,16 @@
     --canvas: #F7F7FC;
     --border: #EBEAF3;
     --mint: #10B981;
+    --mint-ink: #0A7353;
     --mint-soft: #E7F8F1;
     --coral: #EF5350;
+    --coral-ink: #C93B3B;
     --coral-soft: #FFF0F0;
     --amber: #F59E0B;
+    --amber-ink: #A1600A;
     --amber-soft: #FFF5E3;
     --sky: #3B82F6;
+    --sky-ink: #2159C7;
     --sky-soft: #EBF3FF;
     --white: #FFFFFF;
   }
@@ -101,9 +105,10 @@
   .stat .value { font-size: 27px; font-weight: 800; line-height: 34px; }
   .stat .value small { font-size: 11px; font-weight: 600; }
   .stat.violet { background: var(--violet-soft); color: var(--violet); }
-  .stat.coral { background: var(--coral-soft); color: var(--coral); }
-  .stat.mint { background: var(--mint-soft); color: var(--mint); }
-  .stat.sky { background: var(--sky-soft); color: var(--sky); }
+  .stat.coral { background: var(--coral-soft); color: var(--coral-ink); }
+  .stat.mint { background: var(--mint-soft); color: var(--mint-ink); }
+  .stat.sky { background: var(--sky-soft); color: var(--sky-ink); }
+  .stat.amber { background: var(--amber-soft); color: var(--amber-ink); }
 
   .section { display: flex; align-items: center; gap: 8px; margin: 16px 0 8px;
     font-size: 14px; font-weight: 700; }
@@ -124,9 +129,9 @@
   .chip.active { background: var(--violet); color: white; border-color: var(--violet); }
   .pill { font-size: 9px; font-weight: 700; padding: 3px 8px; border-radius: 999px; display: inline-block; }
   .pill.violet { background: var(--violet-soft); color: var(--violet); }
-  .pill.coral { background: #FFE3E3; color: var(--coral); }
-  .pill.mint { background: #D6F5E7; color: var(--mint); }
-  .pill.amber { background: #FFE9C7; color: #B4740A; }
+  .pill.coral { background: #FFE3E3; color: var(--coral-ink); }
+  .pill.mint { background: #D6F5E7; color: var(--mint-ink); }
+  .pill.amber { background: #FFE9C7; color: var(--amber-ink); }
   .pill.neutral { background: #EFEDF7; color: var(--muted); }
   .banner { background: #F4F3FB; border-radius: 10px; padding: 9px;
     font-size: 10px; line-height: 16px; color: var(--slate); margin-top: 10px; }
@@ -166,8 +171,8 @@
     padding: 10px; font-size: 11px; color: var(--ink); }
   .answer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
   .answer-grid div { border-radius: 10px; padding: 9px; font-size: 11px; font-weight: 700; }
-  .wrong { background: var(--coral-soft); color: var(--coral); }
-  .right { background: var(--mint-soft); color: var(--mint); }
+  .wrong { background: var(--coral-soft); color: var(--coral-ink); }
+  .right { background: var(--mint-soft); color: var(--mint-ink); }
   .photo { height: 132px; border-radius: 12px; background: #E9E7F2;
     display: flex; align-items: center; justify-content: center; color: #A9A4C2; font-size: 11px;
     position: relative; overflow: hidden; }
@@ -204,9 +209,9 @@
       <div class="swatches">
         <div class="swatch"><i style="background:#6C4CF1"></i><span>主色<br>#6C4CF1</span></div>
         <div class="swatch"><i style="background:#F1ECFF"></i><span>浅紫<br>#F1ECFF</span></div>
-        <div class="swatch"><i style="background:#10B981"></i><span>成功<br>#10B981</span></div>
-        <div class="swatch"><i style="background:#EF5350"></i><span>警示<br>#EF5350</span></div>
-        <div class="swatch"><i style="background:#FFF5E3"></i><span>暖橙<br>#FFF5E3</span></div>
+        <div class="swatch"><i style="background:#10B981"></i><span>成功·图形<br>#10B981</span></div>
+        <div class="swatch"><i style="background:#EF5350"></i><span>警示·图形<br>#EF5350</span></div>
+        <div class="swatch"><i style="background:#FFF5E3"></i><span>暖橙浅底<br>#FFF5E3</span></div>
         <div class="swatch"><i style="background:#17142C"></i><span>墨色<br>#17142C</span></div>
       </div>
     </div>
@@ -242,8 +247,8 @@
           </div>
           <div class="section"><span class="bar"></span>快捷录入</div>
           <div class="quick">
-            <div><div class="qi" style="background:#EBF3FF;color:#3B82F6">▧</div>从相册</div>
-            <div><div class="qi" style="background:#E7F8F1;color:#10B981">✎</div>手动录入</div>
+            <div><div class="qi" style="background:#EBF3FF;color:#2159C7">▧</div>从相册</div>
+            <div><div class="qi" style="background:#E7F8F1;color:#0A7353">✎</div>手动录入</div>
             <div><div class="qi" style="background:#F1ECFF;color:#6C4CF1">⚡</div>快速入库</div>
           </div>
           <div class="section"><span class="bar"></span>版本更新<span class="trail">已开启</span></div>
@@ -328,9 +333,9 @@
           <div class="card">
             <div class="row"><span class="strong">分数应用题 · 24 次</span><span class="strong" style="color:var(--violet)">79%</span></div>
             <div class="progress"><i style="width:79%"></i></div>
-            <div class="row" style="margin-top:12px"><span class="strong">长方体体积 · 18 次</span><span class="strong" style="color:var(--mint)">94%</span></div>
+            <div class="row" style="margin-top:12px"><span class="strong">长方体体积 · 18 次</span><span class="strong" style="color:var(--mint-ink)">94%</span></div>
             <div class="progress"><i style="width:94%;background:var(--mint)"></i></div>
-            <div class="row" style="margin-top:12px"><span class="strong">拼音拼写 · 12 次</span><span class="strong" style="color:var(--coral)">58%</span></div>
+            <div class="row" style="margin-top:12px"><span class="strong">拼音拼写 · 12 次</span><span class="strong" style="color:var(--coral-ink)">58%</span></div>
             <div class="progress"><i style="width:58%;background:var(--coral)"></i></div>
           </div>
           <div class="section"><span class="bar"></span>薄弱点总结</div>
@@ -396,7 +401,7 @@
   </div>
 
   <p class="footer">
-    预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。
+    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。
   </p>
 </div>
 </body>

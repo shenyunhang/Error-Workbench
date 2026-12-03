@@ -396,7 +396,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 ### 6.12 界面设计系统与品牌资源
 
-**色板与令牌**：`src/app/theme.ts` 是唯一色值来源。主色 `#6C4CF1`（深 `#5533D8`、浅底 `#F1ECFF`），语义色成功 `#10B981`、警示 `#EF5350`、暖橙 `#F59E0B`、信息 `#3B82F6`，每种语义色都配一个浅底；浅色画布 `#F7F7FC`、墨色文字 `#17142C`、次要文字 `#7C7897`，深色模式另有一套完整 palette。间距 4/8/12/16/20/28，圆角 8/12/16/20/pill，字号 11 到 30，卡片与浮层两级阴影（Android 靠 `elevation`）。`src/app/styles.ts` re-export 这些令牌并保留原有 `applicationStyles` 属性名，页面无需改 import。
+**色板与令牌**：`src/app/theme.ts` 是唯一色值来源。主色 `#6C4CF1`（深 `#5533D8`、浅底 `#F1ECFF`），`BRAND_COLORS` 里的成功 `#10B981`、警示 `#EF5350`、暖橙 `#F59E0B`、信息 `#3B82F6` 是 Logo 与图形填充色；每种语义色配一个浅底，浅底上的文字与统计数字则用加深版前景色 `#0A7353` / `#C93B3B` / `#A1600A` / `#2159C7`，因为亮色直接当小字在浅底上只有 2.0 到 3.3:1 对比度。`__tests__/designSystem.test.ts` 对两套主题的语义文字、正文、次要文字与主按钮文字断言 WCAG AA 4.5:1。浅色画布 `#F7F7FC`、墨色文字 `#17142C`、次要文字 `#6A6585`，深色模式另有一套完整 palette（`primary` 为 `#AD99FF`）。间距 4/8/12/16/20/28，圆角 8/12/16/20/pill，字号 11 到 30，卡片与浮层两级阴影（Android 靠 `elevation`）。`src/app/styles.ts` re-export 这些令牌并保留原有 `applicationStyles` 属性名，页面无需改 import。
 
 **组件层**：`src/app/components.tsx` 提供 `BrandLogo`、`ScreenHeader`、`PageHeader`、`StatCard`、`Pill`、`Banner`、`ProgressBar`、`EmptyState`、`QuickAction` 与升级后的 `Card` / `ActionButton` / `ChoiceChip` / `ToggleRow`。`ActionButton` 的 `secondary` 从绿色实心改为白底描边，`tone` 增加 `success` / `ghost`；未显式传 `isDarkMode` 时回落到 `useColorScheme()`。`ChoiceChip` 选中态改为品牌色实心。
 

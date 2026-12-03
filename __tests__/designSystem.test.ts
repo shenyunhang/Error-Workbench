@@ -36,13 +36,45 @@ const PALETTE_KEYS: Array<keyof ApplicationPalette> = [
   'shadowColor',
 ];
 
+function relativeLuminance(hexColor: string): number {
+  const value = hexColor.replace('#', '');
+  const channels = [0, 2, 4].map(offset =>
+    parseInt(value.slice(offset, offset + 2), 16) / 255,
+  );
+  const linear = channels.map(channel =>
+    channel <= 0.04045
+      ? channel / 12.92
+      : Math.pow((channel + 0.055) / 1.055, 2.4),
+  );
+  return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
+}
+
+function contrastRatio(first: string, second: string): number {
+  const firstLuminance = relativeLuminance(first);
+  const secondLuminance = relativeLuminance(second);
+  return (
+    (Math.max(firstLuminance, secondLuminance) + 0.05) /
+    (Math.min(firstLuminance, secondLuminance) + 0.05)
+  );
+}
+
+const SEMANTIC_PAIRS: Array<[string, string]> = [
+  ['primary', 'primarySoft'],
+  ['secondary', 'secondarySoft'],
+  ['danger', 'dangerSoft'],
+  ['warning', 'warningSoft'],
+  ['info', 'infoSoft'],
+];
+
 describe('设计系统令牌', () => {
-  it('品牌主色与语义色固定，避免页面各写一套紫色', () => {
+  it('品牌主色与图形色固定，语义前景色比图形色更深', () => {
     expect(BRAND_COLORS.violet).toBe('#6C4CF1');
     expect(BRAND_COLORS.violetDeep).toBe('#5533D8');
     expect(BRAND_COLORS.mint).toBe('#10B981');
     expect(LIGHT_PALETTE.primary).toBe(BRAND_COLORS.violet);
-    expect(LIGHT_PALETTE.secondary).toBe(BRAND_COLORS.mint);
+    // 亮绿只用于 Logo 等图形；浅底上的文字用更深的绿，否则小字不可读。
+    expect(LIGHT_PALETTE.secondary).not.toBe(BRAND_COLORS.mint);
+    expect(LIGHT_PALETTE.secondarySoft).toBe(BRAND_COLORS.mintSoft);
   });
 
   it('浅色与深色两套 palette 字段完整且都有值', () => {
@@ -98,5 +130,25 @@ describe('设计系统令牌', () => {
 
     expect(CARD_SHADOW.elevation).toBeGreaterThan(0);
     expect(CARD_SHADOW.shadowOpacity).toBeGreaterThan(0);
+  });
+
+  it('两套主题的语义文字、正文与主按钮文字都达到 WCAG AA 4.5:1', () => {
+    for (const palette of [LIGHT_PALETTE, DARK_PALETTE]) {
+      const values = palette as unknown as Record<string, string>;
+      for (const [foregroundKey, backgroundKey] of SEMANTIC_PAIRS) {
+        expect(
+          contrastRatio(values[foregroundKey], values[backgroundKey]),
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrastRatio(palette.text, palette.surface)).toBeGreaterThanOrEqual(
+        4.5,
+      );
+      expect(
+        contrastRatio(palette.mutedText, palette.surface),
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(palette.onPrimary, palette.primary),
+      ).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
