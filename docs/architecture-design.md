@@ -409,7 +409,11 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **坐标制式容错**：`artificial_intelligence/boundingBoxNormalization.ts` 按数量级判断云端返回的题界：0 到 1（允许轻微越界后 clamp）、百分比按 100、0 到 1000 网格按 1000、超过 1000 且有原图尺寸时按像素除以宽高；判断不了就返回 `null`，不再像旧 `requireBoundingBox()` 那样把大于 1 的值一律截到 1、把框画到右下角。`pickProblemImage()` 把 `react-native-image-picker` 返回的 `width` / `height` 带进 `CapturedImageAsset` 与 `ProblemImageInput`，供像素换算与按原图比例显示。
 
-**人工重框**：校对页每道候选新增「重画题界」「清除题界」。`redrawTargetIdentifier` 指向待替换的候选后，下一次在照片上拖拽会替换该题的 `boundingBox` 并清掉「估算」标记，题干、答案、解析全部保留；不需要删除候选再重新填写。倾斜或翻拍照片里视觉模型定位本身不精确，这一步是必需的兜底，不承诺自动题界等于版面还原。
+**人工重框**：校对页每道候选仍有「重画题界」「清除题界」。点「重画题界」进入 `BoundingBoxDrawMode = { kind: 'redraw', targetIdentifier }`，下一次在照片上拖拽替换该题的 `boundingBox` 并清掉「估算」标记，题干、答案、解析全部保留；不需要删除候选再重新填写。倾斜或翻拍照片里视觉模型定位本身不精确，这一步是必需的兜底，不承诺自动题界等于版面还原。
+
+**拖拽模式与删除框**：`capture/boundingBoxInteraction.ts` 是不含原生依赖的纯逻辑层，导出三态 `BoundingBoxDrawMode`（`off` / `add` / `redraw`）、`isBoundingBoxDrawingEnabled()`、`isDrawnBoxLargeEnough()`（宽 ≥ 0.03 且高 ≥ 0.02 才接受）、`describeBoundingBoxDrawMode()`、`removeEditableCandidate()`。旧实现铺满照片的 `absoluteFill` 覆盖层把 `onStartShouldSetPanResponder` 与 `onMoveShouldSetPanResponder` 都设成恒 true，任何轻点或想翻页的滑动都被抢走，release 时又无条件 `createManualCandidate()`，于是在照片上滑一下就多一道空候选和一个橙框，而框本身 `pointerEvents="none"` 且没有删除入口，误触产生的框只能一直留在图上。现在 `onStartShouldSetPanResponder` 只在编辑态返回 true、`onMoveShouldSetPanResponder` 恒 false、`onPanResponderTerminationRequest` 恒 false（一次拖拽不被 `ScrollView` 夺走）；非编辑态手势交回 `ScrollView`，`off` 分支在 release 里直接返回，绝不新增候选。`add` 与 `redraw` 完成后都自动回到 `off`，框太小只给提示并保持模式。
+
+删除入口直接放在图片上：橙框仍 `pointerEvents="none"` 只作展示，手势层之上另有一层 `pointerEvents="box-none"` 的删除按钮层，每个框右上角一颗 24dp 红色 ✕（`hitSlop` 外扩 8dp，负左边距让按钮落在框内，贴右边缘也不会被 `cropSurface` 裁掉）。点 ✕ 与候选卡底部的「删除这道题」共用 `removeEditableCandidate()`：删掉整道候选，并把挂在被删大题下的 `parentLocalIdentifier` 一并清空，避免入库时引用不存在的分组 id；反馈消息从页面最底部移到照片旁边。编辑模式下删除按钮层不渲染，避免与拖框手势冲突。`__tests__/boundingBoxInteraction.test.ts` 锁住三态判定、阈值、文案、父子关联清理与 `PanResponder` 接线。
 
 ### 6.12 界面设计系统与品牌资源
 
@@ -497,7 +501,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 举一反三变式题 | 云端生成 + 作答记录 | 生成结果可关联原题 | 已实现 |
 | P1 | 统计 Dashboard | 知识点/难度/时间维度正确率 + 云端薄弱点总结 | 数据与 `review_attempt` 聚合结果一致 | 已实现 |
 | P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 | 已实现 |
-| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、重画题界 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算 | 已实现；真机多题试卷校准仍待实拍验证 |
+| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、重画题界、显式「＋ 添加题界」模式与框角 ✕ 删除 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算；非编辑态在照片上滑动只滚动页面、不新增框 | 已实现；真机多题试卷校准仍待实拍验证 |
 | P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、失败不再二次请求 | 取消后立即返回，超时不翻倍等待 | 已实现 |
 | Android 首期 | 学科与学生档案划分 | schema 4（`student` 表、`problem.subject_id` / `student_id`）、默认档案与升级回填、同步实体与旧备份兼容 | 旧题归入默认学生，两端同步后档案与归属一致，旧 `.ewbbackup` 可导入 | 已实现 |
 | Android 首期 | 学科与学生侧滑抽屉 | 三个主 tab 只读摘要条 + ☰ 入口、遮罩 + 固定深色面板、含「全部 / 未分类 / 未分配」的完整切换列表、底部同步状态、字段优先的头像与图标 | 点一行即切换当前学生 / 学科，特殊值行同样高亮；主 tab 不再有可点选的维度 chip；不加运行时权限 | 已实现；真机待复核 |

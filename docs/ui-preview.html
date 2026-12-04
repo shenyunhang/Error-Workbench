@@ -240,6 +240,10 @@
     position: relative; overflow: hidden; }
   .box { position: absolute; border: 2px solid var(--amber); background: rgba(245,158,11,.12);
     border-radius: 4px; }
+  /* 04 / 识别结果校对：橙框右上角的删除按钮，点一下删掉整道候选题 */
+  .box-delete { position: absolute; right: 2px; top: 2px; width: 18px; height: 18px;
+    border-radius: 999px; background: #C93B3B; border: 1px solid white; color: white;
+    display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; }
   .stepper { display: flex; align-items: center; justify-content: center; gap: 8px;
     background: white; border: 1px solid var(--border); border-radius: 12px;
     padding: 9px; font-size: 10px; font-weight: 700; margin-bottom: 12px; }
@@ -492,10 +496,12 @@
             <div class="strong" style="margin-bottom:8px">原图预览</div>
             <div class="photo">
               倾斜拍摄的练习册照片
-              <div class="box" style="left:12%;top:22%;width:76%;height:26%"></div>
-              <div class="box" style="left:12%;top:56%;width:76%;height:22%"></div>
+              <div class="box" style="left:12%;top:22%;width:76%;height:26%"><span class="box-delete">✕</span></div>
+              <div class="box" style="left:12%;top:56%;width:76%;height:22%"><span class="box-delete">✕</span></div>
             </div>
             <div class="muted" style="margin-top:8px">模型返回 2 个题目区域 · 照片按原图比例显示</div>
+            <div class="chips" style="margin-top:8px"><span class="chip active">＋ 添加题界</span></div>
+            <div class="banner" style="margin-top:8px">默认在照片上滑动只会滚动页面；点「＋ 添加题界」后拖一次才新增一道题，拖完自动退出。橙框右上角的 ✕ 会删除整道题；编辑模式下删除按钮暂时隐藏，避免与拖框冲突。</div>
           </div>
           <div class="card">
             <div class="row"><span class="strong">识别结果 · 可编辑</span><span class="pill violet">可编辑</span></div>
@@ -503,7 +509,7 @@
             <div class="form-input">一根绳子长 24 米，第一次用去全长的 1/3，还剩多少米？</div>
             <div class="form-label">原答案 / 核对答案</div>
             <div class="answer-grid"><div class="wrong">× 14 米</div><div class="right">✓ 10 米</div></div>
-            <div class="chips" style="margin-top:10px"><span class="chip">重画题界</span><span class="chip">清除题界</span><span class="chip">拆分此候选</span></div>
+            <div class="chips" style="margin-top:10px"><span class="chip">重画题界</span><span class="chip">清除题界</span><span class="chip">拆分此候选</span><span class="chip">删除这道题</span></div>
           </div>
           <div class="card tinted">
             <div class="row"><span class="strong">正在调用云端模型…</span><span class="pill violet">进行中</span></div>
@@ -811,7 +817,7 @@
   </div>
 
   <p class="footer">
-    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。底部导航固定四项（首页 / 错题库 / 复习 / 设置），统计已全部平铺进首页下半部，第三屏展示的就是首页滚动后的统计与导出段；三个主 tab 顶部是只读的「当前划分」摘要条（☰ 或整块点击打开抽屉），不再有可点选的学生 / 学科 chip。第一屏录入主行是拍照 2/3（按钮内部右侧带「▧ 选照片」次入口）+ 手动录入 1/3，原来的快捷录入区与快速入库已移除；首页只保留一套四格指标，统计区改用「累计作答 · 答对 · 正确率 · 涉及题目」一行紧凑总览。第八屏是侧滑抽屉：固定深色品牌面，学生头像与学科图标优先读数据库字段、为空时按名称推导；抽屉是学生与学科的唯一切换入口，按「全部 → 真实档案 → 未分类 / 未分配」列全，特殊值行用中性底与固定字形并同样可高亮，底部状态按配对与最近同步时间显示「已同步 / 待首次同步 / 仅本机」。第九屏是档案页的图标与配色选择：可填 emoji 或单个字符、点选预设、从固定六色色板挑配色，选「自动」清空字段回到按名称映射；这些字段随局域网同步与备份一起走。第十屏是更新包下载完成后的待确认卡片：下载完不会自动安装，只有点「立即安装」才会唤起系统安装器，「稍后再说」保留安装包但不安装；待确认状态只存在内存里。
+    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。底部导航固定四项（首页 / 错题库 / 复习 / 设置），统计已全部平铺进首页下半部，第三屏展示的就是首页滚动后的统计与导出段；三个主 tab 顶部是只读的「当前划分」摘要条（☰ 或整块点击打开抽屉），不再有可点选的学生 / 学科 chip。第一屏录入主行是拍照 2/3（按钮内部右侧带「▧ 选照片」次入口）+ 手动录入 1/3，原来的快捷录入区与快速入库已移除；首页只保留一套四格指标，统计区改用「累计作答 · 答对 · 正确率 · 涉及题目」一行紧凑总览。第四屏校对页的橙框右上角带红色 ✕，点一下删掉整道候选题；默认在照片上滑动只会滚动页面，只有点「＋ 添加题界」或「重画题界」才进入一次性拖拽模式。第八屏是侧滑抽屉：固定深色品牌面，学生头像与学科图标优先读数据库字段、为空时按名称推导；抽屉是学生与学科的唯一切换入口，按「全部 → 真实档案 → 未分类 / 未分配」列全，特殊值行用中性底与固定字形并同样可高亮，底部状态按配对与最近同步时间显示「已同步 / 待首次同步 / 仅本机」。第九屏是档案页的图标与配色选择：可填 emoji 或单个字符、点选预设、从固定六色色板挑配色，选「自动」清空字段回到按名称映射；这些字段随局域网同步与备份一起走。第十屏是更新包下载完成后的待确认卡片：下载完不会自动安装，只有点「立即安装」才会唤起系统安装器，「稍后再说」保留安装包但不安装；待确认状态只存在内存里。
   </p>
 </div>
 </body>

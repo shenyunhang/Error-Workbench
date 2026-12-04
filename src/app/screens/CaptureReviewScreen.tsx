@@ -5,6 +5,7 @@ import {
   PanResponder,
   ScrollView,
   Text,
+  TouchableOpacity,
   View,
 } from 'react-native';
 import {
@@ -17,6 +18,14 @@ import {
 } from '../../feature/capture/capturePipeline';
 import { extractProblemItems } from '../../feature/capture/problemSplitting';
 import { computeImageDisplayHeight } from '../../feature/capture/imageDisplay';
+import {
+  describeBoundingBoxDrawMode,
+  isBoundingBoxDrawingEnabled,
+  isDrawnBoxLargeEnough,
+  redrawTargetIdentifierOf,
+  removeEditableCandidate,
+  type BoundingBoxDrawMode,
+} from '../../feature/capture/boundingBoxInteraction';
 import {
   BOUNDING_BOX_NUDGE_STEP,
   formatBoundingBox,
@@ -87,15 +96,13 @@ export default function CaptureReviewScreen({
   const [isCommitting, setIsCommitting] = useState(false);
   const [draftBox, setDraftBox] = useState<NormalizedBoundingBox | null>(null);
   const [surfaceSize, setSurfaceSize] = useState({ width: 1, height: 1 });
-  const [redrawTargetIdentifier, setRedrawTargetIdentifier] = useState<
-    string | null
-  >(null);
+  const [drawMode, setDrawMode] = useState<BoundingBoxDrawMode>({ kind: 'off' });
   const startPoint = useRef<Point | null>(null);
   const surfaceSizeRef = useRef(surfaceSize);
   const draftBoxRef = useRef<NormalizedBoundingBox | null>(null);
-  const redrawTargetRef = useRef<string | null>(null);
+  const drawModeRef = useRef(drawMode);
   surfaceSizeRef.current = surfaceSize;
-  redrawTargetRef.current = redrawTargetIdentifier;
+  drawModeRef.current = drawMode;
 
   const assignDraftBox = useCallback((box: NormalizedBoundingBox | null) => {
     draftBoxRef.current = box;
@@ -104,9 +111,17 @@ export default function CaptureReviewScreen({
 
   const panResponder = useRef(
     PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
+      // 默认完全不接管：照片上的滑动交回 ScrollView，不会误加新框。
+      // 只有显式进入「添加 / 重画」模式才在 touch down 时成为 responder。
+      onStartShouldSetPanResponder: () =>
+        isBoundingBoxDrawingEnabled(drawModeRef.current),
+      onMoveShouldSetPanResponder: () => false,
+      // 编辑态的一次拖拽不被 ScrollView 中途夺走，避免画到一半被 terminate。
+      onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: event => {
+        if (!isBoundingBoxDrawingEnabled(drawModeRef.current)) {
+          return;
+        }
         const size = surfaceSizeRef.current;
         const point = {
           x: event.nativeEvent.locationX / size.width,
@@ -128,17 +143,22 @@ export default function CaptureReviewScreen({
       },
       onPanResponderRelease: () => {
         const box = draftBoxRef.current;
-        const redrawIdentifier = redrawTargetRef.current;
+        const mode = drawModeRef.current;
         startPoint.current = null;
         assignDraftBox(null);
-        if (box === null || box.width < 0.03 || box.height < 0.02) {
+        if (mode.kind === 'off') {
           return;
         }
-        if (redrawIdentifier !== null) {
+        if (!isDrawnBoxLargeEnough(box)) {
+          // 框太小不算一次操作，保持模式让用户再拖一次，不悄悄退出也不加题。
+          setMessage('框太小了，请在照片上再拖一次，或点「取消框选」退出');
+          return;
+        }
+        if (mode.kind === 'redraw') {
           // 云端给的框位置不对时，直接在图片上拖一个新框替换，不用重填题干。
           setCandidates(current =>
             current.map(candidate =>
-              candidate.localIdentifier === redrawIdentifier
+              candidate.localIdentifier === mode.targetIdentifier
                 ? {
                     ...candidate,
                     boundingBox: box,
@@ -148,11 +168,13 @@ export default function CaptureReviewScreen({
                 : candidate,
             ),
           );
-          setRedrawTargetIdentifier(null);
+          setDrawMode({ kind: 'off' });
           setMessage('已更新这道题的题界');
           return;
         }
         setCandidates(current => [...current, createManualCandidate(box)]);
+        setDrawMode({ kind: 'off' });
+        setMessage('已添加一道题，填好题干后才会入库');
       },
       onPanResponderTerminate: () => {
         startPoint.current = null;
@@ -223,15 +245,32 @@ export default function CaptureReviewScreen({
     [],
   );
 
-  const handleStartRedraw = useCallback((identifier: string) => {
-    setRedrawTargetIdentifier(identifier);
-    setMessage('请在上方照片里拖出这道题的新题界；拖完会自动替换原框。');
-  }, []);
-
-  const handleCancelRedraw = useCallback(() => {
-    setRedrawTargetIdentifier(null);
+  const handleStartAddBox = useCallback(() => {
+    setDrawMode({ kind: 'add' });
     setMessage(null);
   }, []);
+
+  const handleStartRedraw = useCallback((identifier: string) => {
+    setDrawMode({ kind: 'redraw', targetIdentifier: identifier });
+    setMessage(null);
+  }, []);
+
+  const handleCancelDrawMode = useCallback(() => {
+    setDrawMode({ kind: 'off' });
+    setMessage(null);
+  }, []);
+
+  /** 图片上的 ✕ 与候选卡底部按钮共用：删整道候选题，并解除挂在它下面的子题。 */
+  const handleDeleteCandidate = useCallback(
+    (identifier: string, displayIndex: number) => {
+      setCandidates(current => removeEditableCandidate(current, identifier));
+      if (redrawTargetIdentifierOf(drawModeRef.current) === identifier) {
+        setDrawMode({ kind: 'off' });
+      }
+      setMessage(`已删除第 ${displayIndex} 题，可点「＋ 添加题界」重新框选`);
+    },
+    [],
+  );
 
   const handleClearBoundingBox = useCallback(
     (identifier: string) => {
@@ -348,6 +387,8 @@ export default function CaptureReviewScreen({
     return <View key={key} pointerEvents="none" style={boxStyle} />;
   };
 
+  const drawModeHint = describeBoundingBoxDrawMode(drawMode);
+  const activeRedrawIdentifier = redrawTargetIdentifierOf(drawMode);
   const selectedCandidates = candidates.filter(
     candidate => candidate.isSelected && candidate.stemText.trim().length > 0,
   );
@@ -428,12 +469,30 @@ export default function CaptureReviewScreen({
         />
       </Card>
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-        勾选并填好题干后才会入库。照片按原图比例显示，橙框是云端给出的归一化题界；倾斜或翻拍照片里模型定位常不准，点「重画题界」在照片上拖一次即可替换。
+        勾选并填好题干后才会入库。照片按原图比例显示，橙框是云端给出的归一化题界。默认在照片上滑动只会滚动页面；点「＋ 添加题界」后拖一次才新增一道题，拖完自动退出。橙框右上角的 ✕ 会删除整道题；点「重画题界」可替换框的位置。
       </Text>
-      {redrawTargetIdentifier !== null ? (
+      <View style={applicationStyles.compactButtonRow}>
+        <CompactButton
+          label={drawMode.kind === 'add' ? '正在添加…' : '＋ 添加题界'}
+          onPress={handleStartAddBox}
+          isActive={drawMode.kind === 'add'}
+          isDarkMode={isDarkMode}
+        />
+        {drawMode.kind !== 'off' ? (
+          <CompactButton
+            label="取消框选"
+            onPress={handleCancelDrawMode}
+            isDarkMode={isDarkMode}
+          />
+        ) : null}
+      </View>
+      {drawModeHint !== null ? (
         <MessageText isDarkMode={isDarkMode} tone="error">
-          重画题界中：请在上方照片里拖出新的矩形框。
+          {drawModeHint}
         </MessageText>
+      ) : null}
+      {message !== null ? (
+        <MessageText isDarkMode={isDarkMode}>{message}</MessageText>
       ) : null}
 
       <View
@@ -456,6 +515,41 @@ export default function CaptureReviewScreen({
           style={applicationStyles.absoluteFill}
           {...panResponder.panHandlers}
         />
+        {/* 删除按钮放在手势层之上：外层 box-none 把其它位置的触摸透传回去。 */}
+        {drawMode.kind === 'off' ? (
+          <View
+            style={applicationStyles.absoluteFill}
+            pointerEvents="box-none">
+            {candidates.map((candidate, index) => {
+              const box = candidate.boundingBox;
+              if (box === null) {
+                return null;
+              }
+              return (
+                <TouchableOpacity
+                  key={`delete-${candidate.localIdentifier}`}
+                  style={[
+                    applicationStyles.boundingBoxDelete,
+                    {
+                      left: `${(box.x + box.width) * 100}%`,
+                      top: `${box.y * 100}%`,
+                    },
+                  ]}
+                  onPress={() =>
+                    handleDeleteCandidate(candidate.localIdentifier, index + 1)
+                  }
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`删除第 ${index + 1} 题的题界`}>
+                  <Text style={applicationStyles.boundingBoxDeleteText}>
+                    ✕
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        ) : null}
       </View>
 
       <SectionTitle isDarkMode={isDarkMode}>
@@ -495,12 +589,12 @@ export default function CaptureReviewScreen({
           <View style={applicationStyles.compactButtonRow}>
             <CompactButton
               label={
-                redrawTargetIdentifier === candidate.localIdentifier
+                activeRedrawIdentifier === candidate.localIdentifier
                   ? '正在重画…'
                   : '重画题界'
               }
               onPress={() => handleStartRedraw(candidate.localIdentifier)}
-              isActive={redrawTargetIdentifier === candidate.localIdentifier}
+              isActive={activeRedrawIdentifier === candidate.localIdentifier}
               isDarkMode={isDarkMode}
             />
             <CompactButton
@@ -509,10 +603,10 @@ export default function CaptureReviewScreen({
               disabled={candidate.boundingBox === null}
               isDarkMode={isDarkMode}
             />
-            {redrawTargetIdentifier === candidate.localIdentifier ? (
+            {activeRedrawIdentifier === candidate.localIdentifier ? (
               <CompactButton
-                label="取消重画"
-                onPress={handleCancelRedraw}
+                label="取消框选"
+                onPress={handleCancelDrawMode}
                 isDarkMode={isDarkMode}
               />
             ) : null}
@@ -685,14 +779,11 @@ export default function CaptureReviewScreen({
             </>
           )}
           <ActionButton
-            label="移除这个框"
+            label="删除这道题"
             tone="danger"
+            isDarkMode={isDarkMode}
             onPress={() =>
-              setCandidates(current =>
-                current.filter(
-                  item => item.localIdentifier !== candidate.localIdentifier,
-                ),
-              )
+              handleDeleteCandidate(candidate.localIdentifier, index + 1)
             }
           />
         </Card>
@@ -709,9 +800,6 @@ export default function CaptureReviewScreen({
         disabled={isCommitting || selectedCandidates.length === 0}
       />
       <ActionButton label="取消录入" onPress={onCancel} tone="secondary" />
-      {message !== null ? (
-        <MessageText isDarkMode={isDarkMode}>{message}</MessageText>
-      ) : null}
     </ScrollView>
   );
 }
