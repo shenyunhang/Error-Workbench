@@ -158,7 +158,8 @@ error-workbench/
 │   │   ├── StartupErrorBoundary.tsx
 │   │   ├── PermissionCenter.tsx   # 权限状态与系统设置引导
 │   │   ├── DimensionContext.tsx   # 当前学生/学科、档案列表、录入归属
-│   │   ├── DimensionSummaryBar.tsx # 四个主 tab 共用的只读当前划分摘要
+│   │   ├── navigationStructure.ts  # 四项底部导航与三个摘要 tab 的唯一定义
+│   │   ├── DimensionSummaryBar.tsx # 三个主 tab 共用的只读当前划分摘要
 │   │   ├── DimensionAssignmentPicker.tsx
 │   │   ├── useRealtimeSynchronization.ts # 前台自动同步循环
 │   │   └── updateStatus.ts         # 设置页自更新状态文案
@@ -254,7 +255,7 @@ error-workbench/
 | 知识点标注 | 结构化时 | 题干 | 知识点名称数组 | `problem.knowledge_point_ids`（JSON 字符串） | 已实现 |
 | 讲解对话（流式） | 题目详情「AI 流式讲解对话」 | 题目上下文 + 历史消息 | SSE 流式回答 | `ai_conversation` + `ai_conversation_message` | 已实现 |
 | 举一反三 | 题目详情 | 原题 + 答案 + 解析 + 知识点 | 变式题 + 答案 + 解析 | `generated_variation` + `variation_attempt` | 已实现 |
-| 薄弱点总结 | 统计页 | 按知识点/难度/日期聚合的文本 | 文本小结 | 不落库 | 已实现 |
+| 薄弱点总结 | 首页统计区 | 按知识点/难度/日期聚合的文本 | 文本小结 | 不落库 | 已实现 |
 | 连通性测试 | 设置页 | 一条极短文本 | 状态、耗时、HTTP 状态、失败分类 | 不落库 | 已实现 |
 
 ### 6.4 局域网同步（对等临时服务）
@@ -378,7 +379,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **schema 2**：新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张带同步元数据与墓碑的表，登记进 `SYNCHRONIZED_TABLE_NAMES` 与 `entityDefinitions.ts`；`variation_attempt`、`ai_conversation_message` 归入 append-only。建表语句带 `IF NOT EXISTS`，`openDatabaseClient()` 每次冷启动执行，升级安装自动补齐，不需要数据迁移。`parseBackupArchive()` 允许 `schemaVersion <= 当前版本`，并按归档里记录的版本计算 checksum，因此 schema 1 的备份仍可导入。同步协议要求两端 `schemaVersion` 一致，混用版本会被拒绝同步。
 
-**统计与薄弱点总结**：`statistics/dashboard.ts` 把 `review_attempt` 明细按知识点、难度、最近 14 天聚合成正确率，一道题标了多个知识点时每个知识点各记一次，空知识点归入「未标注知识点」。薄弱点总结只把聚合后的数字与标签发往云端，不上传题干、答案、图片或设备标识，结果不落库。
+**统计与薄弱点总结**：`statistics/dashboard.ts` 把 `review_attempt` 明细按知识点、难度、最近 14 天聚合成正确率，一道题标了多个知识点时每个知识点各记一次，空知识点归入「未标注知识点」。薄弱点总结只把聚合后的数字与标签发往云端，不上传题干、答案、图片或设备标识，结果不落库。统计内容全部平铺在首页下半部：`src/app/screens/HomeStatisticsSections.tsx` 只返回 Fragment，由 `HomeScreen` 的 `ScrollView` 承载，因此 `contentContainerStyle` 的 gap 对每一段继续生效；一行紧凑总览由不含原生依赖的 `statistics/dashboardOverview.ts` 生成，避免与首页四格指标重复。
 
 **流式对话**：RN 的 `fetch` 不暴露 `ReadableStream`，`streamingClient.ts` 改用 `XMLHttpRequest`；设置 `onreadystatechange` 会让 RN 启用 `didReceiveNetworkIncrementalData`，`readyState === 3` 时 `responseText` 持续累加。`streamingChat.ts` 负责切 SSE 事件、抽 `delta.content`，并兼容服务端忽略 `stream:true` 时直接返回完整 JSON 的降级。会话按题目上下文绑定并持久化，可恢复历史、停止生成，中断时已生成文字作为一条助手消息保留。
 
@@ -400,7 +401,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 ### 6.11 识别等待控制与题界坐标系
 
-**等待链路**：`App.tsx` 的 `handleCapture()` 为每次云端识别创建一个 `AbortController`，把 `signal` 经 `buildCloudRequestOptions(signal)` → `captureProblemCandidates()` → `cloudClient.requestChatCompletion()` 传到 `fetch`。内部超时定时器与用户取消共用一个 controller：取消时抛 `CloudRequestError('cancelled')`，超时时抛 `CloudRequestError('timeout')`，两者都与普通网络错误区分开。首页在 `isCapturing` 期间每秒刷新「已用时 N 秒 · 上限 M 秒」，并给出「取消识别」；`capturePhase` 区分打开相机、云端识别、快速入库三个阶段，不再让五个录入按钮同时显示「正在识别… / 正在打开…」。
+**等待链路**：`App.tsx` 的 `handleCapture()` 为每次云端识别创建一个 `AbortController`，把 `signal` 经 `buildCloudRequestOptions(signal)` → `captureProblemCandidates()` → `cloudClient.requestChatCompletion()` 传到 `fetch`。内部超时定时器与用户取消共用一个 controller：取消时抛 `CloudRequestError('cancelled')`，超时时抛 `CloudRequestError('timeout')`，两者都与普通网络错误区分开。首页在 `isCapturing` 期间每秒刷新「已用时 N 秒 · 上限 M 秒」，并给出「取消识别」；`capturePhase` 区分打开相机与云端识别两个阶段，主行里的拍照、选照片、手动录入三个入口共用这一份状态，不再各自显示「正在识别… / 正在打开…」。
 
 **单次请求**：`captureProblemCandidates()` 以前在多题请求失败时无条件再发一次单题请求，且两次都用同样的 60 秒上限，超时场景下最坏等待翻倍。现在只有 `response-not-json` / `response-shape-invalid` 这类「服务返回了内容但格式不兼容」才重试一次，且把这次重试的超时压到 20 秒；超时、网络中断、401/403、用户取消都直接保留照片退回手动录入。`IMAGE_PICKER_OPTIONS` 改为长边 1400px、质量 0.7，减少上传体积与视觉模型处理时间。识别上限由 `capturePreferences.ts` 读写 `local_capture_timeout_seconds`（30 / 60 / 120 / 180 秒，默认 60 秒，`local_` 前缀不参与局域网同步），设置页可选，首页与云端请求读同一个值。
 
@@ -414,23 +415,27 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **色板与令牌**：`src/app/theme.ts` 是唯一色值来源。主色 `#6C4CF1`（深 `#5533D8`、浅底 `#F1ECFF`），`BRAND_COLORS` 里的成功 `#10B981`、警示 `#EF5350`、暖橙 `#F59E0B`、信息 `#3B82F6` 是 Logo 与图形填充色；每种语义色配一个浅底，浅底上的文字与统计数字则用加深版前景色 `#0A7353` / `#C93B3B` / `#A1600A` / `#2159C7`，因为亮色直接当小字在浅底上只有 2.0 到 3.3:1 对比度。`__tests__/designSystem.test.ts` 对两套主题的语义文字、正文、次要文字与主按钮文字断言 WCAG AA 4.5:1，并对固定深色的 `DRAWER_COLORS` 抽屉面（正文、弱化文字、状态点、选中行文字）做同样的断言。浅色画布 `#F7F7FC`、墨色文字 `#17142C`、次要文字 `#6A6585`，深色模式另有一套完整 palette（`primary` 为 `#AD99FF`）。间距 4/8/12/16/20/28，圆角 8/12/16/20/pill，字号 11 到 30，卡片与浮层两级阴影（Android 靠 `elevation`）。`src/app/styles.ts` re-export 这些令牌并保留原有 `applicationStyles` 属性名，页面无需改 import。
 
-**组件层**：`src/app/components.tsx` 提供 `BrandLogo`、`ScreenHeader`、`PageHeader`、`StatCard`、`Pill`、`Banner`、`ProgressBar`、`EmptyState`、`QuickAction` 与升级后的 `Card` / `ActionButton` / `ChoiceChip` / `ToggleRow`。`ActionButton` 的 `secondary` 从绿色实心改为白底描边，`tone` 增加 `success` / `ghost`；未显式传 `isDarkMode` 时回落到 `useColorScheme()`。`ChoiceChip` 选中态改为品牌色实心。
+**组件层**：`src/app/components.tsx` 提供 `BrandLogo`、`ScreenHeader`、`PageHeader`、`StatCard`、`Pill`、`Banner`、`ProgressBar`、`EmptyState`、`QuickAction` 与升级后的 `Card` / `ActionButton` / `ChoiceChip` / `ToggleRow`。`ActionButton` 的 `secondary` 从绿色实心改为白底描边，`tone` 增加 `success` / `ghost`；新增 `trailingAccessory?: React.ReactNode`，用 `buttonTrailingAccessory` 的 `marginLeft: 'auto'` 把独立次入口顶到按钮内部右侧，次入口自己响应点击，不连带触发主按钮的 `onPress`；未显式传 `isDarkMode` 时回落到 `useColorScheme()`。`ChoiceChip` 选中态改为品牌色实心。`QuickAction` 仍保留在组件库，但首页快捷录入区移除后已无调用方。
 
-**信息架构**：v0.4.1 时首页为品牌头 + 主录入 CTA + 四格统计（累计错题、今日待练、已掌握、今日复习）+ 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息，权限与云端配置提示收进语义色卡片；v0.6.0 起首页只保留录入与统计，权限、云端配置、版本更新与本机信息统一收进设置页（见 6.14）。识别进度带计时、进度条与取消入口。统计页同样用四格指标卡（累计作答、累计答对、总正确率、涉及题目）承载总数，`AccuracyRow` / `DayRow` 用语义色 pill + `ProgressBar` 展示知识点、难度与最近 14 天正确率，正确率 ≥ 85% 走绿色、60% 到 85% 走品牌紫、低于 60% 走红色；空数据用 `EmptyState`，薄弱点总结与导出结果用 `Banner`/`Card` 语义卡。底部导航从六项改为五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步移到设置页入口，`activeTab === 'synchronization'` 时底部仍高亮「设置」。错题库列表卡改为 pill 标签 + 题干 + 正确答案 + 掌握度摘要。
+**信息架构**：v0.4.1 时首页为品牌头 + 主录入 CTA + 四格统计 + 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息；v0.6.0 起权限、云端配置、版本更新与本机信息统一收进设置页（见 6.14）。统计内容不再单独占一个 tab，全部平铺进首页下半部的 `HomeStatisticsSections`，底部导航从五项收敛为四项（首页 / 错题库 / 复习 / 设置）；`TabKey` 仍含 `synchronization` / `dimensions` 两个二级页，导航定义与摘要 tab 列表集中在 `navigationStructure.ts`，`activeTab === 'synchronization'` 或 `'dimensions'` 时底部仍高亮「设置」。
+
+首页录入主行由 `applicationStyles.captureActionRow` / `captureActionPrimary`（`flex: 2`）/ `captureActionSecondary`（`flex: 1`）排布：左侧主按钮「拍照录入」调用 `onCapture('camera', scope)`，内部右侧的「▧ 选照片」胶囊是 `trailingAccessory`，调用 `onCapture('library', scope)`；右侧 1/3 的「手动录入」调用 `onManualCapture('camera', scope)`。原来的快捷录入区（从相册、手动录入、快速入库、其它录入方式）整块删除，`App.tsx` 的 `handleCapture()` 也去掉 `skipReview` 分支与 `captureAndStoreAllProblems()` 调用，`capturePhase` 不再有 `quick`；底层 `captureAndStoreAllProblems()` 与其单测仍保留，只是当前没有 UI 入口。三个入口共用计时、进度条与取消入口。
+
+首页上半部保留一套四格指标（累计错题、今日待练、已掌握、今日复习），统计区开头用 `describeDashboardOverview()` 输出一行「累计作答 · 答对 · 正确率 · 涉及题目」紧凑总览，不再放第二套四格卡；`AccuracyRow` / `DayRow` 用语义色 pill + `ProgressBar` 展示知识点、难度、学科、学生与最近 14 天正确率，正确率 ≥ 85% 走绿色、60% 到 85% 走品牌紫、低于 60% 走红色；空数据用 `EmptyState`，薄弱点总结与 Markdown 导出结果用 `Banner`/`Card` 语义卡。错题库列表卡改为 pill 标签 + 题干 + 正确答案 + 掌握度摘要。`__tests__/homeInformationArchitecture.test.ts` 锁住四项导航、2:1 主行、三个入口的回调接线、快捷录入区移除、独立统计页删除与紧凑总览文案。
 
 **品牌资源**：`assets/brand/logo.svg` 是矢量源稿（紫色渐变圆角底 + 打开的书 + 绿色对勾徽章 + 黄色星芒）。`scripts/generate_brand_assets.py`（Python 3 + Pillow，4 倍超采样后 LANCZOS 缩小）生成 `logo-1024.png`、`logo-mark-1024.png`、`play-store-512.png`、`adaptive-foreground-432.png`，以及 `mipmap-mdpi` 到 `mipmap-xxxhdpi` 五档 `ic_launcher.png` / `ic_launcher_round.png`（48/72/96/144/192 px）。Android 8.0+ 走 `mipmap-anydpi-v26/` 的 adaptive icon，背景 `@color/ic_launcher_background`（`#6C4CF1`），前景 `drawable/ic_launcher_foreground.xml` 是 108dp viewport 的 vector drawable，图形落在中心 66dp 安全区。`strings.xml` 的 `app_name` 改为「错题工作台」，`styles.xml` 写入品牌 `colorPrimary` / `colorPrimaryDark` / `colorAccent`。App 内的 `BrandLogo` 用纯 View 按 `size` 绘制，不依赖图片资源，也不参与 Metro 打包。
 
-**静态预览**：`docs/ui-preview.html` 用 HTML/CSS 还原首页、错题库、统计、校对、学科与学生档案、设置与更新、局域网同步、学科与学生抽屉、档案图标与配色、更新包待确认十屏与色板；前三个主 tab 屏顶部带只读的「当前划分」摘要条（☰ 打开抽屉），校对屏是 overlay 不带摘要条但带「整批归属」卡，设置屏承载明文 API Key、剪贴板交换与自更新，同步屏展示实时同步状态，抽屉屏用遮罩 + 左侧固定深蓝面板还原含「全部 / 未分类」在内的完整切换列表，档案外观屏展示 emoji 预设、圆形色板与当前预览，更新包待确认屏展示「立即安装 / 稍后再说」卡片。生成脚本会把 `logo-1024.png` 以内嵌 data URI 写进页面，因此预览页是单文件自包含，脱离仓库目录、在预览面板或离线打开都能显示 Logo，无需编译 App。
+**静态预览**：`docs/ui-preview.html` 用 HTML/CSS 还原首页录入主行、错题库、首页 · 统计与导出、校对、学科与学生档案、设置与更新、局域网同步、学科与学生抽屉、档案图标与配色、更新包待确认十屏与色板；第一屏用 2/3 + 1/3 的 `capture-row` 还原录入主行与按钮内右侧「▧ 选照片」胶囊，第三屏是首页滚动后的统计段，去掉了原统计页头与第二套四格指标，改用一行紧凑总览；十个 `tabbar` 都只有四项导航，第三屏高亮「首页」。第一、二、三屏顶部带只读的「当前划分」摘要条（☰ 打开抽屉），校对屏是 overlay 不带摘要条但带「整批归属」卡，设置屏承载明文 API Key、剪贴板交换与自更新，同步屏展示实时同步状态，抽屉屏用遮罩 + 左侧固定深蓝面板还原含「全部 / 未分类」在内的完整切换列表，档案外观屏展示 emoji 预设、圆形色板与当前预览，更新包待确认屏展示「立即安装 / 稍后再说」卡片。生成脚本会把 `logo-1024.png` 以内嵌 data URI 写进页面，因此预览页是单文件自包含，脱离仓库目录、在预览面板或离线打开都能显示 Logo，无需编译 App。
 
 **同步边界**：品牌形状存在三份手工维护的表达——`scripts/generate_brand_assets.py` 的绘制函数与 SVG 字符串、`drawable/ic_launcher_foreground.xml` 的 path、`components.tsx` 的 `BrandLogo`。改形状时三处都要改；`adaptive-foreground-432.png` 只作参考，不参与 Android 构建。
 
 **发布边界**：改完形状先跑生成脚本，确认五档 `mipmap-*` 图标、品牌 PNG、`logo.svg` 和预览页内嵌图一起变更后提交，再在 main 的最新提交上打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，tag 若落后于 main，产出的 APK 会带旧图标。`GET /releases/latest` 只返回非 draft、非 prerelease 的 Release，资产上传完成前可能仍指向上一版；发布后应同时核对 `/releases/latest`、`/releases/tags/{tag}` 与 `releases/download/{tag}/version.json`。
 
-**安全区与状态栏**：Android 15+ / `targetSdk 36` 强制 edge-to-edge，内容默认绘制到状态栏与系统导航栏下面，`android:statusBarColor`、`setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留空间。`Root.tsx` 在 `StartupErrorBoundary` 内放 `SafeAreaProvider`（`initialMetrics={initialWindowMetrics}`、`style=applicationStyles.container`），`App.tsx` 根容器换成 `react-native-safe-area-context` 的 `SafeAreaView` 并显式 `edges={['top','right','bottom','left']}`；`RNCSafeAreaView` 从 `WindowInsets` 施加 padding，顶部让品牌头避开状态栏、底部让五项导航避开系统手势条。`StatusBar barStyle` 按 `useColorScheme()` 在 `light-content` / `dark-content` 间切换，状态栏区域的背景由根容器 `palette.background` 填充。`react-native` 内置 `SafeAreaView` 只在 iOS 生效，Android 上是普通 `View`。`FatalErrorScreen` 不经过 Provider、不 import 第三方原生模块，用 `StatusBar.currentHeight`（Android）做纯 JS 顶部留白，保证原生组件异常时诊断页仍可读。`__tests__/safeAreaLayout.test.ts` 锁住这些边界。
+**安全区与状态栏**：Android 15+ / `targetSdk 36` 强制 edge-to-edge，内容默认绘制到状态栏与系统导航栏下面，`android:statusBarColor`、`setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留空间。`Root.tsx` 在 `StartupErrorBoundary` 内放 `SafeAreaProvider`（`initialMetrics={initialWindowMetrics}`、`style=applicationStyles.container`），`App.tsx` 根容器换成 `react-native-safe-area-context` 的 `SafeAreaView` 并显式 `edges={['top','right','bottom','left']}`；`RNCSafeAreaView` 从 `WindowInsets` 施加 padding，顶部让品牌头避开状态栏、底部让四项导航避开系统手势条。`StatusBar barStyle` 按 `useColorScheme()` 在 `light-content` / `dark-content` 间切换，状态栏区域的背景由根容器 `palette.background` 填充。`react-native` 内置 `SafeAreaView` 只在 iOS 生效，Android 上是普通 `View`。`FatalErrorScreen` 不经过 Provider、不 import 第三方原生模块，用 `StatusBar.currentHeight`（Android）做纯 JS 顶部留白，保证原生组件异常时诊断页仍可读。`__tests__/safeAreaLayout.test.ts` 锁住这些边界。
 
 ### 6.13 学科与学生划分（schema 4 / 5）
 
-**产品口径**：「学生」是多档案 + 当前学生全局切换，不是仅作标签；首页、错题库、复习、统计与 Markdown 导出默认按当前学生隔离，可切到「全部学生」或「未分配学生」。「学科」复用既有 `subject` 档案表而非自由文本，`problem.subject_id` 指向档案 id。两个维度正交，可同时使用。
+**产品口径**：「学生」是多档案 + 当前学生全局切换，不是仅作标签；首页、错题库、复习、首页统计区与 Markdown 导出默认按当前学生隔离，可切到「全部学生」或「未分配学生」。「学科」复用既有 `subject` 档案表而非自由文本，`problem.subject_id` 指向档案 id。两个维度正交，可同时使用。
 
 **schema 4**：`CREATE_TABLE_STATEMENTS` 新增 `student` 表，`problem` 建表语句加入可空的 `subject_id TEXT` / `student_id TEXT`。`COLUMN_MIGRATIONS` 追加两条 `ALTER TABLE problem ADD COLUMN`；`POST_MIGRATION_STATEMENTS` 追加 `index_problem_subject` / `index_problem_student`。`SYNCHRONIZED_TABLE_NAMES` 加入 `student`，`SynchronizedEntityName` 同步扩展，`entityDefinitions.ts` 增加 `student` 定义并把 `problem.fieldColumns` 补上两列。
 
@@ -444,17 +449,17 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **查询改造**：`countProblems(selection?)`、`countDueReviews(now, selection?)`、`getWorkbenchStatistics(selection?)`、`searchProblems({ dimension })`、`listDueReviewProblems(now, limit, selection?)` 统一接 `DimensionSelection`。`review_schedule` / `review_attempt` 本身没有归属列，统计必须 `JOIN problem p`；`searchProblems()`、`listDueReviewProblems()`、`getProblemById()`、`listReviewAttemptDetails()` 用 `LEFT JOIN subject / student` 带出名称给卡片与统计标签。`dashboard.ts` 的 `DashboardSummary` 增加 `bySubject` / `byStudent`，`buildWeakPointStatisticsText()` 只把按知识点、学科、学生、难度、日期聚合的数字发往云端，不上传题干、答案、原图或设备标识。`markdown.ts` 的 `MarkdownGrouping` 增加 `subject` / `student`，`markdownExporter.ts` 把 `dimension` 传给 `searchProblems()`，导出范围与屏幕筛选一致。
 
-**录入链路**：`CaptureCandidateBatch` 增加 `subjectId` / `studentId`，`CaptureOptions.assignment?: DimensionAssignment` 经云端识别、手动录入、云端失败回退、快速入库四条路径透传，`insertSelectedProblem()` 写入 `insertProblem()`。`CaptureReviewScreen` 可按批次改归属，`ProblemDetailScreen` 把 `subjectId` / `studentId` 并入 `EditableProblemFields` 随「保存校对结果」一起写入并同步。
+**录入链路**：`CaptureCandidateBatch` 增加 `subjectId` / `studentId`，`CaptureOptions.assignment?: DimensionAssignment` 经云端识别、手动录入、云端失败回退三条界面路径透传，`insertSelectedProblem()` 写入 `insertProblem()`。不经校对直接入库的 `captureAndStoreAllProblems()` 仍保留在 pipeline 层，但首页删掉「快速入库」后已无调用方。`CaptureReviewScreen` 可按批次改归属，`ProblemDetailScreen` 把 `subjectId` / `studentId` 并入 `EditableProblemFields` 随「保存校对结果」一起写入并同步。
 
 **备份与同步兼容**：`normalizeLegacyBackupRecords()` 的阈值为 schema 5；`problem` 记录按 schema 1 / 2 补 v3 两列（`parent_problem_id = null`、`is_group = 0`）、按 schema 1 / 2 / 3 补 v4 两列（`subject_id = null`、`student_id = DEFAULT_STUDENT_ID`），`student` 记录补三个 v5 外观列、`subject` 记录补两个 v5 外观列（均为 `null`），schema >= 5 原样返回，已有字段不覆盖，checksum 仍按归档内记录的 `schemaVersion` 计算。补齐外观列是必需的：`recordStore.writeRecord()` 遍历 `fieldColumns` 时遇到 `undefined` 会抛出「缺少字段」，`applyIncomingRecords()` 随即将该条记为 rejected。同步协议仍要求两端 `schemaVersion` 一致，v0.6.2（schema 4）与 v0.7.0（schema 5）混用会被 `fetchCapabilities()` 拒绝。
 
-**界面**：`DimensionSummaryBar` 在 `DIMENSION_SUMMARY_TABS = ['home', 'library', 'review', 'statistics']` 顶部显示，overlay 页隐藏。它只读渲染「当前学生 · 当前学科」并提供 ☰ 入口，不再放可点选的维度 chip；`DimensionAssignmentPicker` 供校对页与详情页复用；`DimensionManagementScreen` 从设置页「学科与学生」进入，支持增删改与软删除（软删除保留题目上的归属 id），默认学生只可改名、不可删除；用 `countProblems()` 显示各档案关联题目数；`activeTab === 'dimensions'` 时底部仍高亮「设置」。
+**界面**：`DimensionSummaryBar` 在 `DIMENSION_SUMMARY_TABS = ['home', 'library', 'review']` 顶部显示，overlay 页隐藏；该常量与 `TAB_DEFINITIONS` 一起放在 `navigationStructure.ts`。它只读渲染「当前学生 · 当前学科」并提供 ☰ 入口，不再放可点选的维度 chip；`DimensionAssignmentPicker` 供校对页与详情页复用；`DimensionManagementScreen` 从设置页「学科与学生」进入，支持增删改与软删除（软删除保留题目上的归属 id），默认学生只可改名、不可删除；用 `countProblems()` 显示各档案关联题目数；`activeTab === 'dimensions'` 时底部仍高亮「设置」。
 
 **侧滑抽屉（唯一切换入口）**：参考「家庭成员切换」与「学科抽屉」两张视觉稿，`DimensionSummaryBar` 的 ☰（以及整块点击）打开 `src/app/DimensionDrawer.tsx`。`App.tsx` 用 `isDimensionDrawerVisible` 控制一个 `absoluteFill` + `zIndex/elevation` 覆盖层（不引入 react-navigation、Modal 或手势库），遮罩点击、右上角 ✕ 与 `BackHandler` 三条路径都能关闭；overlay 页可见时不渲染抽屉。抽屉是固定的 `DRAWER_COLORS` 深蓝品牌面，不随明暗主题变化。学生组顺序「全部学生 → 真实档案 → 未分配学生」，学科组顺序「全部学科 → 真实档案 → 未分类学科」；真实档案行是圆形头像 / 带配色的 emoji + 名称，特殊值行用固定字形 `◉` / `∅` 与 `backgroundElevated` 中性底色，两类行共用一个 `DrawerChoiceRow`，选中态一致（学生行浅紫底 + 紫色描边 + 勾选，学科行整行紫色高亮）。末尾 `＋ 新增科目` 调 `handleOpenDimensionManagement()` 复用已有档案划分页，不在抽屉里重复一套 CRUD。点任一行即切换当前学生 / 学科并收起抽屉。
 
 **字段优先与展示层兜底**：`src/feature/dimensions/dimensionAppearance.ts` 是不含原生依赖的纯解析层，`resolveStudentAvatar()` / `resolveSubjectIcon()` 先读档案上的 emoji 与配色字段；`normalizeDimensionEmoji()` 去首尾空白、最多 8 个 Unicode 码点、拒绝控制字符，`normalizeDimensionColor()` 只接受 `DIMENSION_COLOR_CHOICES` 六个加深语义色，同步过来的非法值一律丢弃。字段为空或非法时回退到 `dimensionPresentation.ts` 的按名称映射：`describeStudentAvatar(name)` 取首字并按稳定哈希取底色，`describeSubjectIcon(name)` / `describeSubjectColor(name)` 给九门内置学科与常见名称固定 emoji / 稳定配色、改名后含关键词仍沿用原图标、其余自定义学科按哈希取兜底；`describeDrawerSynchronization()` 产出 `已同步` / `待首次同步` / `仅本机`。同一文件还提供 `buildStudentDrawerChoices()` / `buildSubjectDrawerChoices()`，生成「全部 → 真实档案 → 未分类 / 未分配」的有序选项（含字形、配色、标签），以及 `describeActiveDimensionChoice()` 供只读摘要条把当前 identifier 翻译成中文标签；摘要条与抽屉因此共用一份标签和外观解析。`DIMENSION_COLOR_CHOICES`、`DIMENSION_EMOJI_CHOICES`、`SUBJECT_ICON_BY_NAME`、`CUSTOM_SUBJECT_ICONS` 与九门学科种子统一放在 `dimensionConstants.ts`，不产生模块环。档案页 `DimensionManagementScreen` 用 `TextField` + `ChoiceChip` 预设 emoji + 圆形色板做选择，卡片与表单都显示当前预览，提交时先由 `normalizeDimensionEmoji()` 校验非法输入再落库。`__tests__/dimensionPresentation.test.ts` 锁住兜底的确定性与白色首字对比度，`__tests__/dimensionAppearance.test.ts` 锁住字段优先、非法值回退、白名单与抽屉选项顺序。
 
-**筛选职责边界**：四个主 tab 顶部一律不选择学生与学科，只读摘要条只负责「让当前划分可见」并提供打开抽屉的入口；`ALL_DIMENSIONS_SELECTION` / `UNCLASSIFIED_DIMENSION_SELECTION` 与真实档案一起由抽屉呈现，当前值是特殊项时对应行同样高亮。选项列表与 `describeActiveDimensionChoice()` 是摘要条和抽屉的共同来源，只有一处维护筛选状态。摘要条整块可点是因为 `captureAssignment` 取决于当前划分：录入前既要看得见归属，也要能立刻改。底部 `共 N 道错题` 用 `countProblems()` 不带筛选条件查询，抽屉每次打开重新挂载，`refreshVersion` 变化时也会重算。
+**筛选职责边界**：三个主 tab 顶部一律不选择学生与学科，只读摘要条只负责「让当前划分可见」并提供打开抽屉的入口；`ALL_DIMENSIONS_SELECTION` / `UNCLASSIFIED_DIMENSION_SELECTION` 与真实档案一起由抽屉呈现，当前值是特殊项时对应行同样高亮。选项列表与 `describeActiveDimensionChoice()` 是摘要条和抽屉的共同来源，只有一处维护筛选状态。摘要条整块可点是因为 `captureAssignment` 取决于当前划分：录入前既要看得见归属，也要能立刻改。底部 `共 N 道错题` 用 `countProblems()` 不带筛选条件查询，抽屉每次打开重新挂载，`refreshVersion` 变化时也会重算。
 
 ### 6.14 明文凭据、配置交换与协议 v2
 
@@ -466,7 +471,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **前台循环**：`useRealtimeSynchronization.ts` 挂在 `WorkbenchApp`，`enabled = startupReady`。前台时自动 `startHostSession()` 并创建长时 NSD 扫描（服务列表过滤掉本机），每 `REALTIME_SYNCHRONIZATION_INTERVAL_MILLISECONDS = 10_000` 用 `findPairedPeerService()` 找已配对对端；只有字典序较大的一方发起 `synchronizeWithHost()`，`busyRef` 保证串行。`AppState` 变为非 active 时停服务、停扫描并用 `AbortController` 中止在途请求，回 active 自动恢复。首次配对使 `local_paired_peers` 数量从 0 变 1 时才提升 `pairingVersion` 重启临时服务切到 persistent 模式；常规同步不重启，避免打断对端连接。同步页改为复用 hook 的状态与服务列表，不再各自启停服务或单独扫描。
 
-**界面去重与权限精简**：`HomeScreen` 移除权限提示卡、云端配置引导卡、版本更新整块与本机信息整块，只保留录入与统计；`useAutomaticUpdate()` 的视图状态改传给 `SettingsScreen`，检查 / 下载 / 确认安装 / 稍后再说 / 跳过 / 状态文案统一在设置页，`updateStatus.ts` 提供 `describeAutomaticUpdatePhase()` / `isAutomaticUpdateAvailable()` / `describeAutomaticUpdateBadge()`；下载完成时设置页渲染内联确认卡，`isAutomaticUpdateAvailable()` 隐藏「下载更新包」按钮避免两条路径并存。`PermissionCenter` 用 `permissionVisibility.ts` 的 `selectVisiblePermissionDescriptors()` 过滤 `system-managed` 与 `not-applicable`，平台层 `readPermissionReport()` 仍返回完整报告；`docs/ui-preview.html` 包含设置与更新、局域网同步、学科与学生抽屉、档案图标与配色及更新包待确认屏（当前共十屏），首页去掉版本更新块与可点选的维度 chip，顶部只留只读「当前划分」摘要。
+**界面去重与权限精简**：`HomeScreen` 移除权限提示卡、云端配置引导卡、版本更新整块与本机信息整块，只保留录入与统计；`useAutomaticUpdate()` 的视图状态改传给 `SettingsScreen`，检查 / 下载 / 确认安装 / 稍后再说 / 跳过 / 状态文案统一在设置页，`updateStatus.ts` 提供 `describeAutomaticUpdatePhase()` / `isAutomaticUpdateAvailable()` / `describeAutomaticUpdateBadge()`；下载完成时设置页渲染内联确认卡，`isAutomaticUpdateAvailable()` 隐藏「下载更新包」按钮避免两条路径并存。`PermissionCenter` 用 `permissionVisibility.ts` 的 `selectVisiblePermissionDescriptors()` 过滤 `system-managed` 与 `not-applicable`，平台层 `readPermissionReport()` 仍返回完整报告；`docs/ui-preview.html` 包含设置与更新、局域网同步、学科与学生抽屉、档案图标与配色及更新包待确认屏（当前共十屏），首页去掉版本更新块、可点选的维度 chip 与整个快捷录入区，顶部只留只读「当前划分」摘要；独立统计页删除、统计平铺进首页，底部导航收敛为四项，十个静态预览屏的 tabbar 全部同步。
 
 **回归约束**：`__tests__/providerConfigTransfer.test.ts`（剪贴板格式）、`__tests__/realtimeSynchronization.test.ts`（配对模式、清单解析、发起方选举、code 模式凭已保存配对码免输入重连）、`__tests__/sessionCrypto.test.ts`（长期密钥派生与加密信封）、`__tests__/permissionVisibility.test.ts`（权限过滤）、`__tests__/updateStatus.test.ts`（更新状态徽标）锁住上述边界。
 
@@ -495,15 +500,16 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、重画题界 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算 | 已实现；真机多题试卷校准仍待实拍验证 |
 | P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、失败不再二次请求 | 取消后立即返回，超时不翻倍等待 | 已实现 |
 | Android 首期 | 学科与学生档案划分 | schema 4（`student` 表、`problem.subject_id` / `student_id`）、默认档案与升级回填、同步实体与旧备份兼容 | 旧题归入默认学生，两端同步后档案与归属一致，旧 `.ewbbackup` 可导入 | 已实现 |
-| Android 首期 | 学科与学生侧滑抽屉 | 四个主 tab 只读摘要条 + ☰ 入口、遮罩 + 固定深色面板、含「全部 / 未分类 / 未分配」的完整切换列表、底部同步状态、字段优先的头像与图标 | 点一行即切换当前学生 / 学科，特殊值行同样高亮；主 tab 不再有可点选的维度 chip；不加运行时权限 | 已实现；真机待复核 |
+| Android 首期 | 学科与学生侧滑抽屉 | 三个主 tab 只读摘要条 + ☰ 入口、遮罩 + 固定深色面板、含「全部 / 未分类 / 未分配」的完整切换列表、底部同步状态、字段优先的头像与图标 | 点一行即切换当前学生 / 学科，特殊值行同样高亮；主 tab 不再有可点选的维度 chip；不加运行时权限 | 已实现；真机待复核 |
 | Android 首期 | 可编辑的档案图标与配色 | schema 5 五个新列、固定色板与 emoji 白名单、字段优先解析 + 按名称映射兜底、纳入同步字段与旧备份兼容 | 改名或同名档案图标不变；两端同步后外观一致；schema 4 旧档可导入；两端 schemaVersion 不一致被拒绝 | 已实现；双设备真机待复核 |
-| Android 首期 | 维度筛选、录入归属与分组统计 | 侧滑抽屉统一切换、四个主 tab 只读摘要、批次/逐题归属、按学科/学生分组统计与 Markdown 导出 | 切换当前学生后首页统计、错题库、复习队列、统计与导出范围同步收敛 | 已实现 |
-| Android 首期 | 产品级界面与品牌 | 设计令牌、组件库、首页与统计页信息架构、五项底部导航、语义状态卡与正确率进度条 | 深浅色两套色板，typecheck / lint / 测试通过，静态预览页与 App 五个 tab 视觉一致 | 已实现 |
+| Android 首期 | 维度筛选、录入归属与分组统计 | 侧滑抽屉统一切换、三个主 tab 只读摘要、批次/逐题归属、按学科/学生分组统计与 Markdown 导出 | 切换当前学生后首页统计、错题库、复习队列、统计与导出范围同步收敛 | 已实现 |
+| Android 首期 | 产品级界面与品牌 | 设计令牌、组件库、首页合并统计后的信息架构、四项底部导航、语义状态卡与正确率进度条 | 深浅色两套色板，typecheck / lint / 测试通过，静态预览页与 App 四个 tab 视觉一致 | 已实现 |
 | Android 首期 | Android edge-to-edge 安全区 | `SafeAreaProvider` + `RNCSafeAreaView` 处理上下左右 inset，状态栏图标配色跟随主题，诊断页纯 JS 兜底 | Android 15+ 真机品牌头不被状态栏遮挡，底部导航避开系统手势条 | 已实现；真机待复核 |
 | Android 首期 | App Logo 与启动图标 | 矢量源稿、五档密度 PNG、adaptive icon、中文应用名 | 启动器显示新图标，覆盖升级保留本地数据 | 已实现；真机图标显示待确认 |
 | Android 首期 | 大模型配置明文与剪贴板交换 | API Key 明文回填、纯格式层校验、系统剪贴板导出导入 | 导出 JSON 含明文 Key，非法格式 / 版本 / 非 HTTPS 被拒绝 | 已实现 |
 | Android 首期 | 一次配对与前台实时同步 | 协议 v2、长期密钥、前台 10 秒循环、字典序发起方选举、进后台暂停 | 配对一次后两端前台自动收敛，无需再次输入配对码 | 已实现；双设备真机待复核 |
-| Android 首期 | 各 tab 功能去重与权限精简 | 首页只留录入与统计，更新入口收进设置页，权限中心隐藏系统托管项 | 首页不再有权限 / 配置 / 更新卡，权限页只列可操作状态 | 已实现 |
+| Android 首期 | 各 tab 功能去重与权限精简 | 首页承载录入、四格指标与统计导出，更新入口收进设置页，权限中心隐藏系统托管项 | 首页不再有权限 / 配置 / 更新卡，权限页只列可操作状态 | 已实现 |
+| Android 首期 | 首页与统计合并、录入主行重做 | 统计全部平铺进首页下半部、删除独立统计 tab、底部四项；拍照 2/3（内部右侧「选照片」）+ 手动录入 1/3，删除整个快捷录入区与快速入库 UI 入口；统计区只留一行紧凑总览 | 四项导航且不含 `statistics`；三个录入入口各自接对回调；首页只有一套四格指标；旧统计页文件已删除；回归测试锁住 2:1 比例与总览文案 | 已实现 |
 | P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX | 已实现 |
 | P1 | 同步前 SQLite 自动快照 | 每次同步前本机快照 | 同步异常可回滚 | 未实现；改用设置页手动导出备份 |
 | P1 | 二维码配对、手动 IP 降级 | 发现失败时的备用路径 | 隔离网络下也能配对 | 未实现；见 6.4.1 |

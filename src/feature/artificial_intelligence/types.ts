@@ -98,7 +98,7 @@ export interface VariationGenerationInput {
   count: number;
 }
 
-/** 统计页薄弱点总结：只把聚合后的数字发往云端，不上传原题或图片。 */
+/** 首页统计区的薄弱点总结：只把聚合后的数字发往云端，不上传原题或图片。 */
 export interface WeakPointSummaryInput {
   statisticsText: string;
 }

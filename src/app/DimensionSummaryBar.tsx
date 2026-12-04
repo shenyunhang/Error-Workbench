@@ -11,7 +11,7 @@ import { useDimensions } from './DimensionContext';
 import { FONT_SIZE, RADIUS, SPACING } from './theme';
 
 /**
- * 四个主 tab 顶部只显示「当前划分」的只读摘要，不再在这里选择学生与学科。
+ * 三个主 tab 顶部只显示「当前划分」的只读摘要，不再在这里选择学生与学科。
  * 切换统一交给侧滑抽屉；标签由抽屉的同一份选项列表生成，两处不会写出不同文案。
  * 整块可点：录入归属取决于当前划分，用户既要看得见也要能立刻改。
  */

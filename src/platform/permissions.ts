@@ -217,7 +217,7 @@ export async function readPermissionReport(): Promise<PermissionReport> {
     buildDescriptor(
       'camera',
       '相机',
-      '拍照录入错题',
+      '拍照录入与手动录入',
       'system-managed',
       '本应用没有声明相机权限，拍照通过系统相机应用完成，无需授权。若系统相机被禁用，请检查系统相机应用本身。',
     ),

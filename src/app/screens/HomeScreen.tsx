@@ -1,14 +1,10 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { getWorkbenchStatistics } from '../../data/database/repository';
 import type {
   CaptureScope,
   CaptureSource,
 } from '../../feature/capture/capturePipeline';
-import {
-  inspectCloudConfiguration,
-  type CloudConfigurationStatus,
-} from '../../feature/artificial_intelligence/cloudConfiguration';
 import { readCaptureTimeoutSeconds } from '../../feature/settings/capturePreferences';
 import { useDimensions } from '../DimensionContext';
 import {
@@ -18,27 +14,23 @@ import {
   ChoiceChip,
   Pill,
   ProgressBar,
-  QuickAction,
   ScreenHeader,
   SectionTitle,
   StatCard,
   usePalette,
 } from '../components';
 import { applicationStyles } from '../styles';
+import HomeStatisticsSections from './HomeStatisticsSections';
 
 interface HomeScreenProps {
   isDarkMode: boolean;
   isCapturing: boolean;
   captureElapsedSeconds: number;
-  capturePhase: 'idle' | 'camera' | 'cloud' | 'quick';
+  capturePhase: 'idle' | 'camera' | 'cloud';
   canCancelCapture: boolean;
   onCancelCapture: () => void;
   refreshVersion: number;
-  onCapture: (
-    source: CaptureSource,
-    skipReview: boolean,
-    scope: CaptureScope,
-  ) => void;
+  onCapture: (source: CaptureSource, scope: CaptureScope) => void;
   onMessage: (message: string) => void;
   onManualCapture: (source: CaptureSource, scope: CaptureScope) => void;
 }
@@ -50,14 +42,9 @@ interface Statistics {
   masteryDistribution: number[];
 }
 
-function describeCapturePhase(
-  phase: 'idle' | 'camera' | 'cloud' | 'quick',
-): string {
+function describeCapturePhase(phase: 'idle' | 'camera' | 'cloud'): string {
   if (phase === 'camera') {
     return '正在打开相机…';
-  }
-  if (phase === 'quick') {
-    return '正在识别并直接入库…';
   }
   return '正在调用云端模型分割并识别题目…';
 }
@@ -79,11 +66,7 @@ export default function HomeScreen({
   const [captureScope, setCaptureScope] =
     useState<CaptureScope>('incorrect-only');
   const [statistics, setStatistics] = useState<Statistics | null>(null);
-  const [cloudStatus, setCloudStatus] =
-    useState<CloudConfigurationStatus | null>(null);
   const [captureTimeoutSeconds, setCaptureTimeoutSeconds] = useState(60);
-  const [areMoreCaptureOptionsExpanded, setAreMoreCaptureOptionsExpanded] =
-    useState(false);
 
   const refresh = useCallback(() => {
     try {
@@ -98,27 +81,16 @@ export default function HomeScreen({
     refresh();
   }, [refresh, refreshVersion, profilesVersion]);
 
-  // 云端配置状态只用于录入文案；配置本身与权限、更新状态统一在设置 tab 展示。
-  useEffect(() => {
-    let isMounted = true;
-    inspectCloudConfiguration()
-      .then(status => {
-        if (isMounted) {
-          setCloudStatus(status);
-        }
-      })
-      .catch(() => undefined);
-    return () => {
-      isMounted = false;
-    };
-  }, [refreshVersion]);
-
-  const isCloudConfigured = cloudStatus?.isReady !== false;
   const masteredCount = statistics?.masteryDistribution[5] ?? 0;
   const captureProgress =
     captureTimeoutSeconds > 0
       ? captureElapsedSeconds / captureTimeoutSeconds
       : 0;
+  // 主按钮在浅色下是品牌紫实心 + 白字，深色下是亮紫实心 + 墨色字，次入口要跟着换。
+  const accessoryForeground = isDarkMode ? '#17142C' : '#FFFFFF';
+  const accessoryBackground = isDarkMode
+    ? 'rgba(23,20,44,0.12)'
+    : 'rgba(255,255,255,0.20)';
 
   return (
     <ScrollView
@@ -131,16 +103,60 @@ export default function HomeScreen({
         isDarkMode={isDarkMode}
       />
 
-      <ActionButton
-        label="拍照录入错题"
-        icon="◉"
-        size="large"
-        onPress={() => onCapture('camera', false, captureScope)}
-        disabled={isCapturing}
-        isDarkMode={isDarkMode}
-      />
+      {/*
+        录入主行：拍照 2/3、手动录入 1/3。「选照片」是主按钮内部右侧的独立次入口，
+        点击只走相册识别，不会连带触发外层的拍照 onPress。
+      */}
+      <View style={applicationStyles.captureActionRow}>
+        <ActionButton
+          label="拍照录入"
+          icon="◉"
+          size="large"
+          style={applicationStyles.captureActionPrimary}
+          onPress={() => onCapture('camera', captureScope)}
+          disabled={isCapturing}
+          isDarkMode={isDarkMode}
+          trailingAccessory={
+            <TouchableOpacity
+              style={[
+                applicationStyles.capturePhotoAccessory,
+                { backgroundColor: accessoryBackground },
+              ]}
+              onPress={() => onCapture('library', captureScope)}
+              disabled={isCapturing}
+              activeOpacity={0.75}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="从相册选择照片录入">
+              <Text
+                style={[
+                  applicationStyles.capturePhotoAccessoryIcon,
+                  { color: accessoryForeground },
+                ]}>
+                ▧
+              </Text>
+              <Text
+                style={[
+                  applicationStyles.capturePhotoAccessoryLabel,
+                  { color: accessoryForeground },
+                ]}>
+                选照片
+              </Text>
+            </TouchableOpacity>
+          }
+        />
+        <ActionButton
+          label="手动录入"
+          size="large"
+          tone="secondary"
+          style={applicationStyles.captureActionSecondary}
+          onPress={() => onManualCapture('camera', captureScope)}
+          disabled={isCapturing}
+          isDarkMode={isDarkMode}
+        />
+      </View>
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-        支持拍照 / 相册 · 整页多题按最小判分单位拆分 · 校对后入库
+        拍照 / 选照片走云端拆分并校对后入库；手动录入不调用模型，拍照后自己填题目，照片会保留在校对页。整页多题按最小判分单位拆分。
       </Text>
 
       <View style={applicationStyles.statsGrid}>
@@ -207,12 +223,10 @@ export default function HomeScreen({
           </View>
           <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
             {`已用时 ${captureElapsedSeconds} 秒${
-              capturePhase === 'cloud' || capturePhase === 'quick'
-                ? ` · 上限 ${captureTimeoutSeconds} 秒`
-                : ''
+              capturePhase === 'cloud' ? ` · 上限 ${captureTimeoutSeconds} 秒` : ''
             }`}
           </Text>
-          {capturePhase === 'cloud' || capturePhase === 'quick' ? (
+          {capturePhase === 'cloud' ? (
             <ProgressBar
               progress={captureProgress}
               tone="primary"
@@ -234,66 +248,15 @@ export default function HomeScreen({
         </Card>
       ) : null}
 
-      <SectionTitle isDarkMode={isDarkMode}>快捷录入</SectionTitle>
-      <View style={applicationStyles.chipRow}>
-        <QuickAction
-          icon="▧"
-          label="从相册"
-          onPress={() => onCapture('library', false, captureScope)}
-          tone="info"
-          isDarkMode={isDarkMode}
-        />
-        <QuickAction
-          icon="✎"
-          label="手动录入"
-          onPress={() => onManualCapture('camera', captureScope)}
-          tone="success"
-          isDarkMode={isDarkMode}
-        />
-        <QuickAction
-          icon="⚡"
-          label="快速入库"
-          onPress={() => onCapture('camera', true, captureScope)}
-          tone="primary"
-          isDarkMode={isDarkMode}
-        />
-      </View>
-      <ActionButton
-        label={
-          areMoreCaptureOptionsExpanded ? '收起其它录入方式' : '其它录入方式'
-        }
-        onPress={() =>
-          setAreMoreCaptureOptionsExpanded(current => !current)
-        }
-        tone="ghost"
-        size="small"
-        isDarkMode={isDarkMode}
-      />
-      {areMoreCaptureOptionsExpanded ? (
-        <Card isDarkMode={isDarkMode} compact>
-          <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-            手动录入不调用云端模型，照片保留在校对页；{isCloudConfigured ? '' : '云端未配置时点「拍照录入错题」也会自动进入手动模式。'}
-          </Text>
-          <ActionButton
-            label="拍照后手动填写题目"
-            onPress={() => onManualCapture('camera', captureScope)}
-            disabled={isCapturing}
-            tone="secondary"
-            isDarkMode={isDarkMode}
-          />
-          <ActionButton
-            label="从相册选图后手动填写题目"
-            onPress={() => onManualCapture('library', captureScope)}
-            disabled={isCapturing}
-            tone="secondary"
-            isDarkMode={isDarkMode}
-          />
-        </Card>
-      ) : null}
-
       <Banner tone="neutral" icon="⌂" isDarkMode={isDarkMode}>
-        题目原图会发送给你配置的云端模型；已入库的错题、复习记录与解析保存在本机，可离线查阅。局域网同步与本机备份都不经过任何服务器。
+        题目原图会发送给你配置的云端模型；已入库的错题、复习记录与解析保存在本机，可离线查阅。局域网同步与本机备份都不经过任何服务器。权限、云端配置、版本更新统一收在「设置」。
       </Banner>
+
+      <HomeStatisticsSections
+        isDarkMode={isDarkMode}
+        refreshVersion={refreshVersion}
+        onMessage={onMessage}
+      />
     </ScrollView>
   );
 }

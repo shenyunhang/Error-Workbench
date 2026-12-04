@@ -10,7 +10,6 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { initializeDatabase } from '../data/database/migrations';
 import {
-  captureAndStoreAllProblems,
   captureManualProblemCandidates,
   captureProblemCandidates,
   type CaptureCandidateBatch,
@@ -34,35 +33,13 @@ import LibraryScreen from './screens/LibraryScreen';
 import ProblemDetailScreen from './screens/ProblemDetailScreen';
 import ReviewScreen from './screens/ReviewScreen';
 import SettingsScreen from './screens/SettingsScreen';
-import StatisticsScreen from './screens/StatisticsScreen';
 import SynchronizationScreen from './screens/SynchronizationScreen';
+import {
+  DIMENSION_SUMMARY_TABS,
+  TAB_DEFINITIONS,
+  type TabKey,
+} from './navigationStructure';
 import { applicationStyles } from './styles';
-
-type TabKey =
-  | 'home'
-  | 'library'
-  | 'review'
-  | 'statistics'
-  | 'synchronization'
-  | 'dimensions'
-  | 'settings';
-
-/** 手机端保持五个常规 tab；局域网同步收进设置页，避免六项挤压。 */
-const TAB_DEFINITIONS: Array<{ key: TabKey; icon: string; label: string }> = [
-  { key: 'home', icon: '⌂', label: '首页' },
-  { key: 'library', icon: '▤', label: '错题库' },
-  { key: 'review', icon: '↻', label: '复习' },
-  { key: 'statistics', icon: '▥', label: '统计' },
-  { key: 'settings', icon: '⚙', label: '设置' },
-];
-
-/** 这四个 tab 的数据按当前学生 / 学科划分，顶部只显示只读摘要，切换统一在侧滑抽屉。 */
-const DIMENSION_SUMMARY_TABS: readonly TabKey[] = [
-  'home',
-  'library',
-  'review',
-  'statistics',
-];
 
 interface ActiveConversation {
   problemIdentifier: string;
@@ -86,7 +63,7 @@ export default function WorkbenchApp() {
   const [captureElapsedSeconds, setCaptureElapsedSeconds] = useState(0);
   const [canCancelCapture, setCanCancelCapture] = useState(false);
   const [capturePhase, setCapturePhase] = useState<
-    'idle' | 'camera' | 'cloud' | 'quick'
+    'idle' | 'camera' | 'cloud'
   >('idle');
   const captureControllerRef = useRef<AbortController | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -154,11 +131,7 @@ export default function WorkbenchApp() {
   }, []);
 
   const handleCapture = useCallback(
-    async (
-      source: CaptureSource,
-      skipReview: boolean,
-      scope: CaptureScope,
-    ) => {
+    async (source: CaptureSource, scope: CaptureScope) => {
       setIsCapturing(true);
       setCapturePhase('camera');
       const controller = new AbortController();
@@ -167,24 +140,6 @@ export default function WorkbenchApp() {
       try {
         // 配置检查放在打开相机之前：没配置时不再让用户白拍一张。
         const cloudStatus = await inspectCloudConfiguration();
-        if (skipReview) {
-          if (!cloudStatus.isReady) {
-            setMessage(`快速录入需要云端模型：${cloudStatus.message}`);
-            setActiveTab('settings');
-            return;
-          }
-          setCapturePhase('quick');
-          setMessage('正在识别并直接入库…');
-          const result = await captureAndStoreAllProblems(
-            source,
-            scope,
-            controller.signal,
-            dimensions.captureAssignment,
-          );
-          setMessage(`已直接录入 ${result.problemIdentifiers.length} 道题`);
-          notifyDataChanged();
-          return;
-        }
         if (!cloudStatus.isReady) {
           setCanCancelCapture(false);
           setMessage('正在打开相机…将进入手动录入（照片会保留）');
@@ -215,7 +170,7 @@ export default function WorkbenchApp() {
         setIsCapturing(false);
       }
     },
-    [notifyDataChanged, dimensions.captureAssignment],
+    [dimensions.captureAssignment],
   );
 
   const handleManualCapture = useCallback(
@@ -339,14 +294,6 @@ export default function WorkbenchApp() {
             onDataChanged={notifyDataChanged}
             onMessage={setMessage}
             onOpenDetail={handleOpenDetail}
-          />
-        );
-      case 'statistics':
-        return (
-          <StatisticsScreen
-            isDarkMode={isDarkMode}
-            refreshVersion={refreshVersion}
-            onMessage={setMessage}
           />
         );
       case 'synchronization':

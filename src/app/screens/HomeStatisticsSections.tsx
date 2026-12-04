@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { listReviewAttemptDetails } from '../../data/database/repository';
 import { buildCloudRequestOptions } from '../../feature/artificial_intelligence/cloudConfiguration';
 import { cloudClient } from '../../feature/artificial_intelligence/cloudClient';
@@ -17,24 +17,23 @@ import {
   type AccuracyBucket,
   type DashboardSummary,
 } from '../../feature/statistics/dashboard';
+import { describeDashboardOverview } from '../../feature/statistics/dashboardOverview';
 import {
   ActionButton,
   Banner,
   Card,
   ChoiceChip,
   EmptyState,
-  PageHeader,
   Pill,
   ProgressBar,
   SectionTitle,
-  StatCard,
   ToggleRow,
   usePalette,
 } from '../components';
 import { useDimensions } from '../DimensionContext';
 import { applicationStyles } from '../styles';
 
-interface StatisticsScreenProps {
+interface HomeStatisticsSectionsProps {
   isDarkMode: boolean;
   refreshVersion: number;
   onMessage: (message: string) => void;
@@ -133,11 +132,15 @@ function DayRow({
   );
 }
 
-export default function StatisticsScreen({
+/**
+ * 统计与导出的全部内容平铺在首页下半部；返回 Fragment，让首页的 ScrollView
+ * contentContainerStyle gap 继续对每一段生效。
+ */
+export default function HomeStatisticsSections({
   isDarkMode,
   refreshVersion,
   onMessage,
-}: StatisticsScreenProps) {
+}: HomeStatisticsSectionsProps) {
   const palette = usePalette(isDarkMode);
   const { selection, profilesVersion } = useDimensions();
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
@@ -218,51 +221,27 @@ export default function StatisticsScreen({
   }, [grouping, includeAnswers, includeImages, onMessage, selection]);
 
   return (
-    <ScrollView
-      style={[applicationStyles.container, { backgroundColor: palette.background }]}
-      contentContainerStyle={applicationStyles.content}>
-      <PageHeader
-        title="统计与导出"
-        subtitle="数据来自本机 review_attempt，不依赖云端服务"
+    <>
+      <SectionTitle
         isDarkMode={isDarkMode}
-      />
-
-      <View style={applicationStyles.statsGrid}>
-        <StatCard
-          label="累计作答"
-          value={dashboard === null ? '—' : dashboard.totalAttempts}
-          unit="次"
-          icon="▤"
-          tone="primary"
-          isDarkMode={isDarkMode}
-        />
-        <StatCard
-          label="累计答对"
-          value={dashboard === null ? '—' : dashboard.correctAttempts}
-          unit="次"
-          icon="✓"
-          tone="success"
-          isDarkMode={isDarkMode}
-        />
-        <StatCard
-          label="总正确率"
-          value={
-            dashboard === null ? '—' : Math.round(dashboard.accuracy * 100)
-          }
-          unit="%"
-          icon="◎"
-          tone="info"
-          isDarkMode={isDarkMode}
-        />
-        <StatCard
-          label="涉及题目"
-          value={dashboard === null ? '—' : dashboard.distinctProblemCount}
-          unit="道"
-          icon="▥"
-          tone="warning"
-          isDarkMode={isDarkMode}
-        />
-      </View>
+        trailing={
+          <Pill label="本机复习记录" tone="neutral" isDarkMode={isDarkMode} />
+        }>
+        统计与导出
+      </SectionTitle>
+      <Card isDarkMode={isDarkMode} compact>
+        <Text
+          style={[
+            applicationStyles.note,
+            applicationStyles.homeStatisticsOverview,
+            { color: palette.text },
+          ]}>
+          {describeDashboardOverview(dashboard)}
+        </Text>
+        <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
+          数据来自本机 review_attempt，不依赖云端服务；分组正确率与 Markdown 导出范围都跟随顶部「当前划分」。
+        </Text>
+      </Card>
 
       <SectionTitle
         isDarkMode={isDarkMode}
@@ -468,6 +447,6 @@ export default function StatisticsScreen({
           {localMessage}
         </Banner>
       ) : null}
-    </ScrollView>
+    </>
   );
 }

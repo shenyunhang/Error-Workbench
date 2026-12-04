@@ -101,7 +101,7 @@ export interface CaptureCandidateBatch {
 }
 
 export interface CaptureOptions {
-  /** 云端识别失败时是否保留照片并退回手动录入。快速入库入口应关闭。 */
+  /** 云端识别失败时是否保留照片并退回手动录入。不经校对直接入库的调用方应关闭。 */
   allowManualFallback?: boolean;
   scope?: CaptureScope;
   /** 首页「取消识别」用的中止信号，取消后不再发起第二次请求。 */
