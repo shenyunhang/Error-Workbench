@@ -1,5 +1,6 @@
 package cn.example.errorworkbench
 
+import android.content.Intent
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -19,4 +20,13 @@ class MainActivity : ReactActivity() {
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+
+  /**
+   * singleTask 下点复习提醒通知会走 onNewIntent；替换当前 intent，JS 回到前台时
+   * 通过 ReviewReminder.consumeLaunchTarget() 读到「打开复习页」的目标。
+   */
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+  }
 }
