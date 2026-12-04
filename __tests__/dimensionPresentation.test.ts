@@ -1,6 +1,5 @@
 import {
   describeDrawerProblemCount,
-  describeDrawerSelectionHint,
   describeDrawerSynchronization,
   describeStudentAvatar,
   describeStudentDisplayName,
@@ -8,11 +7,7 @@ import {
   describeSubjectIcon,
   STUDENT_AVATAR_COLORS,
 } from '../src/feature/dimensions/dimensionPresentation';
-import {
-  ALL_DIMENSIONS_SELECTION,
-  DEFAULT_SUBJECT_SEEDS,
-  UNCLASSIFIED_DIMENSION_SELECTION,
-} from '../src/feature/dimensions/dimensionConstants';
+import { DEFAULT_SUBJECT_SEEDS } from '../src/feature/dimensions/dimensionConstants';
 
 function relativeLuminance(hexColor: string): number {
   const channels = [1, 3, 5].map(offset =>
@@ -126,18 +121,4 @@ describe('抽屉底部状态', () => {
     expect(describeDrawerProblemCount(3.7)).toBe('共 3 道错题');
   });
 
-  test('特殊筛选值给出提示，真实档案 id 不需要提示', () => {
-    expect(
-      describeDrawerSelectionHint(ALL_DIMENSIONS_SELECTION, '全部学科'),
-    ).toBe('当前：全部学科');
-    expect(
-      describeDrawerSelectionHint(
-        UNCLASSIFIED_DIMENSION_SELECTION,
-        '全部学科',
-      ),
-    ).toBe('当前：未分类 / 未分配');
-    expect(describeDrawerSelectionHint('default-subject-chinese', '全部学科')).toBe(
-      null,
-    );
-  });
 });

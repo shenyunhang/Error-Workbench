@@ -1,15 +1,24 @@
 import {
+  buildStudentDrawerChoices,
+  buildSubjectDrawerChoices,
+  describeActiveDimensionChoice,
   DIMENSION_COLOR_CHOICES,
   DIMENSION_EMOJI_CHOICES,
+  DRAWER_ALL_STUDENT_LABEL,
+  DRAWER_ALL_SUBJECT_LABEL,
   normalizeDimensionColor,
   normalizeDimensionEmoji,
   resolveStudentAvatar,
   resolveSubjectIcon,
 } from '../src/feature/dimensions/dimensionAppearance';
 import {
+  ALL_DIMENSIONS_SELECTION,
   DEFAULT_STUDENT_AVATAR_COLOR,
   DEFAULT_STUDENT_AVATAR_EMOJI,
   DEFAULT_SUBJECT_SEEDS,
+  UNCLASSIFIED_DIMENSION_SELECTION,
+  UNCLASSIFIED_STUDENT_LABEL,
+  UNCLASSIFIED_SUBJECT_LABEL,
 } from '../src/feature/dimensions/dimensionConstants';
 import {
   describeStudentAvatar,
@@ -140,5 +149,132 @@ describe('字段优先、按名称映射兜底', () => {
       iconColor: '#000000',
     });
     expect(DIMENSION_COLOR_CHOICES).toContain(icon.backgroundColor);
+  });
+});
+
+const STUDENT_PROFILES = [
+  {
+    id: 'student-a',
+    name: '小满',
+    grade: '五年级',
+    avatarEmoji: '🐱',
+    avatarColor: '#C93B3B',
+  },
+  {
+    id: 'student-b',
+    name: '小禾',
+    grade: null,
+    avatarEmoji: null,
+    avatarColor: null,
+  },
+];
+
+const SUBJECT_PROFILES = [
+  {
+    id: 'subject-a',
+    name: '数学',
+    iconEmoji: '🧮',
+    iconColor: '#0A7353',
+  },
+  {
+    id: 'subject-b',
+    name: '语文',
+    iconEmoji: null,
+    iconColor: null,
+  },
+];
+
+describe('抽屉是学生与学科的唯一切换器', () => {
+  test('学生组顺序为「全部 → 真实档案 → 未分配」，特殊值也有行', () => {
+    const choices = buildStudentDrawerChoices(STUDENT_PROFILES);
+    expect(choices.map(choice => choice.identifier)).toEqual([
+      ALL_DIMENSIONS_SELECTION,
+      'student-a',
+      'student-b',
+      UNCLASSIFIED_DIMENSION_SELECTION,
+    ]);
+    expect(choices[0].label).toBe(DRAWER_ALL_STUDENT_LABEL);
+    expect(choices[3].label).toBe(UNCLASSIFIED_STUDENT_LABEL);
+    expect(choices[0].isSpecial).toBe(true);
+    expect(choices[1].isSpecial).toBe(false);
+    expect(choices[0].backgroundColor).toBeNull();
+    expect(choices[3].backgroundColor).toBeNull();
+    expect(choices.every(choice => choice.glyph.length > 0)).toBe(true);
+  });
+
+  test('学科组顺序为「全部 → 真实档案 → 未分类」，特殊值也有行', () => {
+    const choices = buildSubjectDrawerChoices(SUBJECT_PROFILES);
+    expect(choices.map(choice => choice.identifier)).toEqual([
+      ALL_DIMENSIONS_SELECTION,
+      'subject-a',
+      'subject-b',
+      UNCLASSIFIED_DIMENSION_SELECTION,
+    ]);
+    expect(choices[0].label).toBe(DRAWER_ALL_SUBJECT_LABEL);
+    expect(choices[3].label).toBe(UNCLASSIFIED_SUBJECT_LABEL);
+  });
+
+  test('一个档案都没有时仍保留两个特殊值行', () => {
+    expect(buildStudentDrawerChoices([])).toHaveLength(2);
+    expect(buildSubjectDrawerChoices([])).toHaveLength(2);
+  });
+
+  test('真实档案行沿用字段优先解析，学生行带年级', () => {
+    const [studentChoices, subjectChoices] = [
+      buildStudentDrawerChoices(STUDENT_PROFILES),
+      buildSubjectDrawerChoices(SUBJECT_PROFILES),
+    ];
+    expect(studentChoices[1]).toMatchObject({
+      label: '小满 · 五年级',
+      glyph: '🐱',
+      backgroundColor: '#C93B3B',
+    });
+    expect(subjectChoices[1]).toMatchObject({
+      label: '数学',
+      glyph: '🧮',
+      backgroundColor: '#0A7353',
+    });
+    expect(studentChoices[2].glyph).toBe(
+      resolveStudentAvatar({ name: '小禾', avatarEmoji: null, avatarColor: null })
+        .glyph,
+    );
+    expect(DIMENSION_COLOR_CHOICES).toContain(
+      subjectChoices[2].backgroundColor,
+    );
+  });
+
+  test('摘要条与抽屉复用同一份标签，未知 id 回落到「全部」', () => {
+    const choices = buildStudentDrawerChoices(STUDENT_PROFILES);
+    expect(
+      describeActiveDimensionChoice(choices, ALL_DIMENSIONS_SELECTION),
+    ).toBe(DRAWER_ALL_STUDENT_LABEL);
+    expect(describeActiveDimensionChoice(choices, 'student-a')).toBe(
+      '小满 · 五年级',
+    );
+    expect(
+      describeActiveDimensionChoice(choices, UNCLASSIFIED_DIMENSION_SELECTION),
+    ).toBe(UNCLASSIFIED_STUDENT_LABEL);
+    expect(describeActiveDimensionChoice(choices, 'deleted-student')).toBe(
+      DRAWER_ALL_STUDENT_LABEL,
+    );
+    expect(
+      describeActiveDimensionChoice(
+        buildSubjectDrawerChoices([]),
+        'deleted-subject',
+      ),
+    ).toBe(DRAWER_ALL_SUBJECT_LABEL);
+  });
+
+  test('特殊值的 identifier 就是筛选协议里的常量，可直接写入本机设置', () => {
+    const studentChoices = buildStudentDrawerChoices([]);
+    const subjectChoices = buildSubjectDrawerChoices([]);
+    expect(studentChoices.map(choice => choice.identifier)).toEqual([
+      '__all__',
+      '__unclassified__',
+    ]);
+    expect(subjectChoices.map(choice => choice.identifier)).toEqual([
+      '__all__',
+      '__unclassified__',
+    ]);
   });
 });

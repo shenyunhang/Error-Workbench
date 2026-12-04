@@ -1,14 +1,21 @@
 /**
- * 档案外观的「字段优先」解析层：不 import React Native / SQLite，可在 Jest 中直接测试。
- * v0.7.0 起 emoji 与颜色是数据库字段，会随局域网同步与备份一起走；字段为空或
- * 值不合法时回退到 dimensionPresentation.ts 的按名称映射，旧库升级不会白屏。
+ * 档案外观与抽屉选项的纯解析层：不 import React Native / SQLite，可在 Jest 中直接测试。
+ * emoji 与颜色是数据库字段，会随局域网同步与备份一起走；字段为空或值不合法时
+ * 回退到 dimensionPresentation.ts 的按名称映射，旧库升级不会白屏。
+ * 侧滑抽屉是学生 / 学科的唯一切换入口，连「全部」「未分类 / 未分配」也在这里，
+ * 所以选项列表同样由本文件统一生成，摘要条与抽屉不会各维护一套标签。
  */
 import {
+  ALL_DIMENSIONS_SELECTION,
   DIMENSION_COLOR_CHOICES,
   DIMENSION_EMOJI_CHOICES,
+  UNCLASSIFIED_DIMENSION_SELECTION,
+  UNCLASSIFIED_STUDENT_LABEL,
+  UNCLASSIFIED_SUBJECT_LABEL,
 } from './dimensionConstants';
 import {
   describeStudentAvatar,
+  describeStudentDisplayName,
   describeSubjectColor,
   describeSubjectIcon,
   type StudentAvatarPresentation,
@@ -95,4 +102,123 @@ export function resolveSubjectIcon(
       normalizeDimensionColor(fields.iconColor) ??
       describeSubjectColor(fields.name),
   };
+}
+
+export const DRAWER_ALL_STUDENT_LABEL = '全部学生';
+export const DRAWER_ALL_SUBJECT_LABEL = '全部学科';
+const DRAWER_ALL_CHOICE_GLYPH = '◉';
+const DRAWER_UNCLASSIFIED_CHOICE_GLYPH = '∅';
+
+export interface DrawerStudentProfile {
+  id: string;
+  name: string;
+  grade: string | null;
+  avatarEmoji: string | null;
+  avatarColor: string | null;
+}
+
+export interface DrawerSubjectProfile {
+  id: string;
+  name: string;
+  iconEmoji: string | null;
+  iconColor: string | null;
+}
+
+export interface DrawerDimensionChoice {
+  identifier: string;
+  label: string;
+  glyph: string;
+  /** 特殊筛选值没有档案配色，返回 null 由抽屉用固定令牌着色。 */
+  backgroundColor: string | null;
+  isSpecial: boolean;
+}
+
+function buildSpecialChoice(
+  identifier: string,
+  label: string,
+  glyph: string,
+): DrawerDimensionChoice {
+  return { identifier, label, glyph, backgroundColor: null, isSpecial: true };
+}
+
+/**
+ * 抽屉里的学生组顺序固定为「全部学生 → 真实档案 → 未分配学生」。
+ * 真实档案行在这里就完成字段优先解析，抽屉与摘要条拿到的是同一份结果。
+ */
+export function buildStudentDrawerChoices(
+  profiles: readonly DrawerStudentProfile[],
+): DrawerDimensionChoice[] {
+  return [
+    buildSpecialChoice(
+      ALL_DIMENSIONS_SELECTION,
+      DRAWER_ALL_STUDENT_LABEL,
+      DRAWER_ALL_CHOICE_GLYPH,
+    ),
+    ...profiles.map(profile => {
+      const avatar = resolveStudentAvatar({
+        name: profile.name,
+        avatarEmoji: profile.avatarEmoji,
+        avatarColor: profile.avatarColor,
+      });
+      return {
+        identifier: profile.id,
+        label: describeStudentDisplayName(profile.name, profile.grade),
+        glyph: avatar.glyph,
+        backgroundColor: avatar.backgroundColor,
+        isSpecial: false,
+      } satisfies DrawerDimensionChoice;
+    }),
+    buildSpecialChoice(
+      UNCLASSIFIED_DIMENSION_SELECTION,
+      UNCLASSIFIED_STUDENT_LABEL,
+      DRAWER_UNCLASSIFIED_CHOICE_GLYPH,
+    ),
+  ];
+}
+
+/** 抽屉里的学科组顺序固定为「全部学科 → 真实档案 → 未分类学科」。 */
+export function buildSubjectDrawerChoices(
+  profiles: readonly DrawerSubjectProfile[],
+): DrawerDimensionChoice[] {
+  return [
+    buildSpecialChoice(
+      ALL_DIMENSIONS_SELECTION,
+      DRAWER_ALL_SUBJECT_LABEL,
+      DRAWER_ALL_CHOICE_GLYPH,
+    ),
+    ...profiles.map(profile => {
+      const icon = resolveSubjectIcon({
+        name: profile.name,
+        iconEmoji: profile.iconEmoji,
+        iconColor: profile.iconColor,
+      });
+      return {
+        identifier: profile.id,
+        label: profile.name,
+        glyph: icon.glyph,
+        backgroundColor: icon.backgroundColor,
+        isSpecial: false,
+      } satisfies DrawerDimensionChoice;
+    }),
+    buildSpecialChoice(
+      UNCLASSIFIED_DIMENSION_SELECTION,
+      UNCLASSIFIED_SUBJECT_LABEL,
+      DRAWER_UNCLASSIFIED_CHOICE_GLYPH,
+    ),
+  ];
+}
+
+/**
+ * 只读摘要条用它把当前 identifier 翻译成中文标签。当前值指向已被删除的档案时
+ * （DimensionContext 会在下一帧回落到「全部」）先显示「全部」，不显示原始 id。
+ */
+export function describeActiveDimensionChoice(
+  choices: readonly DrawerDimensionChoice[],
+  identifier: string,
+): string {
+  return (
+    choices.find(choice => choice.identifier === identifier)?.label ??
+    choices[0]?.label ??
+    ''
+  );
 }

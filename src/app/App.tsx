@@ -23,7 +23,7 @@ import { useAutomaticUpdate } from './useAutomaticUpdate';
 import { useRealtimeSynchronization } from './useRealtimeSynchronization';
 import { useDimensions } from './DimensionContext';
 import { DimensionDrawer } from './DimensionDrawer';
-import { DimensionFilterBar } from './DimensionFilterBar';
+import { DimensionSummaryBar } from './DimensionSummaryBar';
 import { MessageText, usePalette } from './components';
 import { RADIUS, SPACING } from './styles';
 import AiChatScreen from './screens/AiChatScreen';
@@ -56,8 +56,8 @@ const TAB_DEFINITIONS: Array<{ key: TabKey; icon: string; label: string }> = [
   { key: 'settings', icon: '⚙', label: '设置' },
 ];
 
-/** 这四个 tab 的数据按当前学生 / 学科划分，顶部统一显示筛选条。 */
-const DIMENSION_FILTER_TABS: readonly TabKey[] = [
+/** 这四个 tab 的数据按当前学生 / 学科划分，顶部只显示只读摘要，切换统一在侧滑抽屉。 */
+const DIMENSION_SUMMARY_TABS: readonly TabKey[] = [
   'home',
   'library',
   'review',
@@ -451,8 +451,8 @@ export default function WorkbenchApp() {
         </TouchableOpacity>
       ) : null}
 
-      {!isOverlayVisible && DIMENSION_FILTER_TABS.includes(activeTab) ? (
-        <DimensionFilterBar
+      {!isOverlayVisible && DIMENSION_SUMMARY_TABS.includes(activeTab) ? (
+        <DimensionSummaryBar
           isDarkMode={isDarkMode}
           onOpenDimensionDrawer={handleOpenDimensionDrawer}
         />

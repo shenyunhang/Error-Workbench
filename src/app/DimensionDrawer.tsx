@@ -10,14 +10,13 @@ import {
 import { countProblems } from '../data/database/repository';
 import {
   describeDrawerProblemCount,
-  describeDrawerSelectionHint,
   describeDrawerSynchronization,
-  describeStudentDisplayName,
   type DrawerSynchronizationTone,
 } from '../feature/dimensions/dimensionPresentation';
 import {
-  resolveStudentAvatar,
-  resolveSubjectIcon,
+  buildStudentDrawerChoices,
+  buildSubjectDrawerChoices,
+  type DrawerDimensionChoice,
 } from '../feature/dimensions/dimensionAppearance';
 import { BrandLogo } from './components';
 import { useDimensions } from './DimensionContext';
@@ -52,10 +51,8 @@ function synchronizationDotColor(tone: DrawerSynchronizationTone): string {
 
 function DrawerSectionLabel({
   title,
-  hint,
 }: {
   title: string;
-  hint: string | null;
 }): React.ReactElement {
   return (
     <View style={{ marginBottom: SPACING.small, marginTop: SPACING.small }}>
@@ -67,71 +64,81 @@ function DrawerSectionLabel({
         }}>
         {title}
       </Text>
-      {hint !== null ? (
-        <Text
-          style={{
-            color: DRAWER_COLORS.muted,
-            fontSize: FONT_SIZE.caption,
-            marginTop: SPACING.tiny,
-          }}>
-          {hint}
-        </Text>
-      ) : null}
     </View>
   );
 }
 
-function StudentRow({
-  name,
-  grade,
-  avatarEmoji,
-  avatarColor,
+function EmptyProfileHint({ text }: { text: string }): React.ReactElement {
+  return (
+    <Text
+      style={{
+        color: DRAWER_COLORS.muted,
+        fontSize: FONT_SIZE.caption,
+        paddingHorizontal: SPACING.medium,
+        marginBottom: SPACING.tiny,
+      }}>
+      {text}
+    </Text>
+  );
+}
+
+/**
+ * 学生与学科共用一种行：真实档案用字段解析出的图标与配色，特殊筛选值
+ * （全部 / 未分类 / 未分配）用固定字形与中性底色，选中态完全一致。
+ */
+function DrawerChoiceRow({
+  choice,
+  dimensionKind,
   isSelected,
   onPress,
 }: {
-  name: string;
-  grade: string | null;
-  avatarEmoji: string | null;
-  avatarColor: string | null;
+  choice: DrawerDimensionChoice;
+  dimensionKind: 'student' | 'subject';
   isSelected: boolean;
   onPress: () => void;
 }): React.ReactElement {
-  const avatar = resolveStudentAvatar({ name, avatarEmoji, avatarColor });
+  const isStudent = dimensionKind === 'student';
+  const badgeSize = isStudent ? 34 : 26;
+  const badgeBackgroundColor =
+    choice.backgroundColor ?? DRAWER_COLORS.backgroundElevated;
   return (
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.8}
-      accessibilityLabel={`切换学生 ${name}`}
+      accessibilityLabel={`切换${isStudent ? '学生' : '学科'} ${choice.label}`}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        minHeight: 52,
+        minHeight: isStudent ? 52 : 46,
         borderRadius: RADIUS.medium,
-        borderWidth: isSelected ? 1 : 0,
+        borderWidth: isStudent && isSelected ? 1 : 0,
         borderColor: DRAWER_COLORS.selectedStudentBorder,
         backgroundColor: isSelected
-          ? DRAWER_COLORS.selectedStudent
+          ? isStudent
+            ? DRAWER_COLORS.selectedStudent
+            : DRAWER_COLORS.selectedSubject
           : 'transparent',
         paddingHorizontal: SPACING.medium,
-        paddingVertical: SPACING.small,
-        marginBottom: SPACING.tiny,
+        paddingVertical: isStudent ? SPACING.small : 0,
+        marginBottom: isStudent ? SPACING.tiny : 2,
       }}>
       <View
         style={{
-          width: 34,
-          height: 34,
-          borderRadius: 17,
-          backgroundColor: avatar.backgroundColor,
+          width: badgeSize,
+          height: badgeSize,
+          borderRadius: isStudent ? badgeSize / 2 : RADIUS.small,
+          backgroundColor: badgeBackgroundColor,
           alignItems: 'center',
           justifyContent: 'center',
         }}>
         <Text
           style={{
-            color: avatar.foregroundColor,
-            fontSize: FONT_SIZE.label,
-            fontWeight: '700',
+            color: DRAWER_COLORS.white,
+            fontSize: isStudent ? FONT_SIZE.label : 15,
+            fontWeight: isStudent ? '700' : '500',
+            textAlign: 'center',
           }}>
-          {avatar.glyph}
+          {choice.glyph}
         </Text>
       </View>
       <Text
@@ -139,13 +146,17 @@ function StudentRow({
         style={{
           flex: 1,
           marginLeft: SPACING.medium,
-          color: DRAWER_COLORS.text,
+          color: isSelected
+            ? DRAWER_COLORS.white
+            : isStudent
+              ? DRAWER_COLORS.text
+              : DRAWER_COLORS.textSubtle,
           fontSize: FONT_SIZE.label,
           fontWeight: isSelected ? '700' : '500',
         }}>
-        {describeStudentDisplayName(name, grade)}
+        {choice.label}
       </Text>
-      {isSelected ? (
+      {isSelected && isStudent ? (
         <View
           style={{
             width: 20,
@@ -169,68 +180,11 @@ function StudentRow({
   );
 }
 
-function SubjectRow({
-  name,
-  iconEmoji,
-  iconColor,
-  isSelected,
-  onPress,
-}: {
-  name: string;
-  iconEmoji: string | null;
-  iconColor: string | null;
-  isSelected: boolean;
-  onPress: () => void;
-}): React.ReactElement {
-  const icon = resolveSubjectIcon({ name, iconEmoji, iconColor });
-  return (
-    <TouchableOpacity
-      onPress={onPress}
-      activeOpacity={0.8}
-      accessibilityLabel={`切换学科 ${name}`}
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: 46,
-        borderRadius: RADIUS.medium,
-        backgroundColor: isSelected
-          ? DRAWER_COLORS.selectedSubject
-          : 'transparent',
-        paddingHorizontal: SPACING.medium,
-        marginBottom: 2,
-      }}>
-      <View
-        style={{
-          width: 26,
-          height: 26,
-          borderRadius: RADIUS.small,
-          backgroundColor: icon.backgroundColor,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}>
-        <Text style={{ fontSize: 15, textAlign: 'center' }}>
-          {icon.glyph}
-        </Text>
-      </View>
-      <Text
-        numberOfLines={1}
-        style={{
-          flex: 1,
-          marginLeft: SPACING.medium,
-          color: isSelected ? DRAWER_COLORS.white : DRAWER_COLORS.textSubtle,
-          fontSize: FONT_SIZE.label,
-          fontWeight: isSelected ? '700' : '500',
-        }}>
-        {name}
-      </Text>
-    </TouchableOpacity>
-  );
-}
-
 /**
- * 侧滑抽屉：按参考图把「家庭成员切换」与「学科列表」放在一起。
- * - 只列真实档案；「全部 / 未分类 / 未分配」仍由主 tab 筛选条负责，避免两处重复一套筛选逻辑。
- * - 头像与学科图标优先读数据库字段，字段为空（旧库升级或用户选「自动」）时按名称映射兜底。
+ * 侧滑抽屉是学生 / 学科的唯一切换入口：四个主 tab 顶部只留只读摘要，
+ * 这里按「全部 → 真实档案 → 未分类 / 未分配」列全，特殊值也能被选中。
+ * - 选项与外观由 dimensionAppearance.ts 统一生成，摘要条复用同一份标签。
+ * - 头像与学科图标优先读数据库字段，为空时按名称映射兜底。
  * - 抽屉是固定深色品牌面，明暗主题下视觉一致。
  */
 export function DimensionDrawer({
@@ -254,6 +208,8 @@ export function DimensionDrawer({
     hasPairedPeers,
     lastSyncedAt,
   );
+  const studentChoices = buildStudentDrawerChoices(students);
+  const subjectChoices = buildSubjectDrawerChoices(subjects);
 
   // 抽屉每次打开都会重新挂载，这里同时保证打开期间同步带来新数据时也会刷新。
   useEffect(() => {
@@ -274,15 +230,6 @@ export function DimensionDrawer({
     );
     return () => subscription.remove();
   }, [onClose]);
-
-  const studentHint = describeDrawerSelectionHint(
-    activeStudentId,
-    '全部学生',
-  );
-  const subjectHint = describeDrawerSelectionHint(
-    activeSubjectId,
-    '全部学科',
-  );
 
   return (
     <View
@@ -358,58 +305,39 @@ export function DimensionDrawer({
           style={{ flex: 1 }}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={{ paddingBottom: SPACING.medium }}>
-          <DrawerSectionLabel title="家庭成员切换" hint={studentHint} />
+          <DrawerSectionLabel title="家庭成员切换" />
+          {studentChoices.map(choice => (
+            <DrawerChoiceRow
+              key={choice.identifier}
+              choice={choice}
+              dimensionKind="student"
+              isSelected={activeStudentId === choice.identifier}
+              onPress={() => {
+                setActiveStudentId(choice.identifier);
+                onClose();
+              }}
+            />
+          ))}
           {students.length === 0 ? (
-            <Text
-              style={{
-                color: DRAWER_COLORS.textSubtle,
-                fontSize: FONT_SIZE.note,
-                paddingVertical: SPACING.medium,
-              }}>
-              还没有学生档案，可在设置页的「学科与学生」里新增。
-            </Text>
-          ) : (
-            students.map(profile => (
-              <StudentRow
-                key={profile.id}
-                name={profile.name}
-                grade={profile.grade}
-                avatarEmoji={profile.avatarEmoji}
-                avatarColor={profile.avatarColor}
-                isSelected={activeStudentId === profile.id}
-                onPress={() => {
-                  setActiveStudentId(profile.id);
-                  onClose();
-                }}
-              />
-            ))
-          )}
+            <EmptyProfileHint text="还没有学生档案，可在设置页的「学科与学生」里新增。" />
+          ) : null}
 
-          <DrawerSectionLabel title="学科" hint={subjectHint} />
+          <DrawerSectionLabel title="学科" />
+          {subjectChoices.map(choice => (
+            <DrawerChoiceRow
+              key={choice.identifier}
+              choice={choice}
+              dimensionKind="subject"
+              isSelected={activeSubjectId === choice.identifier}
+              onPress={() => {
+                setActiveSubjectId(choice.identifier);
+                onClose();
+              }}
+            />
+          ))}
           {subjects.length === 0 ? (
-            <Text
-              style={{
-                color: DRAWER_COLORS.textSubtle,
-                fontSize: FONT_SIZE.note,
-                paddingVertical: SPACING.medium,
-              }}>
-              还没有学科档案。
-            </Text>
-          ) : (
-            subjects.map(profile => (
-              <SubjectRow
-                key={profile.id}
-                name={profile.name}
-                iconEmoji={profile.iconEmoji}
-                iconColor={profile.iconColor}
-                isSelected={activeSubjectId === profile.id}
-                onPress={() => {
-                  setActiveSubjectId(profile.id);
-                  onClose();
-                }}
-              />
-            ))
-          )}
+            <EmptyProfileHint text="还没有学科档案，可在设置页的「学科与学生」里新增。" />
+          ) : null}
           <TouchableOpacity
             onPress={onManageDimensions}
             activeOpacity={0.8}

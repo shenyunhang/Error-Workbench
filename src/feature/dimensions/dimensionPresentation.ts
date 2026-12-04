@@ -1,14 +1,12 @@
 /**
  * 档案展示层的「按名称映射」兜底：不 import React Native / SQLite，可在 Jest 中直接测试。
- * v0.7.0 起头像与学科图标已经是数据库字段；字段为空（旧库升级、用户选择「按名称自动」、
+ * 头像与学科图标已经是数据库字段；字段为空（旧库升级、用户选择「按名称自动」、
  * 或另一端同步过来空值）时才由本文件按名称推导，保证抽屉永远有可用的图标。
  */
 import {
-  ALL_DIMENSIONS_SELECTION,
   CUSTOM_SUBJECT_ICONS,
   DIMENSION_COLOR_CHOICES,
   SUBJECT_ICON_BY_NAME,
-  UNCLASSIFIED_DIMENSION_SELECTION,
 } from './dimensionConstants';
 
 /** 学生头像底色的历史导出名；档案配色统一由 dimensionConstants 提供。 */
@@ -104,21 +102,4 @@ export function describeDrawerSynchronization(
 
 export function describeDrawerProblemCount(problemCount: number): string {
   return `共 ${Math.max(0, Math.floor(problemCount))} 道错题`;
-}
-
-/**
- * 抽屉只列真实档案。当前值是「全部」或「未分类 / 未分配」时不会有行高亮，
- * 需要一行提示说明这不是没选中，而是特殊筛选值（仍由主 tab 筛选条切换）。
- */
-export function describeDrawerSelectionHint(
-  identifier: string,
-  allLabel: string,
-): string | null {
-  if (identifier === ALL_DIMENSIONS_SELECTION) {
-    return `当前：${allLabel}`;
-  }
-  if (identifier === UNCLASSIFIED_DIMENSION_SELECTION) {
-    return '当前：未分类 / 未分配';
-  }
-  return null;
 }

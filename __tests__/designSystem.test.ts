@@ -164,6 +164,10 @@ describe('设计系统令牌', () => {
       [DRAWER_COLORS.white, DRAWER_COLORS.selectedSubject],
       [DRAWER_COLORS.text, DRAWER_COLORS.selectedStudent],
       [DRAWER_COLORS.textSubtle, DRAWER_COLORS.selectedStudent],
+      // 「全部 / 未分类 / 未分配」特殊行的字形与标签底色。
+      [DRAWER_COLORS.white, DRAWER_COLORS.backgroundElevated],
+      [DRAWER_COLORS.textSubtle, DRAWER_COLORS.backgroundElevated],
+      [DRAWER_COLORS.white, DRAWER_COLORS.selectedStudent],
     ];
     for (const [foreground, background] of onBackground) {
       expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
