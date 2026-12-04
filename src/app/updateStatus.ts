@@ -12,6 +12,14 @@ export function describeAutomaticUpdatePhase(
       ? '正在后台下载更新包…'
       : `正在后台下载更新包… ${automaticUpdate.progressPercent}%`;
   }
+  if (automaticUpdate.phase === 'awaiting-confirmation') {
+    return automaticUpdate.pendingConfirmation === null
+      ? '更新包已就绪，等待你确认安装'
+      : `${automaticUpdate.pendingConfirmation.release.versionName} 更新包已就绪，等待你确认安装`;
+  }
+  if (automaticUpdate.phase === 'installing') {
+    return '正在校验更新包并唤起系统安装器…';
+  }
   if (automaticUpdate.release !== null) {
     return `发现 ${automaticUpdate.release.versionName}（${automaticUpdate.release.tagName}）`;
   }
@@ -27,7 +35,12 @@ export function describeAutomaticUpdatePhase(
 export function isAutomaticUpdateAvailable(
   automaticUpdate: AutomaticUpdateViewState,
 ): boolean {
-  return automaticUpdate.release !== null;
+  // 待确认时只显示确认卡，不再同时显示「下载更新包」按钮，避免两条路径并存。
+  return (
+    automaticUpdate.release !== null &&
+    automaticUpdate.pendingConfirmation === null &&
+    automaticUpdate.phase !== 'awaiting-confirmation'
+  );
 }
 
 export type AutomaticUpdateBadgeTone =
@@ -45,6 +58,9 @@ export interface AutomaticUpdateBadge {
 export function describeAutomaticUpdateBadge(
   automaticUpdate: AutomaticUpdateViewState,
 ): AutomaticUpdateBadge {
+  if (automaticUpdate.phase === 'awaiting-confirmation') {
+    return { label: '待确认安装', tone: 'warning' };
+  }
   if (automaticUpdate.release !== null) {
     return { label: '有新版', tone: 'success' };
   }

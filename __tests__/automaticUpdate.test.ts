@@ -29,6 +29,15 @@ const AVAILABLE: ReleaseCheckResult = {
   etag: 'etag-new',
 };
 
+/** 自动下载的终点：包已校验但不安装，等用户在设置页确认。 */
+const READY_RESULT = {
+  status: 'ready-to-install' as const,
+  downloadedUpdate: {
+    apkPath: '/external/files/update/error-workbench-install.apk',
+    release: RELEASE,
+  },
+};
+
 function createDependencies(
   overrides: Partial<AutomaticUpdateDependencies> = {},
 ): AutomaticUpdateDependencies & {
@@ -47,7 +56,7 @@ function createDependencies(
     readNetworkType: async () => 'wifi',
     download: async release => {
       downloaded.push(release);
-      return { status: 'installed' };
+      return READY_RESULT;
     },
     ...overrides,
   };
@@ -55,13 +64,13 @@ function createDependencies(
 }
 
 describe('自动更新编排器', () => {
-  it('WiFi 下自动完成检查、下载与安装，并记录成功检查时间', async () => {
+  it('WiFi 下自动完成检查与下载后停在待确认，并记录成功检查时间', async () => {
     const deps = createDependencies();
     const outcome = await runAutomaticUpdate(deps);
     expect(outcome).toEqual({
-      status: 'install-result',
+      status: 'download-result',
       release: RELEASE,
-      result: { status: 'installed' },
+      downloadResult: READY_RESULT,
     });
     expect(deps.downloaded).toEqual([RELEASE]);
     expect(deps.written).toHaveLength(1);
@@ -154,9 +163,9 @@ describe('自动更新编排器', () => {
       },
     });
     expect(await runAutomaticUpdate(deps)).toEqual({
-      status: 'install-result',
+      status: 'download-result',
       release: RELEASE,
-      result: { status: 'download-failed', message: '磁盘写入失败' },
+      downloadResult: { status: 'download-failed', message: '磁盘写入失败' },
     });
   });
 
@@ -174,7 +183,7 @@ describe('自动更新编排器', () => {
     expect(disabled.written).toHaveLength(0);
     expect(
       await runAutomaticUpdate({ ...disabled, forced: true }),
-    ).toMatchObject({ status: 'install-result' });
+    ).toMatchObject({ status: 'download-result' });
   });
 
   it('间隔未到时不发请求', async () => {
@@ -198,9 +207,9 @@ describe('自动更新编排器', () => {
       },
     });
     expect(await runAutomaticUpdate(deps)).toEqual({
-      status: 'install-result',
+      status: 'download-result',
       release: RELEASE,
-      result: { status: 'installed' },
+      downloadResult: READY_RESULT,
     });
   });
 });
@@ -216,10 +225,24 @@ describe('安装结果到界面状态', () => {
     });
   });
 
-  it('缺少安装未知应用权限时保留 Release 供重试', () => {
-    expect(
-      describeInstallationResult({ status: 'permission-required' }),
-    ).toMatchObject({ phase: 'waiting', keepRelease: true });
+  it('下载完成只进入待确认，不会被翻译成已安装', () => {
+    const summary = describeInstallationResult(READY_RESULT);
+    expect(summary.phase).toBe('awaiting-confirmation');
+    expect(summary.keepRelease).toBe(true);
+    expect(summary.message).toContain('0.1.1');
+    expect(summary.message).toContain('立即安装');
+    expect(summary.message).not.toContain('已唤起');
+  });
+
+  it('缺少安装未知应用权限时保留确认卡供重试', () => {
+    const summary = describeInstallationResult({
+      status: 'permission-required',
+    });
+    expect(summary).toMatchObject({
+      phase: 'awaiting-confirmation',
+      keepRelease: true,
+    });
+    expect(summary.message).toContain('立即安装');
   });
 
   it('校验和不一致时提示并保留 Release', () => {

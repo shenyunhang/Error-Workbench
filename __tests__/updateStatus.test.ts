@@ -14,8 +14,11 @@ function makeState(
     release: null,
     progressPercent: null,
     isBusy: false,
+    pendingConfirmation: null,
     checkNow: () => undefined,
-    installNow: () => undefined,
+    downloadNow: () => undefined,
+    confirmInstall: () => undefined,
+    dismissConfirmation: () => undefined,
     skipRelease: () => undefined,
     ...overrides,
   };
@@ -24,6 +27,15 @@ function makeState(
 const release = {
   versionName: '0.6.0',
   tagName: 'v0.6.0',
+} as never;
+
+const pendingConfirmation = {
+  apkPath: '/external/files/update/error-workbench-install.apk',
+  release: {
+    versionName: '0.6.0',
+    tagName: 'v0.6.0',
+    versionCode: 30,
+  },
 } as never;
 
 describe('设置页自动更新状态文案', () => {
@@ -74,5 +86,36 @@ describe('设置页自动更新状态文案', () => {
         makeState({ phase: 'downloading', progressPercent: 42 }),
       ),
     ).toContain('后台下载');
+  });
+
+  test('下载完成待确认时隐藏下载按钮，徽标改为待确认安装', () => {
+    const awaiting = makeState({
+      phase: 'awaiting-confirmation',
+      release,
+      pendingConfirmation,
+    });
+    expect(describeAutomaticUpdatePhase(awaiting)).toContain('等待你确认安装');
+    expect(describeAutomaticUpdatePhase(awaiting)).toContain('0.6.0');
+    expect(describeAutomaticUpdateBadge(awaiting)).toEqual({
+      label: '待确认安装',
+      tone: 'warning',
+    });
+    expect(isAutomaticUpdateAvailable(awaiting)).toBe(false);
+  });
+
+  test('待确认但没有内存状态时仍不显示下载按钮', () => {
+    const awaiting = makeState({ phase: 'awaiting-confirmation' });
+    expect(describeAutomaticUpdatePhase(awaiting)).toContain('等待你确认安装');
+    expect(describeAutomaticUpdateBadge(awaiting)).toEqual({
+      label: '待确认安装',
+      tone: 'warning',
+    });
+    expect(isAutomaticUpdateAvailable(awaiting)).toBe(false);
+  });
+
+  test('确认安装后显示正在唤起系统安装器', () => {
+    expect(
+      describeAutomaticUpdatePhase(makeState({ phase: 'installing' })),
+    ).toContain('唤起系统安装器');
   });
 });

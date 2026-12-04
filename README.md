@@ -36,7 +36,7 @@ npm run android
 | 错题库 | 关键词搜索、待复习/待巩固/已掌握筛选、当前学生与当前学科筛选、题目卡学科/学生标签、题目详情编辑归属、原图与题界叠图、云端错因诊断与分步解析 |
 | 复习 | SM-2 简化排程 1/2/4/7/15/30 天，答错重置第一档，复习记录 append-only |
 | 局域网同步 | 协议 v2：首次六位 PIN 配对一次后持久化 256 位长期密钥，两端前台时每 10 秒自动免码双向同步；PBKDF2 + AES-256-GCM、字段级 LWW + 墓碑 + 游标、两轮全量收敛、附件按哈希补齐；大模型配置与 API Key 默认随数据同步；进后台暂停、回前台恢复 |
-| 自更新 | 冷启动 / 回前台 / 前台定时自动检查 `GET /releases/latest`（ETag 条件请求 + 12 小时节流，失败 1 小时重试），发现新版后交给系统 `DownloadManager` 后台下载，退出 App / 锁屏也继续；仅 WiFi 由系统约束、回前台自动续传、SHA-256 校验、`FileProvider` 唤起系统安装器；可关闭自动下载、配置仅 WiFi、跳过指定版本；已校验的 APK 会复用不重复下载 |
+| 自更新 | 冷启动 / 回前台 / 前台定时自动检查 `GET /releases/latest`（ETag 条件请求 + 12 小时节流，失败 1 小时重试），发现新版后交给系统 `DownloadManager` 后台下载，退出 App / 锁屏也继续；仅 WiFi 由系统约束、回前台自动续传、SHA-256 校验后停在「待确认」卡片，**用户点「立即安装」才由 `FileProvider` 唤起系统安装器**；可关闭自动下载、配置仅 WiFi、跳过指定版本；已校验的 APK 会复用不重复下载 |
 | 备份 | 导出/导入单文件 JSON 归档（记录 + 附件 base64 + 整包 SHA-256），导入按 LWW 合并而非整库覆盖 |
 | 云端模型诊断 | 设置页「测试模型连通性」发一条极短文本请求，展示成功/失败、耗时、HTTP 状态、请求与返回模型、结束原因、返回内容摘要及失败分类（401/403/404/429/5xx、超时、网络不可达、响应格式异常）；判定依据是「HTTP 200 + 合法 chat/completions 结构」，推理型模型返回空 content 也算连通；不上传图片、不写业务数据、15 秒超时 |
 | 举一反三 | 题目详情按原题与错因生成 3 道变式题，写入 `generated_variation` 并关联原题；可填写作答并标记答对/答错/仅记录，作答写入 append-only 的 `variation_attempt` |
@@ -81,13 +81,17 @@ npm run android
 
 剪贴板交换用 `src/feature/settings/providerConfigTransfer.ts` 的纯格式层：固定 `format = error-workbench-provider-configuration` / `version = 1`，载荷包含 baseUrl、modelName、temperature、promptTemplate 与明文 apiKey；解析时校验 HTTPS、非空模型名、温度 0..2，拒绝未知版本与缺字段。设置页「复制配置到剪贴板」与「从剪贴板导入配置」调用 `readProviderConfigurationTransfer()` / `applyProviderConfigurationTransfer()`，导入时若 Key 为空则不覆盖已有凭据。剪贴板是系统共享区域，UI 明确提示用完覆盖。
 
-## 后台下载更新包
+## 后台下载更新包与确认安装
 
 自动检查的触发点不变：冷启动、回到前台、前台每 5 分钟轮询，是否真的请求 GitHub 由 12 小时节流决定。检查到新版且 `shouldDownloadAutomatically()` 放行后，下载交给 Android 系统 `DownloadManager`，而不是留在 App 进程里：`UpdateDownloadManagerModule.kt` 提供 `enqueue` / `query` / `remove`，用 `setDestinationInExternalFilesDir(context, "update", "<apk>")` 把包写到与 `RNFS.ExternalDirectoryPath/update` 和 `FileProvider` 一致的位置。目录必须放在 `dirType` 参数、`subPath` 只能传文件名：系统内部用 `Uri.withAppendedPath` 拼接整个 `subPath`，含 `/` 会被编码成 `%2F` 而不会形成子目录。`wifiOnly` 时 `setAllowedNetworkTypes(NETWORK_WIFI)`，切到蜂窝网络由系统自动暂停。下载由系统进程承担，App 里没有前台服务，也不需要 `FOREGROUND_SERVICE` 或 `POST_NOTIFICATIONS` 授权；进度与完成通知由系统下载器显示。
 
 挂起任务记在 `local_background_update_download`（`local_` 前缀不参与局域网同步）：下载 id、Release 信息、目标相对路径、`wifiOnly` 与入队时间。解析时严格校验字段类型、下载 id 与路径前缀，坏 JSON 或含路径穿越的状态一律丢弃。冷启动和回前台时 `useAutomaticUpdate` 先读这个状态再走常规检查：同一版本直接附着既有下载不重复入队，换了版本就取消旧任务重新入队，失败最多重新入队两次；单次前台轮询最多等 1 小时，超时返回「后台下载中」但保留挂起状态，下次回前台继续。
 
-系统下载器报告成功后，App 会重新算一次 SHA-256 再唤起系统安装器；进程在下载途中被回收也不影响这一步。`DownloadManager.remove()` 明确会删除已下载文件（部分或完整），且文件清理由系统服务异步执行，所以顺序是：先用 `RNFS.moveFile()` 把包从 `update/<版本>.apk` 搬到 `update/error-workbench-install.apk`（系统下载器不再管理、仍在 `FileProvider` 允许的目录内），再 `remove()` 清掉系统下载记录，最后才校验安装。搬迁失败时跳过 `remove()`、直接从原路径安装，宁可保留一条系统下载记录也不把包删掉。已校验的安装包会被复用：用户去开启「安装未知应用」再回来不会重新下载。`verifyDownloadedApkAndInstall()` 是前台 RNFS 下载与后台下载共用的校验 + 安装关口；入队前会清掉目标路径上的残留包，避免系统下载器拒绝覆盖。原生模块缺失或入队抛异常时自动退回原来的 RNFS 前台下载，不会让自动更新停摆。
+系统下载器报告成功后，App 会重新算一次 SHA-256，然后停在设置页的「更新包已就绪，等待确认」卡片，**不会自动唤起安装器**；进程在下载途中被回收也不影响这一步。`DownloadManager.remove()` 明确会删除已下载文件（部分或完整），且文件清理由系统服务异步执行，所以顺序是：先用 `RNFS.moveFile()` 把包从 `update/<版本>.apk` 搬到 `update/error-workbench-install.apk`（系统下载器不再管理、仍在 `FileProvider` 允许的目录内），再 `remove()` 清掉系统下载记录，最后用 `verifyDownloadedApk()` 校验。搬迁失败时跳过 `remove()`、直接从原路径校验，宁可保留一条系统下载记录也不把包删掉。入队前会清掉目标路径上的残留包，避免系统下载器拒绝覆盖；原生模块缺失或入队抛异常时自动退回原来的 RNFS 前台下载，不会让自动更新停摆。
+
+下载完成、复用已校验包、回前台恢复挂起下载、手动点「下载更新包」四条路径的终点完全一致：返回 `ready-to-install`，由 `useAutomaticUpdate` 把待确认包放在内存里，设置页显示版本号、校验结果与「立即安装 / 稍后再说」两个按钮。只有 `confirmInstall` 会调用 `installDownloadedApplicationUpdate()` → `verifyDownloadedApkAndInstall()`，它重新校验 SHA-256、检查「安装未知应用」权限、再 `installApk()` 唤起系统安装器；下载链路里没有任何一处调用安装。缺少安装权限时确认卡保留，开启权限回来再点一次即可；校验不通过会删包并清掉确认卡。
+
+待确认状态**只存在内存里**，不写 `app_setting`：退出 App 或进程被回收后不会自动安装，也不会残留一个没人确认的安装动作。磁盘上的 APK 仍由 `hasVerifiedInstallableUpdateApk()` 复用，下次检查或点「下载更新包」会直接回到确认卡，不重复下载上百 MB。「稍后再说」只清内存状态并保留安装包；「跳过此版本」同时清掉确认卡。
 
 ## 一次配对与前台实时同步
 
@@ -101,7 +105,7 @@ npm run android
 
 界面令牌集中在 `src/app/theme.ts`（主色 `#6C4CF1`、浅底 `#F1ECFF`；图形填充色成功 `#10B981`、警示 `#EF5350`、暖橙 `#F59E0B`、信息 `#3B82F6`；浅底上的语义文字色是加深版 `#0A7353` / `#C93B3B` / `#A1600A` / `#2159C7`，间距 4/8/12/16/20/28，圆角 8/12/16/20/pill，卡片与浮层两级阴影），`src/app/styles.ts` 保留原有 `applicationStyles` 属性名并 re-export 令牌，`src/app/components.tsx` 提供品牌 Logo、页头、统计卡、语义 pill、提示条、进度条、空状态与快捷入口等组件。
 
-首页为品牌头 + 拍照主 CTA + 四格统计 + 识别范围 + 快捷录入，不再重复展示权限、云端配置、版本更新与本机信息；统计页用四格指标卡（累计作答、累计答对、总正确率、涉及题目）+ 语义色 pill 与进度条展示知识点、难度、学科、学生与最近 14 天的正确率，导出与薄弱点总结保留在同一页。首页 / 错题库 / 复习 / 统计四个主 tab 顶部共用 `DimensionSummaryBar`（只读显示「当前学生 · 当前学科」，整块点击或 ☰ 打开侧滑抽屉），不再在这些页面放置可点选的学生 / 学科 chip，录入校对、题目详情、同步、档案管理等 overlay 页连摘要条也不显示；设置页的「学科与学生」入口进入 `DimensionManagementScreen`，该页底部仍高亮「设置」。底部导航五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步入口收进设置页；设置页承载明文 API Key、剪贴板配置交换、GitHub 自更新与权限中心（只列「已开启 / 需要开启」）。`docs/ui-preview.html` 是九屏静态预览（首页、错题库、统计、校对、学科与学生档案、设置与更新、局域网同步、学科与学生抽屉、档案图标与配色）与色板，直接用浏览器打开即可查看，不需要编译 App。
+首页为品牌头 + 拍照主 CTA + 四格统计 + 识别范围 + 快捷录入，不再重复展示权限、云端配置、版本更新与本机信息；统计页用四格指标卡（累计作答、累计答对、总正确率、涉及题目）+ 语义色 pill 与进度条展示知识点、难度、学科、学生与最近 14 天的正确率，导出与薄弱点总结保留在同一页。首页 / 错题库 / 复习 / 统计四个主 tab 顶部共用 `DimensionSummaryBar`（只读显示「当前学生 · 当前学科」，整块点击或 ☰ 打开侧滑抽屉），不再在这些页面放置可点选的学生 / 学科 chip，录入校对、题目详情、同步、档案管理等 overlay 页连摘要条也不显示；设置页的「学科与学生」入口进入 `DimensionManagementScreen`，该页底部仍高亮「设置」。底部导航五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步入口收进设置页；设置页承载明文 API Key、剪贴板配置交换、GitHub 自更新与权限中心（只列「已开启 / 需要开启」）。`docs/ui-preview.html` 是十屏静态预览（首页、错题库、统计、校对、学科与学生档案、设置与更新、局域网同步、学科与学生抽屉、档案图标与配色、更新包待确认）与色板，直接用浏览器打开即可查看，不需要编译 App。
 
 Android 15+ 强制 edge-to-edge，内容默认画到状态栏下面。根布局用 `react-native-safe-area-context` 的 `SafeAreaProvider` + `SafeAreaView` 处理上下左右 inset（顶部避开状态栏、底部避开系统手势条），`StatusBar` 的图标配色跟随系统深浅色；诊断页不依赖这个原生组件，用 `react-native` 自带的 `StatusBar.currentHeight` 做纯 JS 顶部留白。`react-native` 内置的 `SafeAreaView` 在 Android 上只是普通 `View`，不能替代。
 
@@ -172,8 +176,8 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 - 局域网同步需要两台设备同时前台、同一 WiFi 且路由器未开启 AP 隔离；同步协议为 v2，两端 App 版本不一致会被能力协商直接拒绝。明文 HTTP 上的机密性由应用层 AES-GCM 保证，端点路径与流量大小仍可见。前台自动循环每 10 秒检查一次，不是毫秒级推送；两端 API Key 不一致时以最后一次同步的对端为准，且空凭据不会覆盖已有 Key。
 - API 37 及以上把 `android.permission.ACCESS_LOCAL_NETWORK` 列为运行时权限。未授予时 NSD 注册与发现会被系统拒绝（`Missing local network permission` / `permission denied`），前台临时服务保持「未启动」，同步页显示权限引导与失败日志；这不影响本地录入、复习与备份。在同步页或权限中心发起授权后，系统权限弹窗带来的前后台切换会让服务与扫描自动重建，无需重启 App；若跳转系统设置手动开启，返回前台同样恢复。
 - 附件走加密 JSON 的 base64 通道，单次同步最多补齐 200 个附件；同步前的 SQLite 自动快照尚未实现，请先从设置页导出备份。
-- Android 不允许静默安装：自动更新的终点是校验通过后唤起系统安装器，仍需在系统弹窗里确认；后台下载完成只先落成 APK，安装器只在 App 回到前台时唤起。更新包须与已装版本使用同一签名；首个版本由仓库内公开的 `debug.keystore` 签名，后续若切换正式 keystore 会导致旧版本无法覆盖升级、必须卸载重装且本地数据丢失。
-- 后台下载覆盖的是「已经发现的新版」这一阶段，App 完全没打开时不会主动检查 GitHub；检查仍依赖冷启动 / 回前台 / 前台轮询。系统下载器会在通知栏显示进度，若用户在系统下载管理里手动删掉任务，下次回前台会提示「下载记录已丢失」并重新入队。仅 WiFi 时若一直不连 WiFi，下载会保持暂停，不会改走蜂窝流量。极少数情况下把包搬到安装路径失败，App 会跳过 `remove()`、直接从系统下载器原路径安装，通知栏可能因此留下一条已完成的下载记录。
+- Android 不允许静默安装：下载完成后必须先在设置页点「立即安装」，之后才会校验并唤起系统安装器，系统弹窗里仍需再确认一次；回前台不会自动安装。更新包须与已装版本使用同一签名；首个版本由仓库内公开的 `debug.keystore` 签名，后续若切换正式 keystore 会导致旧版本无法覆盖升级、必须卸载重装且本地数据丢失。
+- 后台下载覆盖的是「已经发现的新版」这一阶段，App 完全没打开时不会主动检查 GitHub；检查仍依赖冷启动 / 回前台 / 前台轮询。系统下载器会在通知栏显示进度，若用户在系统下载管理里手动删掉任务，下次回前台会提示「下载记录已丢失」并重新入队。仅 WiFi 时若一直不连 WiFi，下载会保持暂停，不会改走蜂窝流量。极少数情况下把包搬到安装路径失败，App 会跳过 `remove()`、直接校验系统下载器原路径下的包再进入待确认，通知栏可能因此留下一条已完成的下载记录。
 - 发版 tag 必须打在 main 的最新提交上；品牌形状改动后先跑 `python scripts/generate_brand_assets.py` 重新生成全部图标，再提交、打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，`/releases/latest` 只认非 draft / 非 prerelease 的 Release，发布途中查询可能读到旧结果，等资产上传完成再验。
 - Android 15+ / `targetSdk 36` 强制 edge-to-edge，`android:statusBarColor` 与 `setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留状态栏空间；状态栏区域背景由根容器绘制，图标颜色由 `StatusBar barStyle` 设置。安全区失效时表现为品牌头被状态栏图标压住，回归约束见 `__tests__/safeAreaLayout.test.ts`。
 - `react-native-quick-crypto` 的 base64 依赖由 `src/platform/base64.ts` 纯 JS 实现替代（Metro 与 Jest 同步重定向），加密仍走 Nitro 原生模块；大附件 base64 转换会比 C++ 实现慢。

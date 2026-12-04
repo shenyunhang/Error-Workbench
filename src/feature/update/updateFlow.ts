@@ -1,7 +1,12 @@
 import { getSetting, setSetting } from '../../data/database/repository';
 import { getInstalledVersionCode } from '../../platform/androidInstaller';
-import type { UpdateInstallationResult, UpdateProgress } from './androidUpdater';
-import { downloadAndInstallInBackground } from './backgroundApkDownload';
+import {
+  verifyDownloadedApkAndInstall,
+  type DownloadedUpdate,
+  type UpdateInstallationResult,
+  type UpdateProgress,
+} from './androidUpdater';
+import { downloadUpdateInBackground } from './backgroundApkDownload';
 import { readAutomaticUpdatePreferences } from './automaticUpdateStorage';
 import {
   checkLatestRelease,
@@ -35,14 +40,28 @@ export async function checkForApplicationUpdate(): Promise<ReleaseCheckResult> {
 
 /**
  * 自动与手动下载都走系统下载器：交给 DownloadManager 后可以退出 App，
- * 回来时从挂起状态恢复并自动校验、唤起安装器。原生模块缺失时内部回退 RNFS。
+ * 回来时从挂起状态恢复、校验并停在「待确认」，不会自动唤起安装器。
+ * 原生模块缺失时内部回退 RNFS 前台下载。
  */
-export async function installApplicationUpdate(
+export async function downloadApplicationUpdate(
   release: ReleaseInformation,
   onProgress?: (progress: UpdateProgress) => void,
 ): Promise<UpdateInstallationResult> {
   const wifiOnly = readAutomaticUpdatePreferences().downloadOnlyOnWifi;
-  return downloadAndInstallInBackground(release, { wifiOnly, onProgress });
+  return downloadUpdateInBackground(release, { wifiOnly, onProgress });
+}
+
+/**
+ * 用户点「立即安装」之后的唯一安装入口：重新校验 SHA-256、检查安装权限、
+ * 唤起系统安装器。下载完成或回前台恢复都不会调用它。
+ */
+export async function installDownloadedApplicationUpdate(
+  downloadedUpdate: DownloadedUpdate,
+): Promise<UpdateInstallationResult> {
+  return verifyDownloadedApkAndInstall(
+    downloadedUpdate.apkPath,
+    downloadedUpdate.release.sha256,
+  );
 }
 
 export function describeReleaseCheckResult(

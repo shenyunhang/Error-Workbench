@@ -8,17 +8,19 @@ import {
 } from '../feature/update/automaticUpdate';
 import { FOREGROUND_POLL_INTERVAL_MILLISECONDS } from '../feature/update/autoUpdatePolicy';
 import type {
+  DownloadedUpdate,
   UpdateInstallationResult,
   UpdateProgress,
 } from '../feature/update/androidUpdater';
 import {
-  downloadAndInstallInBackground,
+  downloadUpdateInBackground,
   readPendingBackgroundDownload,
 } from '../feature/update/backgroundApkDownload';
 import type { ReleaseInformation } from '../feature/update/releaseClient';
 import {
   checkForApplicationUpdate,
-  installApplicationUpdate,
+  downloadApplicationUpdate,
+  installDownloadedApplicationUpdate,
 } from '../feature/update/updateFlow';
 import {
   readAutomaticUpdatePreferences,
@@ -30,8 +32,10 @@ export type AutomaticUpdatePhase =
   | 'idle'
   | 'checking'
   | 'downloading'
-  | 'waiting'
+  | 'awaiting-confirmation'
+  | 'installing'
   | 'installed'
+  | 'waiting'
   | 'failed';
 
 export interface AutomaticUpdateViewState {
@@ -40,8 +44,15 @@ export interface AutomaticUpdateViewState {
   release: ReleaseInformation | null;
   progressPercent: number | null;
   isBusy: boolean;
+  /**
+   * 下载完成、等待用户确认的更新包。只存在内存里，不写 app_setting：
+   * 退出 App 或进程被回收后不再恢复，磁盘上的 APK 仍会被复用，但必须重新确认。
+   */
+  pendingConfirmation: DownloadedUpdate | null;
   checkNow: () => void;
-  installNow: () => void;
+  downloadNow: () => void;
+  confirmInstall: () => void;
+  dismissConfirmation: () => void;
   skipRelease: () => void;
 }
 
@@ -55,7 +66,7 @@ function describeAwaitingReason(
   if (reason === 'waiting-for-wifi') {
     return `发现 ${versionName}，当前非 WiFi，连接 WiFi 后会自动下载`;
   }
-  return `发现 ${versionName}，已关闭自动下载，可手动下载安装或跳过此版本`;
+  return `发现 ${versionName}，已关闭自动下载，可手动下载更新包或跳过此版本`;
 }
 
 function toProgressPercent(progress: UpdateProgress): number {
@@ -67,19 +78,31 @@ function toProgressPercent(progress: UpdateProgress): number {
 /**
  * 冷启动、回前台与前台定时都会触发一次尝试；是否真的访问 GitHub 由
  * shouldRunAutomaticCheck 节流。enabled 需等数据库与 versionCode 就绪后才置真。
+ * 下载完成只落到「待确认」，只有用户点「立即安装」才会唤起系统安装器。
  */
 export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
   const [phase, setPhase] = useState<AutomaticUpdatePhase>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const [release, setRelease] = useState<ReleaseInformation | null>(null);
   const [progressPercent, setProgressPercent] = useState<number | null>(null);
+  const [pendingConfirmation, setPendingConfirmation] =
+    useState<DownloadedUpdate | null>(null);
   const busyRef = useRef(false);
   const releaseRef = useRef<ReleaseInformation | null>(null);
+  const confirmationRef = useRef<DownloadedUpdate | null>(null);
 
   const setCurrentRelease = useCallback((next: ReleaseInformation | null) => {
     releaseRef.current = next;
     setRelease(next);
   }, []);
+
+  const setCurrentConfirmation = useCallback(
+    (next: DownloadedUpdate | null) => {
+      confirmationRef.current = next;
+      setPendingConfirmation(next);
+    },
+    [],
+  );
 
   const buildDependencies = useCallback(
     (forced: boolean): AutomaticUpdateDependencies => ({
@@ -92,7 +115,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
         }),
       checkLatest: checkForApplicationUpdate,
       readNetworkType: getNetworkConnectionType,
-      download: installApplicationUpdate,
+      download: downloadApplicationUpdate,
       onProgress: progress => {
         setPhase('downloading');
         setProgressPercent(toProgressPercent(progress));
@@ -102,23 +125,35 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     [],
   );
 
-  const applyInstallResult = useCallback(
+  const applyDownloadResult = useCallback(
     (result: UpdateInstallationResult, target: ReleaseInformation) => {
       const summary = describeInstallationResult(result);
       setPhase(summary.phase);
       setMessage(summary.message);
+      if (result.status === 'ready-to-install') {
+        setCurrentConfirmation(result.downloadedUpdate);
+      } else if (
+        result.status === 'installed' ||
+        result.status === 'checksum-mismatch' ||
+        result.status === 'download-failed' ||
+        result.status === 'background-pending'
+      ) {
+        // 安装已唤起、包已损坏或还在下载中时都不该留着旧的确认卡。
+        // permission-required 要保留：用户开启权限后回来还要再点一次「立即安装」。
+        setCurrentConfirmation(null);
+      }
       if (summary.keepRelease) {
         setCurrentRelease(target);
       } else {
         setCurrentRelease(null);
       }
     },
-    [setCurrentRelease],
+    [setCurrentConfirmation, setCurrentRelease],
   );
 
   const run = useCallback(
     async (forced: boolean): Promise<void> => {
-      if (!enabled || busyRef.current) {
+      if (!enabled || busyRef.current || confirmationRef.current !== null) {
         return;
       }
       busyRef.current = true;
@@ -151,8 +186,8 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
               describeAwaitingReason(outcome.reason, outcome.release.versionName),
             );
             break;
-          case 'install-result':
-            applyInstallResult(outcome.result, outcome.release);
+          case 'download-result':
+            applyDownloadResult(outcome.downloadResult, outcome.release);
             break;
         }
       } catch (error) {
@@ -164,17 +199,17 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
         busyRef.current = false;
       }
     },
-    [applyInstallResult, buildDependencies, enabled, setCurrentRelease],
+    [applyDownloadResult, buildDependencies, enabled, setCurrentRelease],
   );
 
   /**
    * 冷启动 / 回前台先恢复挂起的系统下载：进程可能在上次下载途中被回收，
-   * 而 DownloadManager 已经把包下完，这里重新附着、校验并唤起安装器。
-   * 没有挂起任务时才走常规的节流检查。
+   * 而 DownloadManager 已经把包下完，这里重新附着、校验后停在待确认。
+   * 已经有待确认的包时直接让出，避免重复检查把确认卡覆盖掉。
    */
   const resume = useCallback(
     async (forced: boolean): Promise<void> => {
-      if (!enabled || busyRef.current) {
+      if (!enabled || busyRef.current || confirmationRef.current !== null) {
         return;
       }
       const pending = readPendingBackgroundDownload();
@@ -188,14 +223,14 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       setProgressPercent(null);
       setMessage(null);
       try {
-        const result = await downloadAndInstallInBackground(pending.release, {
+        const result = await downloadUpdateInBackground(pending.release, {
           wifiOnly: pending.wifiOnly,
           onProgress: progress => {
             setPhase('downloading');
             setProgressPercent(toProgressPercent(progress));
           },
         });
-        applyInstallResult(result, pending.release);
+        applyDownloadResult(result, pending.release);
       } catch (error) {
         setPhase('failed');
         setMessage(
@@ -205,7 +240,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
         busyRef.current = false;
       }
     },
-    [applyInstallResult, enabled, run, setCurrentRelease],
+    [applyDownloadResult, enabled, run, setCurrentRelease],
   );
 
   useEffect(() => {
@@ -230,26 +265,64 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
   }, [enabled, resume]);
 
   const checkNow = useCallback(() => {
+    if (confirmationRef.current !== null) {
+      setMessage('已有下载完成的更新包，请先点「立即安装」或「稍后再说」。');
+      return;
+    }
     resume(true).catch(error => {
       setMessage(error instanceof Error ? error.message : '检查更新失败');
     });
   }, [resume]);
 
-  const installNow = useCallback(() => {
+  /** 手动下载与自动下载共用同一条链路：下完同样停在待确认，不自动安装。 */
+  const downloadNow = useCallback(() => {
     const target = releaseRef.current;
-    if (target === null || busyRef.current) {
+    if (
+      target === null ||
+      busyRef.current ||
+      confirmationRef.current !== null
+    ) {
       return;
     }
     busyRef.current = true;
     setPhase('downloading');
     setProgressPercent(0);
-    installApplicationUpdate(target, progress => {
+    downloadApplicationUpdate(target, progress => {
       setProgressPercent(toProgressPercent(progress));
     })
+      .then(result => {
+        applyDownloadResult(result, target);
+      })
+      .catch(error => {
+        setPhase('failed');
+        setMessage(error instanceof Error ? error.message : '下载失败');
+      })
+      .finally(() => {
+        busyRef.current = false;
+      });
+  }, [applyDownloadResult]);
+
+  /** 只有这个动作会调用 installApk；它会重新校验 SHA-256 并检查安装权限。 */
+  const confirmInstall = useCallback(() => {
+    const target = confirmationRef.current;
+    if (target === null || busyRef.current) {
+      return;
+    }
+    busyRef.current = true;
+    setPhase('installing');
+    setMessage(null);
+    installDownloadedApplicationUpdate(target)
       .then(result => {
         const summary = describeInstallationResult(result);
         setPhase(summary.phase);
         setMessage(summary.message);
+        if (
+          result.status === 'installed' ||
+          result.status === 'checksum-mismatch' ||
+          result.status === 'download-failed'
+        ) {
+          setCurrentConfirmation(null);
+        }
         if (!summary.keepRelease) {
           setCurrentRelease(null);
         }
@@ -261,7 +334,20 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       .finally(() => {
         busyRef.current = false;
       });
-  }, [setCurrentRelease]);
+  }, [setCurrentConfirmation, setCurrentRelease]);
+
+  /** 「稍后再说」只清内存状态：APK 仍在磁盘，不会自动安装，也不会立刻重新下载。 */
+  const dismissConfirmation = useCallback(() => {
+    const target = confirmationRef.current;
+    if (target === null) {
+      return;
+    }
+    setCurrentConfirmation(null);
+    setPhase('idle');
+    setMessage(
+      `${target.release.versionName} 更新包已保留在本机，暂不安装。之后可在「立即检查 GitHub 最新版本」或「下载更新包」后重新确认；退出 App 不会自动安装。`,
+    );
+  }, [setCurrentConfirmation]);
 
   const skipRelease = useCallback(() => {
     const target = releaseRef.current;
@@ -269,20 +355,27 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       return;
     }
     skipAutomaticReleaseVersion(target.versionCode);
+    setCurrentConfirmation(null);
     setCurrentRelease(null);
     setPhase('idle');
     setProgressPercent(null);
     setMessage(`已跳过 ${target.versionName}，出现更高版本时仍会提醒`);
-  }, [setCurrentRelease]);
+  }, [setCurrentConfirmation, setCurrentRelease]);
 
   return {
     phase,
     message,
     release,
     progressPercent,
-    isBusy: phase === 'checking' || phase === 'downloading',
+    isBusy:
+      phase === 'checking' ||
+      phase === 'downloading' ||
+      phase === 'installing',
+    pendingConfirmation,
     checkNow,
-    installNow,
+    downloadNow,
+    confirmInstall,
+    dismissConfirmation,
     skipRelease,
   };
 }

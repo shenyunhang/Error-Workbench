@@ -572,7 +572,7 @@ export default function SettingsScreen({
         />
         <ToggleRow
           label="发现新版本后自动下载"
-          description="交给系统下载器在后台下载，退出 App 或锁屏也会继续；关闭后只在本页提示，由你手动点下载"
+          description="交给系统下载器在后台下载，退出 App 或锁屏也会继续；下载完成只在本页提示，必须点「立即安装」才会安装"
           value={automaticUpdatePreferences.automaticDownloadEnabled}
           onValueChange={value =>
             handleAutomaticUpdateChange({ automaticDownloadEnabled: value })
@@ -648,9 +648,9 @@ export default function SettingsScreen({
             label={
               automaticUpdate.phase === 'downloading'
                 ? `下载中… ${automaticUpdate.progressPercent ?? 0}%`
-                : `下载并安装 ${automaticUpdate.release?.versionName ?? ''}`
+                : `下载更新包 ${automaticUpdate.release?.versionName ?? ''}`
             }
-            onPress={automaticUpdate.installNow}
+            onPress={automaticUpdate.downloadNow}
             disabled={automaticUpdate.isBusy}
             isDarkMode={isDarkMode}
           />
@@ -666,6 +666,46 @@ export default function SettingsScreen({
           />
         ) : null}
       </Card>
+      {automaticUpdate.pendingConfirmation !== null ? (
+        <Card isDarkMode={isDarkMode}>
+          <View style={applicationStyles.statusLine}>
+            <Text
+              style={[
+                applicationStyles.label,
+                applicationStyles.flexFill,
+                { color: palette.text },
+              ]}>
+              更新包已就绪，等待确认
+            </Text>
+            <Pill
+              label="待确认安装"
+              tone="warning"
+              isDarkMode={isDarkMode}
+            />
+          </View>
+          <MessageText isDarkMode={isDarkMode}>
+            {`${automaticUpdate.pendingConfirmation.release.versionName}（versionCode ${automaticUpdate.pendingConfirmation.release.versionCode}）已下载并通过 SHA-256 校验。只有点「立即安装」才会唤起系统安装器；点「稍后再说」不会安装，更新包仍留在本机。`}
+          </MessageText>
+          <ActionButton
+            label={
+              automaticUpdate.isBusy
+                ? '处理中…'
+                : `立即安装 ${automaticUpdate.pendingConfirmation.release.versionName}`
+            }
+            onPress={automaticUpdate.confirmInstall}
+            disabled={automaticUpdate.isBusy}
+            isDarkMode={isDarkMode}
+          />
+          <ActionButton
+            label="稍后再说"
+            onPress={automaticUpdate.dismissConfirmation}
+            disabled={automaticUpdate.isBusy}
+            tone="ghost"
+            size="small"
+            isDarkMode={isDarkMode}
+          />
+        </Card>
+      ) : null}
       {automaticUpdate.message !== null ? (
         <MessageText
           isDarkMode={isDarkMode}
@@ -679,10 +719,10 @@ export default function SettingsScreen({
         tone="secondary"
       />
       <MessageText isDarkMode={isDarkMode}>
-        下载由系统下载器承担，App 里没有后台常驻服务，也不额外申请权限；回到前台会自动继续，下载完成后重新校验 SHA-256 并唤起系统安装器。
+        下载由系统下载器承担，App 里没有后台常驻服务，也不额外申请权限；回到前台会自动继续，下载完成后重新校验 SHA-256 并停在本页的待确认卡片，不会自动安装。
       </MessageText>
       <MessageText isDarkMode={isDarkMode}>
-        Android 不允许静默安装：自动流程的终点是校验 SHA-256 后唤起系统安装器，仍需在系统弹窗里确认。更新包必须与已装版本使用同一签名，否则无法覆盖安装。
+        只有点「立即安装」才会唤起系统安装器，系统弹窗里仍需再确认一次。待确认状态只存在内存里：退出 App 后不会自动安装，已下载的安装包会被复用但仍需重新确认。更新包必须与已装版本使用同一签名，否则无法覆盖安装。
       </MessageText>
 
       <SectionTitle isDarkMode={isDarkMode}>本地备份</SectionTitle>

@@ -7,12 +7,13 @@ import {
   removeSystemDownload,
 } from '../src/platform/systemDownloadManager';
 import {
-  downloadAndInstall,
+  downloadUpdateInForeground,
   hasVerifiedInstallableUpdateApk,
   INSTALLABLE_UPDATE_APK_PATH,
+  verifyDownloadedApk,
   verifyDownloadedApkAndInstall,
 } from '../src/feature/update/androidUpdater';
-import { downloadAndInstallInBackground } from '../src/feature/update/backgroundApkDownload';
+import { downloadUpdateInBackground } from '../src/feature/update/backgroundApkDownload';
 import {
   BACKGROUND_DOWNLOAD_SETTING_KEY,
   buildDestinationSubPath,
@@ -51,7 +52,8 @@ jest.mock('../src/feature/update/androidUpdater', () => ({
   INSTALLABLE_UPDATE_APK_PATH:
     '/external/files/update/error-workbench-install.apk',
   hasVerifiedInstallableUpdateApk: jest.fn(),
-  downloadAndInstall: jest.fn(),
+  downloadUpdateInForeground: jest.fn(),
+  verifyDownloadedApk: jest.fn(),
   verifyDownloadedApkAndInstall: jest.fn(),
 }));
 
@@ -66,11 +68,21 @@ const RELEASE: ReleaseInformation = {
   publishedAt: '2026-12-03T00:00:00Z',
 };
 
-const foreground = downloadAndInstall as jest.MockedFunction<
-  typeof downloadAndInstall
+function readyToInstall(apkPath: string = INSTALLABLE_UPDATE_APK_PATH) {
+  return {
+    status: 'ready-to-install' as const,
+    downloadedUpdate: { apkPath, release: RELEASE },
+  };
+}
+
+const foreground = downloadUpdateInForeground as jest.MockedFunction<
+  typeof downloadUpdateInForeground
 >;
 const verifiedInstallable = hasVerifiedInstallableUpdateApk as jest.MockedFunction<
   typeof hasVerifiedInstallableUpdateApk
+>;
+const verifyOnly = verifyDownloadedApk as jest.MockedFunction<
+  typeof verifyDownloadedApk
 >;
 const verifyAndInstall = verifyDownloadedApkAndInstall as jest.MockedFunction<
   typeof verifyDownloadedApkAndInstall
@@ -126,46 +138,49 @@ beforeEach(() => {
   query.mockResolvedValue(successfulStatus());
   remove.mockResolvedValue(true);
   verifiedInstallable.mockResolvedValue(false);
+  verifyOnly.mockResolvedValue(null);
   verifyAndInstall.mockResolvedValue({ status: 'installed' });
-  foreground.mockResolvedValue({ status: 'installed' });
+  foreground.mockResolvedValue(readyToInstall(downloadedApkPath));
   (RNFS.mkdir as jest.Mock).mockResolvedValue(undefined);
   (RNFS.unlink as jest.Mock).mockResolvedValue(undefined);
   (RNFS.moveFile as jest.Mock).mockResolvedValue(undefined);
 });
 
-describe('系统下载器接管更新包下载', () => {
+describe('系统下载器接管更新包下载，下载完成只停在待确认', () => {
   test('原生模块不可用时退回原来的 RNFS 前台下载', async () => {
     available.mockReturnValue(false);
     const onProgress = jest.fn();
     expect(
-      await downloadAndInstallInBackground(RELEASE, {
+      await downloadUpdateInBackground(RELEASE, {
         wifiOnly: true,
         onProgress,
       }),
-    ).toEqual({ status: 'installed' });
+    ).toEqual(readyToInstall(downloadedApkPath));
     expect(foreground).toHaveBeenCalledWith(RELEASE, onProgress);
     expect(enqueue).not.toHaveBeenCalled();
+    expect(verifyAndInstall).not.toHaveBeenCalled();
   });
 
-  test('首次入队后成功：先把包挪出系统下载器路径，再移除记录，最后校验安装', async () => {
+  test('首次入队后成功：先搬迁、再移除记录、最后只校验，绝不唤起安装器', async () => {
     const onProgress = jest.fn();
     expect(
-      await downloadAndInstallInBackground(RELEASE, {
+      await downloadUpdateInBackground(RELEASE, {
         wifiOnly: true,
         onProgress,
       }),
-    ).toEqual({ status: 'installed' });
+    ).toEqual(readyToInstall());
 
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         url: RELEASE.apkDownloadUrl,
         destinationSubPath: 'update/error-workbench-0.6.2.apk',
         wifiOnly: true,
+        description: '下载完成后回到 App 会提示确认安装',
       }),
     );
     expect(query).toHaveBeenCalledWith(123);
     // DownloadManager.remove() 会删掉自己写的文件：搬迁必须发生在 remove 之前，
-    // 校验安装必须发生在 remove 之后，否则装的是一个已经被删掉的包。
+    // 校验必须发生在 remove 之后，否则校验的是一个已经被删掉的包。
     expect(RNFS.moveFile).toHaveBeenCalledWith(
       downloadedApkPath,
       INSTALLABLE_UPDATE_APK_PATH,
@@ -174,46 +189,43 @@ describe('系统下载器接管更新包下载', () => {
       remove.mock.invocationCallOrder[0],
     );
     expect(remove.mock.invocationCallOrder[0]).toBeLessThan(
-      verifyAndInstall.mock.invocationCallOrder[0],
+      verifyOnly.mock.invocationCallOrder[0],
     );
     expect(remove).toHaveBeenCalledWith(123);
-    expect(verifyAndInstall).toHaveBeenCalledWith(
+    expect(verifyOnly).toHaveBeenCalledWith(
       INSTALLABLE_UPDATE_APK_PATH,
       RELEASE.sha256,
     );
+    expect(verifyAndInstall).not.toHaveBeenCalled();
     expect(writeSetting).toHaveBeenLastCalledWith(
       BACKGROUND_DOWNLOAD_SETTING_KEY,
       '',
     );
   });
 
-  test('搬迁失败时不移除系统下载记录，直接从原路径安装', async () => {
+  test('搬迁失败时不移除系统下载记录，直接从原路径进入待确认', async () => {
     (RNFS.moveFile as jest.Mock).mockRejectedValue(new Error('搬迁失败'));
     expect(
-      await downloadAndInstallInBackground(RELEASE, { wifiOnly: true }),
-    ).toEqual({ status: 'installed' });
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: true }),
+    ).toEqual(readyToInstall(downloadedApkPath));
     expect(remove).not.toHaveBeenCalled();
-    expect(verifyAndInstall).toHaveBeenCalledWith(
-      downloadedApkPath,
-      RELEASE.sha256,
-    );
+    expect(verifyOnly).toHaveBeenCalledWith(downloadedApkPath, RELEASE.sha256);
+    expect(verifyAndInstall).not.toHaveBeenCalled();
   });
 
-  test('已有校验通过的安装包时不再入队下载，并清理残留挂起记录', async () => {
+  test('已有校验通过的安装包时不再入队下载，只重新进入待确认', async () => {
     verifiedInstallable.mockResolvedValue(true);
     readSetting.mockReturnValue(
       serializePendingBackgroundDownload(makePending({ downloadId: 77 })),
     );
     expect(
-      await downloadAndInstallInBackground(RELEASE, { wifiOnly: true }),
-    ).toEqual({ status: 'installed' });
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: true }),
+    ).toEqual(readyToInstall());
     expect(enqueue).not.toHaveBeenCalled();
     expect(RNFS.moveFile).not.toHaveBeenCalled();
+    expect(verifyOnly).not.toHaveBeenCalled();
+    expect(verifyAndInstall).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalledWith(77);
-    expect(verifyAndInstall).toHaveBeenCalledWith(
-      INSTALLABLE_UPDATE_APK_PATH,
-      RELEASE.sha256,
-    );
     expect(writeSetting).toHaveBeenLastCalledWith(
       BACKGROUND_DOWNLOAD_SETTING_KEY,
       '',
@@ -225,11 +237,12 @@ describe('系统下载器接管更新包下载', () => {
       serializePendingBackgroundDownload(makePending({ downloadId: 77 })),
     );
     expect(
-      await downloadAndInstallInBackground(RELEASE, { wifiOnly: false }),
-    ).toEqual({ status: 'installed' });
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: false }),
+    ).toEqual(readyToInstall());
     expect(enqueue).not.toHaveBeenCalled();
     expect(query).toHaveBeenCalledWith(77);
     expect(remove).toHaveBeenCalledWith(77);
+    expect(verifyAndInstall).not.toHaveBeenCalled();
   });
 
   test('挂起的是旧版本时取消旧任务、删掉旧版本包并重新入队', async () => {
@@ -242,13 +255,27 @@ describe('系统下载器接管更新包下载', () => {
       ),
     );
     expect(
-      await downloadAndInstallInBackground(RELEASE, { wifiOnly: true }),
-    ).toEqual({ status: 'installed' });
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: true }),
+    ).toEqual(readyToInstall());
     expect(remove).toHaveBeenCalledWith(77);
     expect(RNFS.unlink).toHaveBeenCalledWith(
       '/external/files/update/error-workbench-0.6.1.apk',
     );
     expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(verifyAndInstall).not.toHaveBeenCalled();
+  });
+
+  test('下载完成但 SHA-256 不匹配时返回失败，不进入待确认', async () => {
+    const mismatch = {
+      status: 'checksum-mismatch' as const,
+      expected: RELEASE.sha256,
+      actual: 'b'.repeat(64),
+    };
+    verifyOnly.mockResolvedValue(mismatch);
+    expect(
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: true }),
+    ).toEqual(mismatch);
+    expect(verifyAndInstall).not.toHaveBeenCalled();
   });
 
   test('系统下载连续失败时最多重新入队两次，然后返回失败', async () => {
@@ -257,7 +284,7 @@ describe('系统下载器接管更新包下载', () => {
       .mockResolvedValueOnce(111)
       .mockResolvedValueOnce(222)
       .mockResolvedValueOnce(333);
-    const result = await downloadAndInstallInBackground(RELEASE, {
+    const result = await downloadUpdateInBackground(RELEASE, {
       wifiOnly: false,
     });
     expect(result).toEqual({
@@ -276,8 +303,9 @@ describe('系统下载器接管更新包下载', () => {
   test('入队抛异常时退回 RNFS，不让自动更新停摆', async () => {
     enqueue.mockRejectedValue(new Error('DownloadManager 不可用'));
     expect(
-      await downloadAndInstallInBackground(RELEASE, { wifiOnly: false }),
-    ).toEqual({ status: 'installed' });
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: false }),
+    ).toEqual(readyToInstall(downloadedApkPath));
     expect(foreground).toHaveBeenCalled();
+    expect(verifyAndInstall).not.toHaveBeenCalled();
   });
 });

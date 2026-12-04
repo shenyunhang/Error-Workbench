@@ -43,13 +43,13 @@ export type AutomaticUpdateOutcome =
       reason: 'manual' | 'offline' | 'waiting-for-wifi';
     }
   | {
-      status: 'install-result';
+      status: 'download-result';
       release: ReleaseInformation;
-      result: UpdateInstallationResult;
+      downloadResult: UpdateInstallationResult;
     };
 
 export interface InstallationSummary {
-  phase: 'installed' | 'waiting' | 'failed';
+  phase: 'installed' | 'waiting' | 'failed' | 'awaiting-confirmation';
   message: string;
   /** 安装已唤起或校验失败时是否仍把 Release 留在界面上供用户重试。 */
   keepRelease: boolean;
@@ -68,9 +68,15 @@ export function describeInstallationResult(
       };
     case 'permission-required':
       return {
-        phase: 'waiting',
+        phase: 'awaiting-confirmation',
         message:
-          '未允许「安装未知应用」：已下载且校验通过的安装包会保留。请到「设置 → 权限与系统设置」开启后重新点击安装；这不影响 App 启动和本地数据。',
+          '未允许「安装未知应用」：已下载且校验通过的安装包会保留。请到「设置 → 权限与系统设置」开启后回到本页再点「立即安装」；这不影响 App 启动和本地数据。',
+        keepRelease: true,
+      };
+    case 'ready-to-install':
+      return {
+        phase: 'awaiting-confirmation',
+        message: `${result.downloadedUpdate.release.versionName} 更新包已下载并通过 SHA-256 校验，点「立即安装」才会唤起系统安装器`,
         keepRelease: true,
       };
     case 'checksum-mismatch':
@@ -83,7 +89,7 @@ export function describeInstallationResult(
       return {
         phase: 'waiting',
         message:
-          '更新包正在由系统下载器后台下载，可以退出 App；下载完成后回到前台会自动校验并唤起安装器',
+          '更新包正在由系统下载器后台下载，可以退出 App；下载完成后回到前台会先提示确认，不会自动安装',
         keepRelease: true,
       };
     default:
@@ -109,8 +115,8 @@ function persistCheckOutcome(
 
 /**
  * 一次完整的自动更新流程：
- * 节流判断 → 检查 GitHub 最新 Release → 跳过版本判断 → 网络判断 → 下载 → 安装。
- * Android 不允许静默安装，最后一跳只能唤起系统安装器。
+ * 节流判断 → 检查 GitHub 最新 Release → 跳过版本判断 → 网络判断 → 下载 → 待确认。
+ * 下载完成不会唤起系统安装器；安装只由用户在设置页点「立即安装」触发。
  */
 export async function runAutomaticUpdate(
   dependencies: AutomaticUpdateDependencies,
@@ -170,14 +176,14 @@ export async function runAutomaticUpdate(
     };
   }
 
-  let result: UpdateInstallationResult;
+  let downloadResult: UpdateInstallationResult;
   try {
-    result = await dependencies.download(release, dependencies.onProgress);
+    downloadResult = await dependencies.download(release, dependencies.onProgress);
   } catch (error) {
-    result = {
+    downloadResult = {
       status: 'download-failed',
       message: error instanceof Error ? error.message : '下载更新包失败',
     };
   }
-  return { status: 'install-result', release, result };
+  return { status: 'download-result', release, downloadResult };
 }

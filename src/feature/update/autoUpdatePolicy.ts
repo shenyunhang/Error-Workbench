@@ -88,9 +88,9 @@ export type AutomaticDownloadDecision =
   | { download: false; reason: 'manual' | 'offline' | 'waiting-for-wifi' };
 
 /**
- * Android 无法静默安装：这里的「自动下载」终点是唤起系统安装器，
- * 用户仍需在系统弹窗里点「安装」。网络类型识别失败时按 unknown 放行，
- * 避免原生模块缺失导致自动更新永久停摆。
+ * 「自动下载」只负责把更新包下到本机并校验，终点是设置页的待确认卡片；
+ * 用户点「立即安装」之后才会唤起系统安装器。网络类型识别失败时按 unknown
+ * 放行，避免原生模块缺失导致自动更新永久停摆。
  */
 export function shouldDownloadAutomatically(
   preferences: AutomaticUpdatePreferences,

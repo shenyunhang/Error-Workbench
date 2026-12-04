@@ -8,11 +8,11 @@ import {
   type SystemDownloadStatus,
 } from '../../platform/systemDownloadManager';
 import {
-  downloadAndInstall,
+  downloadUpdateInForeground,
   hasVerifiedInstallableUpdateApk,
   INSTALLABLE_UPDATE_APK_PATH,
   UPDATE_DIRECTORY,
-  verifyDownloadedApkAndInstall,
+  verifyDownloadedApk,
   type UpdateInstallationResult,
   type UpdateProgress,
 } from './androidUpdater';
@@ -74,7 +74,7 @@ function pathFromDestinationSubPath(destinationSubPath: string): string {
 /**
  * DownloadManager.remove() 会删掉它自己写入的文件，而且文件清理由系统服务异步完成。
  * 因此成功后先把 APK 挪到系统下载器不再管理的安装路径，再移除下载记录。
- * 搬迁失败时返回 false，调用方会跳过 remove() 并直接从原路径安装，避免把包装没了。
+ * 搬迁失败时返回 false，调用方会跳过 remove() 并直接校验原路径下的包，避免把包装没了。
  */
 async function relocateApkForInstallation(
   downloadedApkPath: string,
@@ -89,33 +89,38 @@ async function relocateApkForInstallation(
 }
 
 /**
- * 发现新版后把下载交给系统 DownloadManager。
+ * 发现新版后把下载交给系统 DownloadManager，只下载、不安装。
  * - 同一版本已有挂起任务时直接附着，不重复入队；
  * - 下载期间可以退出 App，回来后从挂起状态恢复、继续轮询；
  * - 完成后先把包挪出系统下载器管理的路径（remove() 会删文件），
- *   再移除系统下载记录，最后重新校验 SHA-256 并唤起系统安装器；
+ *   再移除系统下载记录，重新校验 SHA-256，最后返回待用户确认的包；
  * - 已校验的安装包会被复用，权限引导或重试不需要重新下载；
- * - 原生模块缺失或入队失败时退回原来的 RNFS 前台下载。
+ * - 原生模块缺失或入队失败时退回原来的 RNFS 前台下载；
+ * - 任何成功分支都不调用 installApk：安装只发生在用户点「立即安装」之后。
  */
-export async function downloadAndInstallInBackground(
+export async function downloadUpdateInBackground(
   release: ReleaseInformation,
   options: BackgroundDownloadOptions,
 ): Promise<UpdateInstallationResult> {
-  // 上一次已下完并校验通过（例如用户去开启「安装未知应用」后回来），直接复用。
+  // 上一次已下完并校验通过（例如用户去开启「安装未知应用」后回来），直接复用，
+  // 但依旧要重新走一遍确认，不能因为包在磁盘上就自动装。
   if (await hasVerifiedInstallableUpdateApk(release.sha256)) {
     const stale = readPendingBackgroundDownload();
     if (stale !== null) {
       await removeSystemDownload(stale.downloadId);
       writePendingBackgroundDownload(null);
     }
-    return verifyDownloadedApkAndInstall(
-      INSTALLABLE_UPDATE_APK_PATH,
-      release.sha256,
-    );
+    return {
+      status: 'ready-to-install',
+      downloadedUpdate: {
+        apkPath: INSTALLABLE_UPDATE_APK_PATH,
+        release,
+      },
+    };
   }
 
   if (!isSystemDownloadManagerAvailable()) {
-    return downloadAndInstall(release, options.onProgress);
+    return downloadUpdateInForeground(release, options.onProgress);
   }
 
   const destinationSubPath = buildDestinationSubPath(release.apkDownloadUrl);
@@ -143,7 +148,7 @@ export async function downloadAndInstallInBackground(
         destinationSubPath,
         wifiOnly: options.wifiOnly,
         title: `错题工作台 ${release.versionName} 更新包`,
-        description: '下载完成后回到 App 会自动校验并安装',
+        description: '下载完成后回到 App 会提示确认安装',
       });
       const next: PendingBackgroundDownload = {
         downloadId,
@@ -162,7 +167,7 @@ export async function downloadAndInstallInBackground(
 
   let downloadId = await ensureDownloadId();
   if (downloadId === null) {
-    return downloadAndInstall(release, options.onProgress);
+    return downloadUpdateInForeground(release, options.onProgress);
   }
 
   const deadline = Date.now() + BACKGROUND_DOWNLOAD_MAXIMUM_WAIT_MILLISECONDS;
@@ -181,14 +186,24 @@ export async function downloadAndInstallInBackground(
 
     if (status.state === 'successful') {
       // remove() 会连同已下载文件一起删除，且清理可能异步发生。先把包挪到
-      // 系统下载器不再管理的安装路径，再移除系统下载记录，最后才校验安装。
+      // 系统下载器不再管理的安装路径，再移除系统下载记录，最后校验后停在待确认。
       const relocated = await relocateApkForInstallation(apkPath);
       const installablePath = relocated ? INSTALLABLE_UPDATE_APK_PATH : apkPath;
       if (relocated) {
         await removeSystemDownload(downloadId);
       }
       writePendingBackgroundDownload(null);
-      return verifyDownloadedApkAndInstall(installablePath, release.sha256);
+      const verification = await verifyDownloadedApk(
+        installablePath,
+        release.sha256,
+      );
+      if (verification !== null) {
+        return verification;
+      }
+      return {
+        status: 'ready-to-install',
+        downloadedUpdate: { apkPath: installablePath, release },
+      };
     }
 
     if (isBackgroundDownloadActive(status.state)) {
@@ -211,7 +226,7 @@ export async function downloadAndInstallInBackground(
     retries += 1;
     downloadId = await ensureDownloadId();
     if (downloadId === null) {
-      return downloadAndInstall(release, options.onProgress);
+      return downloadUpdateInForeground(release, options.onProgress);
     }
   }
 

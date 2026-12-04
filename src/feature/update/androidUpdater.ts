@@ -16,12 +16,24 @@ export const UPDATE_DIRECTORY = `${RNFS.ExternalDirectoryPath}/update`;
  */
 export const INSTALLABLE_UPDATE_APK_PATH = `${UPDATE_DIRECTORY}/error-workbench-install.apk`;
 
+/**
+ * 已下载、已通过 SHA-256 校验、但还没有被用户确认安装的更新包。
+ * 只存在 App 内存里：进程被回收或重启后不恢复，磁盘上的 APK 由
+ * hasVerifiedInstallableUpdateApk() 复用，但必须重新走一遍确认。
+ */
+export interface DownloadedUpdate {
+  apkPath: string;
+  release: ReleaseInformation;
+}
+
 export type UpdateInstallationResult =
   | { status: 'installed' }
   | { status: 'permission-required' }
   | { status: 'checksum-mismatch'; expected: string; actual: string }
   /** 系统下载器仍在后台下载，本次前台轮询让出，挂起状态保留。 */
   | { status: 'background-pending' }
+  /** 下载完成且校验通过，停在这里等用户点「立即安装」，绝不自动唤起安装器。 */
+  | { status: 'ready-to-install'; downloadedUpdate: DownloadedUpdate }
   | { status: 'download-failed'; message: string };
 
 export interface UpdateProgress {
@@ -59,7 +71,11 @@ export async function hasVerifiedInstallableUpdateApk(
   return hasVerifiedApk(INSTALLABLE_UPDATE_APK_PATH, expectedSha256);
 }
 
-export async function downloadAndInstall(
+/**
+ * 原生系统下载器不可用时的前台回退：只下载并校验，不安装。
+ * 与后台下载共用同一个「下载完成 → 待用户确认」的终点。
+ */
+export async function downloadUpdateInForeground(
   release: ReleaseInformation,
   onProgress?: (progress: UpdateProgress) => void,
 ): Promise<UpdateInstallationResult> {
@@ -96,17 +112,25 @@ export async function downloadAndInstall(
     onProgress?.({ bytesWritten: 1, totalBytes: 1 });
   }
 
-  return verifyDownloadedApkAndInstall(apkPath, release.sha256);
+  const verification = await verifyDownloadedApk(apkPath, release.sha256);
+  if (verification !== null) {
+    return verification;
+  }
+  return {
+    status: 'ready-to-install',
+    downloadedUpdate: { apkPath, release },
+  };
 }
 
 /**
- * 前台 RNFS 下载与系统 DownloadManager 后台下载共用同一道校验 + 安装关口。
- * 后台下载可能在 App 进程被回收后完成，回来时仍要重新算一次 SHA-256。
+ * 只做 SHA-256 校验：返回 null 表示校验通过，否则返回可直接交给界面的失败结果。
+ * 下载完成后立刻调一次，确认安装时 verifyDownloadedApkAndInstall() 还会再算一次，
+ * 避免包在等待确认期间被替换。
  */
-export async function verifyDownloadedApkAndInstall(
+export async function verifyDownloadedApk(
   apkPath: string,
   expectedSha256: string,
-): Promise<UpdateInstallationResult> {
+): Promise<UpdateInstallationResult | null> {
   let actualSha256: string;
   try {
     actualSha256 = await RNFS.hash(apkPath, 'sha256');
@@ -123,6 +147,22 @@ export async function verifyDownloadedApkAndInstall(
       expected: expectedSha256,
       actual: actualSha256,
     };
+  }
+
+  return null;
+}
+
+/**
+ * 用户点「立即安装」之后的唯一安装入口：重新校验 SHA-256、检查安装权限、
+ * 唤起系统安装器。下载完成本身绝不调用这个函数。
+ */
+export async function verifyDownloadedApkAndInstall(
+  apkPath: string,
+  expectedSha256: string,
+): Promise<UpdateInstallationResult> {
+  const verification = await verifyDownloadedApk(apkPath, expectedSha256);
+  if (verification !== null) {
+    return verification;
   }
 
   // 这里的检查结果不能被当成「已授权」的前提：原生模块不可用、系统拒绝查询、
