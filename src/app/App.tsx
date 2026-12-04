@@ -1,6 +1,7 @@
 /* eslint-disable react-native/no-inline-styles -- 全局提示条与导航选中态随主题色动态着色。 */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  BackHandler,
   StatusBar,
   Text,
   TouchableOpacity,
@@ -34,31 +35,34 @@ import ProblemDetailScreen from './screens/ProblemDetailScreen';
 import ReviewScreen from './screens/ReviewScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import SynchronizationScreen from './screens/SynchronizationScreen';
+import { TAB_DEFINITIONS } from './navigationStructure';
 import {
-  DIMENSION_SUMMARY_TABS,
-  TAB_DEFINITIONS,
-  type TabKey,
-} from './navigationStructure';
+  EXIT_CONFIRMATION_MESSAGE,
+  EXIT_CONFIRMATION_WINDOW_MS,
+  INITIAL_NAVIGATION_STATE,
+  describeBackTargetLabel,
+  hasVisibleOverlay,
+  isDimensionDrawerOpen,
+  openRoute,
+  replaceTopRoute,
+  resolveBackAction,
+  resolveHighlightedTab,
+  shouldShowDimensionSummary,
+  switchToTab,
+  topRoute,
+  type NavigationState,
+} from './navigationStack';
 import { applicationStyles } from './styles';
-
-interface ActiveConversation {
-  problemIdentifier: string;
-  conversationIdentifier: string | null;
-}
 
 export default function WorkbenchApp() {
   const isDarkMode = useColorScheme() === 'dark';
   const palette = usePalette(isDarkMode);
   const dimensions = useDimensions();
-  const [activeTab, setActiveTab] = useState<TabKey>('home');
-  const [detailIdentifier, setDetailIdentifier] = useState<string | null>(null);
-  const [captureBatch, setCaptureBatch] =
-    useState<CaptureCandidateBatch | null>(null);
-  const [activeConversation, setActiveConversation] =
-    useState<ActiveConversation | null>(null);
+  // 所有页面位置由这一条栈决定：主 tab 是底座，二级页与覆盖层记住来处。
+  const [navigation, setNavigation] = useState<NavigationState>(
+    INITIAL_NAVIGATION_STATE,
+  );
   const [refreshVersion, setRefreshVersion] = useState(0);
-  const [isDimensionDrawerVisible, setDimensionDrawerVisible] =
-    useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
   const [captureElapsedSeconds, setCaptureElapsedSeconds] = useState(0);
   const [canCancelCapture, setCanCancelCapture] = useState(false);
@@ -66,12 +70,22 @@ export default function WorkbenchApp() {
     'idle' | 'camera' | 'cloud'
   >('idle');
   const captureControllerRef = useRef<AbortController | null>(null);
+  const navigationRef = useRef(navigation);
+  const lastExitPressAtRef = useRef(0);
+  const exitMessageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+  navigationRef.current = navigation;
   const [message, setMessage] = useState<string | null>(null);
   const [initializationError, setInitializationError] = useState<string | null>(
     null,
   );
   // 自动更新要读数据库配置与真实 versionCode，必须等启动初始化完成再开启。
   const [startupReady, setStartupReady] = useState(false);
+
+  const isOverlayVisible = hasVisibleOverlay(navigation);
+  const highlightedTab = resolveHighlightedTab(navigation);
+  const backLabel = describeBackTargetLabel(navigation);
 
   const notifyDataChanged = useCallback(() => {
     setRefreshVersion(current => current + 1);
@@ -121,6 +135,57 @@ export default function WorkbenchApp() {
     return () => clearInterval(timer);
   }, [isCapturing]);
 
+  /** 系统返回键与 App 内返回按钮共用：逐层弹栈，根页不在这里退出。 */
+  const goBack = useCallback(() => {
+    lastExitPressAtRef.current = 0;
+    setNavigation(current => {
+      const action = resolveBackAction(current);
+      return action.kind === 'exit-prompt' ? current : action.next;
+    });
+  }, []);
+
+  // 全项目唯一的返回键订阅。抽屉不再自己注册，避免两个订阅者抢事件。
+  useEffect(() => {
+    const subscription = BackHandler.addEventListener(
+      'hardwareBackPress',
+      () => {
+        const action = resolveBackAction(navigationRef.current);
+        if (action.kind !== 'exit-prompt') {
+          lastExitPressAtRef.current = 0;
+          setNavigation(action.next);
+          setMessage(current =>
+            current === EXIT_CONFIRMATION_MESSAGE ? null : current,
+          );
+          return true;
+        }
+        const now = Date.now();
+        if (now - lastExitPressAtRef.current <= EXIT_CONFIRMATION_WINDOW_MS) {
+          // 两秒内的第二次返回交给系统默认处理，Activity 才会真正退出。
+          return false;
+        }
+        lastExitPressAtRef.current = now;
+        setMessage(EXIT_CONFIRMATION_MESSAGE);
+        if (exitMessageTimerRef.current !== null) {
+          clearTimeout(exitMessageTimerRef.current);
+        }
+        exitMessageTimerRef.current = setTimeout(() => {
+          setMessage(current =>
+            current === EXIT_CONFIRMATION_MESSAGE ? null : current,
+          );
+          exitMessageTimerRef.current = null;
+        }, EXIT_CONFIRMATION_WINDOW_MS);
+        return true;
+      },
+    );
+    return () => {
+      subscription.remove();
+      if (exitMessageTimerRef.current !== null) {
+        clearTimeout(exitMessageTimerRef.current);
+        exitMessageTimerRef.current = null;
+      }
+    };
+  }, []);
+
   const handleCancelCapture = useCallback(() => {
     const controller = captureControllerRef.current;
     if (controller === null) {
@@ -128,6 +193,12 @@ export default function WorkbenchApp() {
     }
     controller.abort();
     setMessage('正在取消识别…');
+  }, []);
+
+  const openCaptureReview = useCallback((batch: CaptureCandidateBatch) => {
+    setNavigation(current =>
+      openRoute(current, { kind: 'capture-review', batch }),
+    );
   }, []);
 
   const handleCapture = useCallback(
@@ -148,7 +219,7 @@ export default function WorkbenchApp() {
             scope,
             dimensions.captureAssignment,
           );
-          setCaptureBatch(batch);
+          openCaptureReview(batch);
           setMessage(null);
           return;
         }
@@ -159,7 +230,7 @@ export default function WorkbenchApp() {
           signal: controller.signal,
           assignment: dimensions.captureAssignment,
         });
-        setCaptureBatch(batch);
+        openCaptureReview(batch);
         setMessage(null);
       } catch (error) {
         setMessage(error instanceof Error ? error.message : '录入失败');
@@ -170,7 +241,7 @@ export default function WorkbenchApp() {
         setIsCapturing(false);
       }
     },
-    [dimensions.captureAssignment],
+    [dimensions.captureAssignment, openCaptureReview],
   );
 
   const handleManualCapture = useCallback(
@@ -184,7 +255,7 @@ export default function WorkbenchApp() {
           scope,
           dimensions.captureAssignment,
         );
-        setCaptureBatch(batch);
+        openCaptureReview(batch);
         setMessage(null);
       } catch (error) {
         setMessage(error instanceof Error ? error.message : '录入失败');
@@ -193,90 +264,122 @@ export default function WorkbenchApp() {
         setIsCapturing(false);
       }
     },
-    [dimensions.captureAssignment],
+    [dimensions.captureAssignment, openCaptureReview],
   );
 
   const handleOpenAiChat = useCallback(
     (problemIdentifier: string, conversationIdentifier: string | null) => {
-      setActiveConversation({ problemIdentifier, conversationIdentifier });
+      setNavigation(current =>
+        openRoute(current, {
+          kind: 'ai-chat',
+          problemIdentifier,
+          conversationIdentifier,
+        }),
+      );
     },
     [],
   );
 
   const handleCaptureCommitted = useCallback(
     (problemCount: number) => {
-      setCaptureBatch(null);
+      setNavigation(current => switchToTab(current, 'library'));
       setMessage(`已录入 ${problemCount} 道题，可在错题库继续校对`);
-      setActiveTab('library');
       notifyDataChanged();
     },
     [notifyDataChanged],
   );
 
   const handleOpenDetail = useCallback((problemIdentifier: string) => {
-    setDetailIdentifier(problemIdentifier);
+    setNavigation(current =>
+      openRoute(current, { kind: 'problem-detail', problemIdentifier }),
+    );
   }, []);
 
   const handleOpenSynchronization = useCallback(() => {
-    setActiveTab('synchronization');
+    setNavigation(current => openRoute(current, { kind: 'synchronization' }));
     setMessage(null);
   }, []);
 
   const handleOpenDimensionManagement = useCallback(() => {
-    setActiveTab('dimensions');
+    setNavigation(current => openRoute(current, { kind: 'dimensions' }));
     setMessage(null);
   }, []);
 
   const handleOpenDimensionDrawer = useCallback(() => {
-    setDimensionDrawerVisible(true);
+    setNavigation(current => openRoute(current, { kind: 'dimension-drawer' }));
   }, []);
 
-  const handleCloseDimensionDrawer = useCallback(() => {
-    setDimensionDrawerVisible(false);
-  }, []);
-
-  /** 抽屉里的「＋ 新增科目」复用档案划分页，不在抽屉里再做一套表单。 */
+  /** 抽屉里的「＋ 新增科目」替换栈顶，返回时会回到打开抽屉的那个 tab。 */
   const handleManageDimensionsFromDrawer = useCallback(() => {
-    setDimensionDrawerVisible(false);
-    handleOpenDimensionManagement();
-  }, [handleOpenDimensionManagement]);
+    setNavigation(current =>
+      replaceTopRoute(current, { kind: 'dimensions' }),
+    );
+  }, []);
 
   const renderActiveScreen = () => {
-    if (activeConversation !== null) {
-      return (
-        <AiChatScreen
-          isDarkMode={isDarkMode}
-          problemIdentifier={activeConversation.problemIdentifier}
-          conversationIdentifier={activeConversation.conversationIdentifier}
-          onBack={() => setActiveConversation(null)}
-          onMessage={setMessage}
-        />
-      );
-    }
-    if (captureBatch !== null) {
-      return (
-        <CaptureReviewScreen
-          isDarkMode={isDarkMode}
-          batch={captureBatch}
-          onCancel={() => setCaptureBatch(null)}
-          onCommitted={handleCaptureCommitted}
-        />
-      );
-    }
-    if (detailIdentifier !== null) {
-      return (
-        <ProblemDetailScreen
-          isDarkMode={isDarkMode}
-          problemIdentifier={detailIdentifier}
-          onBack={() => setDetailIdentifier(null)}
-          onDataChanged={notifyDataChanged}
-          onMessage={setMessage}
-          onOpenAiChat={handleOpenAiChat}
-        />
-      );
+    const route = topRoute(navigation);
+    if (route !== null) {
+      if (route.kind === 'ai-chat') {
+        return (
+          <AiChatScreen
+            isDarkMode={isDarkMode}
+            problemIdentifier={route.problemIdentifier}
+            conversationIdentifier={route.conversationIdentifier}
+            backLabel={backLabel}
+            onBack={goBack}
+            onMessage={setMessage}
+          />
+        );
+      }
+      if (route.kind === 'capture-review') {
+        return (
+          <CaptureReviewScreen
+            isDarkMode={isDarkMode}
+            batch={route.batch}
+            onCancel={goBack}
+            onCommitted={handleCaptureCommitted}
+          />
+        );
+      }
+      if (route.kind === 'problem-detail') {
+        return (
+          <ProblemDetailScreen
+            isDarkMode={isDarkMode}
+            problemIdentifier={route.problemIdentifier}
+            backLabel={backLabel}
+            onBack={goBack}
+            onDataChanged={notifyDataChanged}
+            onMessage={setMessage}
+            onOpenAiChat={handleOpenAiChat}
+          />
+        );
+      }
+      if (route.kind === 'synchronization') {
+        return (
+          <SynchronizationScreen
+            isDarkMode={isDarkMode}
+            backLabel={backLabel}
+            onBack={goBack}
+            onMessage={setMessage}
+            realtime={realtimeSynchronization}
+          />
+        );
+      }
+      if (route.kind === 'dimensions') {
+        return (
+          <DimensionManagementScreen
+            isDarkMode={isDarkMode}
+            backLabel={backLabel}
+            onBack={goBack}
+            onMessage={setMessage}
+            onDataChanged={notifyDataChanged}
+          />
+        );
+      }
+      // dimension-drawer 是覆盖层，底下继续按当前 tab 渲染。
     }
 
-    switch (activeTab) {
+    switch (navigation.tab) {
       case 'library':
         return (
           <LibraryScreen
@@ -294,23 +397,6 @@ export default function WorkbenchApp() {
             onDataChanged={notifyDataChanged}
             onMessage={setMessage}
             onOpenDetail={handleOpenDetail}
-          />
-        );
-      case 'synchronization':
-        return (
-          <SynchronizationScreen
-            isDarkMode={isDarkMode}
-            onMessage={setMessage}
-            realtime={realtimeSynchronization}
-          />
-        );
-      case 'dimensions':
-        return (
-          <DimensionManagementScreen
-            isDarkMode={isDarkMode}
-            onMessage={setMessage}
-            onDataChanged={notifyDataChanged}
-            onBack={() => setActiveTab('settings')}
           />
         );
       case 'settings':
@@ -341,15 +427,6 @@ export default function WorkbenchApp() {
         );
     }
   };
-
-  const isOverlayVisible =
-    captureBatch !== null ||
-    detailIdentifier !== null ||
-    activeConversation !== null;
-  const highlightedTab: TabKey =
-    activeTab === 'synchronization' || activeTab === 'dimensions'
-      ? 'settings'
-      : activeTab;
 
   return (
     <SafeAreaView
@@ -398,7 +475,7 @@ export default function WorkbenchApp() {
         </TouchableOpacity>
       ) : null}
 
-      {!isOverlayVisible && DIMENSION_SUMMARY_TABS.includes(activeTab) ? (
+      {!isOverlayVisible && shouldShowDimensionSummary(navigation) ? (
         <DimensionSummaryBar
           isDarkMode={isDarkMode}
           onOpenDimensionDrawer={handleOpenDimensionDrawer}
@@ -423,7 +500,7 @@ export default function WorkbenchApp() {
                 key={tab.key}
                 style={applicationStyles.tabItem}
                 onPress={() => {
-                  setActiveTab(tab.key);
+                  setNavigation(current => switchToTab(current, tab.key));
                   setMessage(null);
                 }}
                 activeOpacity={0.8}>
@@ -462,12 +539,12 @@ export default function WorkbenchApp() {
         </View>
       ) : null}
 
-      {isDimensionDrawerVisible && !isOverlayVisible ? (
+      {isDimensionDrawerOpen(navigation) && !isOverlayVisible ? (
         <DimensionDrawer
           refreshVersion={refreshVersion}
           hasPairedPeers={realtimeSynchronization.pairedPeers.length > 0}
           lastSyncedAt={realtimeSynchronization.lastSyncedAt}
-          onClose={handleCloseDimensionDrawer}
+          onClose={goBack}
           onManageDimensions={handleManageDimensionsFromDrawer}
         />
       ) : null}

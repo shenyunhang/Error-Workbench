@@ -52,6 +52,7 @@ npm run android
 | 学科与学生档案 | schema 4 新增 `student` 档案表并启用既有 `subject` 档案表，`problem` 增加 `subject_id` / `student_id`；schema 5 给两张档案表加 `avatar_emoji` / `avatar_color` / `photo_sha256`（预留照片）与 `icon_emoji` / `icon_color`，可自选 emoji 与配色并随局域网同步；设置页「学科与学生」可增删改档案（软删除保留题目归属；默认学生只可改名、不可删除），冷启动幂等写入一个默认学生与九门内置学科 |
 | 维度筛选与录入归属 | 首页 / 错题库 / 复习三个主 tab 顶部只显示只读「当前划分」摘要，学生与学科统一在侧滑抽屉切换（全部 / 具体档案 / 未分类 / 未分配）；录入批次继承当前划分，校对页可整批改归属，详情页可逐题改；当前选择只存本机，档案本体参与局域网同步 |
 | 产品级界面与品牌 | 统一设计令牌与深浅色板、语义状态卡、首页一套四格指标 + 统计区一行紧凑总览、知识点/难度/日期正确率进度条、拍照 2/3 + 手动录入 1/3 的主行 CTA、四项底部导航、中文应用名与自适应启动图标 |
+| 导航与返回键 | 单 Activity 内用一条路由栈记住来处：主 tab 是底座，二级页（局域网同步、档案划分）与覆盖层（录入校对、题目详情、AI 讲解、侧滑抽屉）按打开顺序入栈；Android 返回键与页内返回按钮共用 `goBack()` 逐层回退，返回按钮文案按来处生成；栈空且不在首页时先回首页，已在首页时两秒内再按一次才退出 |
 | 大模型配置交换 | 设置页 API Key 明文显示并从钥匙串回填；「复制配置到剪贴板」导出含 Key 明文的 JSON，「从剪贴板导入配置」校验格式 / 版本 / HTTPS / 温度后落库 |
 | 界面功能去重 | 录入、四格指标、统计与导出统一在首页；权限提示、云端配置引导、版本更新与本机信息统一收进设置页；权限中心只列「已开启 / 需要开启」，隐藏系统托管与不适用项 |
 
@@ -105,7 +106,7 @@ npm run android
 
 界面令牌集中在 `src/app/theme.ts`（主色 `#6C4CF1`、浅底 `#F1ECFF`；图形填充色成功 `#10B981`、警示 `#EF5350`、暖橙 `#F59E0B`、信息 `#3B82F6`；浅底上的语义文字色是加深版 `#0A7353` / `#C93B3B` / `#A1600A` / `#2159C7`，间距 4/8/12/16/20/28，圆角 8/12/16/20/pill，卡片与浮层两级阴影），`src/app/styles.ts` 保留原有 `applicationStyles` 属性名并 re-export 令牌，`src/app/components.tsx` 提供品牌 Logo、页头、统计卡、语义 pill、提示条、进度条、空状态与快捷入口等组件。
 
-首页为品牌头 + 录入主行 + 四格统计 + 识别范围 + 统计与导出，不再重复展示权限、云端配置、版本更新与本机信息，也不再有独立的统计 tab。录入主行是「拍照录入」2/3 宽（按钮内部右侧带「▧ 选照片」次入口，走相册识别）与「手动录入」1/3 宽，原来的快捷录入区（从相册、手动录入、快速入库、其它录入方式）整块删除；`captureAndStoreAllProblems()` 作为底层不经校对直接入库的能力仍保留，但当前界面不再提供入口。首页上半部只保留一套四格指标（累计错题、今日待练、已掌握、今日复习），下半部 `HomeStatisticsSections` 用一行紧凑总览（累计作答 · 答对 · 正确率 · 涉及题目）+ 语义色 pill 与进度条展示知识点、难度、学科、学生与最近 14 天的正确率，薄弱点总结与 Markdown 导出也一起平铺在首页，避免再放第二套四格卡。首页 / 错题库 / 复习三个主 tab 顶部共用 `DimensionSummaryBar`（只读显示「当前学生 · 当前学科」，整块点击或 ☰ 打开侧滑抽屉），不再在这些页面放置可点选的学生 / 学科 chip，录入校对、题目详情、同步、档案管理等 overlay 页连摘要条也不显示；设置页的「学科与学生」入口进入 `DimensionManagementScreen`，该页底部仍高亮「设置」。底部导航四项（首页 / 错题库 / 复习 / 设置），局域网同步入口收进设置页；设置页承载明文 API Key、剪贴板配置交换、GitHub 自更新与权限中心（只列「已开启 / 需要开启」）。`docs/ui-preview.html` 是十屏静态预览（首页录入主行、错题库、首页 · 统计与导出、校对、学科与学生档案、设置与更新、局域网同步、学科与学生抽屉、档案图标与配色、更新包待确认）与色板，直接用浏览器打开即可查看，不需要编译 App。
+首页为品牌头 + 录入主行 + 四格统计 + 识别范围 + 统计与导出，不再重复展示权限、云端配置、版本更新与本机信息，也不再有独立的统计 tab。录入主行是「拍照录入」2/3 宽（按钮内部右侧带「▧ 选照片」次入口，走相册识别）与「手动录入」1/3 宽，原来的快捷录入区（从相册、手动录入、快速入库、其它录入方式）整块删除；`captureAndStoreAllProblems()` 作为底层不经校对直接入库的能力仍保留，但当前界面不再提供入口。首页上半部只保留一套四格指标（累计错题、今日待练、已掌握、今日复习），下半部 `HomeStatisticsSections` 用一行紧凑总览（累计作答 · 答对 · 正确率 · 涉及题目）+ 语义色 pill 与进度条展示知识点、难度、学科、学生与最近 14 天的正确率，薄弱点总结与 Markdown 导出也一起平铺在首页，避免再放第二套四格卡。首页 / 错题库 / 复习三个主 tab 顶部共用 `DimensionSummaryBar`（只读显示「当前学生 · 当前学科」，整块点击或 ☰ 打开侧滑抽屉），不再在这些页面放置可点选的学生 / 学科 chip，录入校对、题目详情、同步、档案管理等 overlay 页连摘要条也不显示；设置页的「学科与学生」入口或侧滑抽屉「＋ 新增科目」进入 `DimensionManagementScreen`，从设置页进入时底部仍高亮「设置」，返回目标按来处生成。底部导航四项（首页 / 错题库 / 复习 / 设置），局域网同步入口收进设置页；设置页承载明文 API Key、剪贴板配置交换、GitHub 自更新与权限中心（只列「已开启 / 需要开启」）。`docs/ui-preview.html` 是十屏静态预览（首页录入主行、错题库、首页 · 统计与导出、校对、学科与学生档案、设置与更新、局域网同步、学科与学生抽屉、档案图标与配色、更新包待确认）与色板，直接用浏览器打开即可查看，不需要编译 App。页面位置由 `src/app/navigationStack.ts` 的一条路由栈统一管理，Android 返回键与页内返回按钮共用 `goBack()`，逐层回到真实来处；返回按钮文案按来处生成（从复习 tab 进题目详情显示「返回复习」），局域网同步页也补上了返回按钮。栈退空后非首页 tab 先回首页，已在首页时两秒内再按一次返回键才退出，并提示「再按一次返回键退出」。
 
 Android 15+ 强制 edge-to-edge，内容默认画到状态栏下面。根布局用 `react-native-safe-area-context` 的 `SafeAreaProvider` + `SafeAreaView` 处理上下左右 inset（顶部避开状态栏、底部避开系统手势条），`StatusBar` 的图标配色跟随系统深浅色；诊断页不依赖这个原生组件，用 `react-native` 自带的 `StatusBar.currentHeight` 做纯 JS 顶部留白。`react-native` 内置的 `SafeAreaView` 在 Android 上只是普通 `View`，不能替代。
 
@@ -123,7 +124,7 @@ App 内的 `BrandLogo` 用纯 View 按尺寸绘制，不引用图片资源。品
 
 ## 学科与学生抽屉
 
-三个主 tab 顶部的只读摘要条上有 ☰ 按钮（整条也可点），打开 `src/app/DimensionDrawer.tsx` 的侧滑抽屉：遮罩压暗后面的页面，抽屉是固定深蓝品牌面（`DRAWER_COLORS`，不随明暗主题变化），点遮罩、右上角 ✕ 或 Android 返回键关闭。上半部是「家庭成员切换」，顺序为「全部学生 → 真实档案 → 未分配学生」，真实档案每行圆形头像 + `姓名 · 年级`，当前项整行浅紫底 + 紫色描边 + 右侧勾选；下半部是学科列表，顺序为「全部学科 → 真实档案 → 未分类学科」，真实档案每行一个带配色的 emoji 图标，当前项整行紫色圆角高亮；末尾 `＋ 新增科目` 跳到已有的「档案划分」页，不在抽屉里再做一套增删改。特殊筛选值用固定字形与中性底色，同样会被高亮。
+三个主 tab 顶部的只读摘要条上有 ☰ 按钮（整条也可点），打开 `src/app/DimensionDrawer.tsx` 的侧滑抽屉：遮罩压暗后面的页面，抽屉是固定深蓝品牌面（`DRAWER_COLORS`，不随明暗主题变化），点遮罩、右上角 ✕ 或 Android 返回键（由全局路由栈弹出栈顶）关闭。上半部是「家庭成员切换」，顺序为「全部学生 → 真实档案 → 未分配学生」，真实档案每行圆形头像 + `姓名 · 年级`，当前项整行浅紫底 + 紫色描边 + 右侧勾选；下半部是学科列表，顺序为「全部学科 → 真实档案 → 未分类学科」，真实档案每行一个带配色的 emoji 图标，当前项整行紫色圆角高亮；末尾 `＋ 新增科目` 跳到已有的「档案划分」页，不在抽屉里再做一套增删改。特殊筛选值用固定字形与中性底色，同样会被高亮。
 
 头像与学科图标优先读 `student` / `subject` 上的 emoji 与配色字段，字段为空或值非法时才由 `src/feature/dimensions/dimensionPresentation.ts` 按名称推导：学生取名称首字并按稳定哈希从六色色板取底色，九门内置学科与科学、音乐、美术、体育、信息技术等常见名称有固定 emoji，改名后含关键词仍沿用原图标，其余自定义学科按哈希取兜底图标。字段优先的解析在 `dimensionAppearance.ts`，会随局域网同步与备份一起走；白色首字与所有头像底色都通过 WCAG AA 4.5:1 对比度回归。
 
@@ -182,6 +183,7 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 - 后台下载覆盖的是「已经发现的新版」这一阶段，App 完全没打开时不会主动检查 GitHub；检查仍依赖冷启动 / 回前台 / 前台轮询。系统下载器会在通知栏显示进度，若用户在系统下载管理里手动删掉任务，下次回前台会提示「下载记录已丢失」并重新入队。仅 WiFi 时若一直不连 WiFi，下载会保持暂停，不会改走蜂窝流量。极少数情况下把包搬到安装路径失败，App 会跳过 `remove()`、直接校验系统下载器原路径下的包再进入待确认，通知栏可能因此留下一条已完成的下载记录。
 - 发版 tag 必须打在 main 的最新提交上；品牌形状改动后先跑 `python scripts/generate_brand_assets.py` 重新生成全部图标，再提交、打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，`/releases/latest` 只认非 draft / 非 prerelease 的 Release，发布途中查询可能读到旧结果，等资产上传完成再验。
 - Android 15+ / `targetSdk 36` 强制 edge-to-edge，`android:statusBarColor` 与 `setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留状态栏空间；状态栏区域背景由根容器绘制，图标颜色由 `StatusBar barStyle` 设置。安全区失效时表现为品牌头被状态栏图标压住，回归约束见 `__tests__/safeAreaLayout.test.ts`。
+- 返回键依赖 RN 的 `BackHandler`：`AndroidManifest.xml` 未启用 `android:enableOnBackInvokedCallback`，系统返回因此走 `onBackPressed` → `hardwareBackPress` 事件；若后续 targetSdk 升级后系统强制 predictive back，需另行适配 `OnBackInvokedCallback`，否则返回键可能重新变回直接退出。真机手势返回与首页二次退出的观感仍待复核。
 - `react-native-quick-crypto` 的 base64 依赖由 `src/platform/base64.ts` 纯 JS 实现替代（Metro 与 Jest 同步重定向），加密仍走 Nitro 原生模块；大附件 base64 转换会比 C++ 实现慢。
 - 数据库当前是 schema 5。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列；schema 5 给 `student` 增加 `avatar_emoji` / `avatar_color` / `photo_sha256`、给 `subject` 增加 `icon_emoji` / `icon_color`。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，`index_problem_parent` / `index_problem_subject` / `index_problem_student` 三个依赖新列的索引在迁移之后才创建；升级安装不需要导数据，仅从 schema 3 及更早版本升级时把旧题一次性归入默认学生，schema 4 → 5 不回填题目。同步协议要求两端 `schemaVersion` 与 `protocolVersion` 一致（当前协议 v2），混用 v0.6.2 与 v0.7.0 会被拒绝同步，请把两端都升级。schema 1 / 2 / 3 / 4 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前给旧 `problem` 记录补 v3 / v4 列、给旧 `student` / `subject` 记录补 v5 外观列。
 

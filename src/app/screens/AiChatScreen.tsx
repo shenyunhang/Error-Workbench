@@ -36,6 +36,8 @@ interface AiChatScreenProps {
   isDarkMode: boolean;
   problemIdentifier: string;
   conversationIdentifier: string | null;
+  /** 由导航栈按真实来处生成的返回目标文案。 */
+  backLabel: string;
   onBack: () => void;
   onMessage: (message: string) => void;
 }
@@ -44,6 +46,7 @@ export default function AiChatScreen({
   isDarkMode,
   problemIdentifier,
   conversationIdentifier,
+  backLabel,
   onBack,
   onMessage,
 }: AiChatScreenProps) {
@@ -234,7 +237,7 @@ export default function AiChatScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <ActionButton label="返回题目详情" onPress={onBack} tone="secondary" />
+      <ActionButton label={backLabel} onPress={onBack} tone="secondary" />
       <PageHeader
         title="AI 讲解对话"
         subtitle="流式讲解 · 会话可中断恢复"

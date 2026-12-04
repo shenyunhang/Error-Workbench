@@ -43,6 +43,8 @@ import { applicationStyles } from '../styles';
 interface ProblemDetailScreenProps {
   isDarkMode: boolean;
   problemIdentifier: string;
+  /** 由导航栈按真实来处生成的返回目标文案。 */
+  backLabel: string;
   onBack: () => void;
   onDataChanged: () => void;
   onMessage: (message: string) => void;
@@ -98,6 +100,7 @@ function fieldsFromDetail(detail: ProblemDetail): EditableProblemFields {
 export default function ProblemDetailScreen({
   isDarkMode,
   problemIdentifier,
+  backLabel,
   onBack,
   onDataChanged,
   onMessage,
@@ -344,7 +347,7 @@ export default function ProblemDetailScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <ActionButton label="返回错题库" onPress={onBack} tone="secondary" />
+      <ActionButton label={backLabel} onPress={onBack} tone="secondary" />
       <PageHeader title="题目详情" isDarkMode={isDarkMode} />
 
       {detail === null || fields === null ? (

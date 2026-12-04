@@ -1,7 +1,6 @@
 /* eslint-disable react-native/no-inline-styles -- 抽屉选中态随档案与同步状态动态着色。 */
 import React, { useEffect, useState } from 'react';
 import {
-  BackHandler,
   ScrollView,
   Text,
   TouchableOpacity,
@@ -219,17 +218,6 @@ export function DimensionDrawer({
       setProblemCount(0);
     }
   }, [refreshVersion]);
-
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener(
-      'hardwareBackPress',
-      () => {
-        onClose();
-        return true;
-      },
-    );
-    return () => subscription.remove();
-  }, [onClose]);
 
   return (
     <View

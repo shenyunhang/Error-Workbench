@@ -40,6 +40,8 @@ interface DimensionManagementScreenProps {
   isDarkMode: boolean;
   onMessage: (message: string) => void;
   onDataChanged: () => void;
+  /** 由导航栈按真实来处生成的返回目标文案。 */
+  backLabel: string;
   onBack: () => void;
 }
 
@@ -476,6 +478,7 @@ export default function DimensionManagementScreen({
   isDarkMode,
   onMessage,
   onDataChanged,
+  backLabel,
   onBack,
 }: DimensionManagementScreenProps): React.ReactElement {
   const palette = usePalette(isDarkMode);
@@ -495,7 +498,7 @@ export default function DimensionManagementScreen({
       ]}
       contentContainerStyle={applicationStyles.content}>
       <ActionButton
-        label="返回设置"
+        label={backLabel}
         onPress={onBack}
         tone="secondary"
         isDarkMode={isDarkMode}

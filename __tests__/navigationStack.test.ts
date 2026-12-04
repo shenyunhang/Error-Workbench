@@ -1,0 +1,249 @@
+/// <reference types="node" />
+/* 导航栈的纯逻辑回归 + 静态接线：返回键必须逐层回到真实来处，且只有一个订阅者。 */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  EXIT_CONFIRMATION_MESSAGE,
+  EXIT_CONFIRMATION_WINDOW_MS,
+  INITIAL_NAVIGATION_STATE,
+  describeBackTargetLabel,
+  hasVisibleOverlay,
+  isAtRoot,
+  isDimensionDrawerOpen,
+  openRoute,
+  replaceTopRoute,
+  resolveBackAction,
+  resolveHighlightedTab,
+  shouldShowDimensionSummary,
+  switchToTab,
+  topRoute,
+  type NavigationState,
+  type NavigationRoute,
+} from '../src/app/navigationStack';
+import type { TabKey } from '../src/app/navigationStructure';
+import type { CaptureCandidateBatch } from '../src/feature/capture/capturePipeline';
+
+const REPOSITORY_ROOT = join(__dirname, '..');
+function readSource(relativePath: string): string {
+  return readFileSync(join(REPOSITORY_ROOT, relativePath), 'utf8');
+}
+
+function atTab(tab: TabKey): NavigationState {
+  return { tab, stack: [] };
+}
+
+function pressBack(state: NavigationState): NavigationState {
+  const action = resolveBackAction(state);
+  return action.kind === 'exit-prompt' ? state : action.next;
+}
+
+const detailRoute: NavigationRoute = {
+  kind: 'problem-detail',
+  problemIdentifier: 'problem-1',
+};
+const chatRoute: NavigationRoute = {
+  kind: 'ai-chat',
+  problemIdentifier: 'problem-1',
+  conversationIdentifier: null,
+};
+/** 校对页的图片数据不参与返回裁决，这里只放一个占位对象。 */
+const captureReviewRoute: NavigationRoute = {
+  kind: 'capture-review',
+  batch: {
+    candidates: [],
+    groupTitle: null,
+    notice: null,
+    subjectId: null,
+    studentId: null,
+  } as unknown as CaptureCandidateBatch,
+};
+
+describe('导航栈的初始与根页状态', () => {
+  test('首页空栈就是根页，没有覆盖层也没有抽屉', () => {
+    expect(isAtRoot(INITIAL_NAVIGATION_STATE)).toBe(true);
+    expect(topRoute(INITIAL_NAVIGATION_STATE)).toBeNull();
+    expect(hasVisibleOverlay(INITIAL_NAVIGATION_STATE)).toBe(false);
+    expect(isDimensionDrawerOpen(INITIAL_NAVIGATION_STATE)).toBe(false);
+  });
+
+  test('栈空且不在首页时先回首页，已在首页才要求二次确认', () => {
+    const libraryAction = resolveBackAction(atTab('library'));
+    expect(libraryAction.kind).toBe('go-home');
+    if (libraryAction.kind === 'go-home') {
+      expect(libraryAction.next.tab).toBe('home');
+    }
+    expect(resolveBackAction(atTab('home')).kind).toBe('exit-prompt');
+  });
+
+  test('二次确认窗口是两秒，提示文案固定', () => {
+    expect(EXIT_CONFIRMATION_WINDOW_MS).toBe(2000);
+    expect(EXIT_CONFIRMATION_MESSAGE).toBe('再按一次返回键退出');
+  });
+});
+
+describe('逐层回退到真实来处', () => {
+  test('错题库 → 题目详情 → AI 对话，两次返回依次回详情、回错题库', () => {
+    let state = openRoute(atTab('library'), detailRoute);
+    state = openRoute(state, chatRoute);
+    expect(describeBackTargetLabel(state)).toBe('返回题目详情');
+
+    state = pressBack(state);
+    expect(topRoute(state)?.kind).toBe('problem-detail');
+    expect(describeBackTargetLabel(state)).toBe('返回错题库');
+
+    state = pressBack(state);
+    expect(topRoute(state)).toBeNull();
+    expect(state.tab).toBe('library');
+  });
+
+  test('从复习 tab 进详情，按钮文案是「返回复习」而不是写死的「返回错题库」', () => {
+    const state = openRoute(atTab('review'), detailRoute);
+    expect(describeBackTargetLabel(state)).toBe('返回复习');
+    expect(pressBack(state)).toEqual(atTab('review'));
+  });
+
+  test('抽屉里点「＋ 新增科目」，返回回到打开抽屉的那个 tab，不是设置', () => {
+    let state = openRoute(atTab('library'), { kind: 'dimension-drawer' });
+    expect(isDimensionDrawerOpen(state)).toBe(true);
+    expect(shouldShowDimensionSummary(state)).toBe(true);
+
+    state = replaceTopRoute(state, { kind: 'dimensions' });
+    expect(isDimensionDrawerOpen(state)).toBe(false);
+    expect(describeBackTargetLabel(state)).toBe('返回错题库');
+    expect(pressBack(state)).toEqual(atTab('library'));
+  });
+
+  test('校对页是覆盖层，取消录入回到首页', () => {
+    const state = openRoute(atTab('home'), captureReviewRoute);
+    expect(hasVisibleOverlay(state)).toBe(true);
+    expect(shouldShowDimensionSummary(state)).toBe(false);
+    expect(describeBackTargetLabel(state)).toBe('返回首页');
+    expect(pressBack(state)).toEqual(atTab('home'));
+  });
+
+  test('题目详情与 AI 对话都会盖住底部导航', () => {
+    expect(
+      hasVisibleOverlay(openRoute(atTab('library'), detailRoute)),
+    ).toBe(true);
+    expect(
+      hasVisibleOverlay(
+        openRoute(openRoute(atTab('library'), detailRoute), chatRoute),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('二级页与底部高亮', () => {
+  test('从设置进同步页，返回回设置且底部高亮设置', () => {
+    const state = openRoute(atTab('settings'), { kind: 'synchronization' });
+    expect(resolveHighlightedTab(state)).toBe('settings');
+    expect(shouldShowDimensionSummary(state)).toBe(false);
+    expect(describeBackTargetLabel(state)).toBe('返回设置');
+    expect(pressBack(state)).toEqual(atTab('settings'));
+  });
+
+  test('从设置进档案页，返回回设置', () => {
+    const state = openRoute(atTab('settings'), { kind: 'dimensions' });
+    expect(resolveHighlightedTab(state)).toBe('settings');
+    expect(describeBackTargetLabel(state)).toBe('返回设置');
+  });
+
+  test('点底部导航换 tab 会清掉所有覆盖层与二级页', () => {
+    const state = openRoute(
+      openRoute(atTab('library'), detailRoute),
+      chatRoute,
+    );
+    expect(switchToTab(state, 'review')).toEqual(atTab('review'));
+  });
+
+  test('录入提交后直接落到错题库，栈被清空', () => {
+    const state = openRoute(atTab('home'), captureReviewRoute);
+    expect(switchToTab(state, 'library')).toEqual(atTab('library'));
+  });
+});
+
+describe('返回裁决不会误退出', () => {
+  test('有栈时一律 pop，绝不返回 exit-prompt', () => {
+    const routes: NavigationRoute[] = [
+      { kind: 'synchronization' },
+      { kind: 'dimensions' },
+      { kind: 'dimension-drawer' },
+      captureReviewRoute,
+      detailRoute,
+      chatRoute,
+    ];
+    for (const route of routes) {
+      const action = resolveBackAction(openRoute(atTab('home'), route));
+      expect(action.kind).toBe('pop');
+      if (action.kind === 'pop') {
+        expect(action.closed).toEqual(route);
+        expect(action.next.stack).toHaveLength(0);
+      }
+    }
+  });
+
+  test('非首页 tab 连续按返回：先回首页，下一次才要求确认', () => {
+    const afterFirst = pressBack(atTab('settings'));
+    expect(afterFirst.tab).toBe('home');
+    expect(resolveBackAction(afterFirst).kind).toBe('exit-prompt');
+  });
+});
+
+describe('返回键接线只有一个订阅者', () => {
+  const applicationSource = readSource('src/app/App.tsx');
+  const drawerSource = readSource('src/app/DimensionDrawer.tsx');
+  const detailSource = readSource('src/app/screens/ProblemDetailScreen.tsx');
+  const chatSource = readSource('src/app/screens/AiChatScreen.tsx');
+  const dimensionsSource = readSource(
+    'src/app/screens/DimensionManagementScreen.tsx',
+  );
+  const synchronizationSource = readSource(
+    'src/app/screens/SynchronizationScreen.tsx',
+  );
+  const navigationSource = readSource('src/app/navigationStructure.ts');
+
+  test('App 只注册一次全局 hardwareBackPress，且不再有旧的四个页面开关', () => {
+    expect(
+      applicationSource.match(/BackHandler\.addEventListener\(/g),
+    ).toHaveLength(1);
+    expect(applicationSource).toContain("'hardwareBackPress'");
+    expect(applicationSource).toContain('EXIT_CONFIRMATION_MESSAGE');
+    expect(applicationSource).not.toContain('setActiveTab(');
+    expect(applicationSource).not.toContain('setDetailIdentifier(');
+    expect(applicationSource).not.toContain('setCaptureBatch(');
+    expect(applicationSource).not.toContain('setDimensionDrawerVisible(');
+  });
+
+  test('抽屉的局部 BackHandler 已删除，避免两个订阅者互相抢事件', () => {
+    expect(drawerSource).not.toContain('BackHandler');
+    expect(drawerSource).not.toContain('hardwareBackPress');
+  });
+
+  test('四个返回按钮都改用按来处生成的动态文案', () => {
+    for (const source of [
+      detailSource,
+      chatSource,
+      dimensionsSource,
+      synchronizationSource,
+    ]) {
+      expect(source).toContain('backLabel');
+      expect(source).toContain('onPress={onBack}');
+    }
+    expect(detailSource).not.toContain('label="返回错题库"');
+    expect(chatSource).not.toContain('label="返回题目详情"');
+    expect(dimensionsSource).not.toContain('label="返回设置"');
+  });
+
+  test('TabKey 收敛为底部四项，二级页不再混进 tab 值', () => {
+    expect(navigationSource).not.toContain("| 'synchronization'");
+    expect(navigationSource).not.toContain("| 'dimensions'");
+  });
+
+  test('静态预览的同步屏补了返回入口，页脚写明按来处生成', () => {
+    const previewSource = readSource('docs/ui-preview.html');
+    expect(previewSource).toContain('返回按钮文案由导航栈按来处生成');
+    const synchronizationSection =
+      previewSource.split('07 / 局域网同步')[1] ?? '';
+    expect(synchronizationSection.slice(0, 1200)).toContain('返回设置');
+  });
+});

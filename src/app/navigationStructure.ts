@@ -1,16 +1,10 @@
 /**
  * 底部导航与「当前划分」摘要的唯一定义。
  *
- * 统计内容已全部平铺进首页，底部固定四项；局域网同步与档案管理从设置页进入，
- * 作为二级页面存在，不占导航项，但仍是合法的 activeTab 值。
+ * 统计内容已全部平铺进首页，底部固定四项。局域网同步与档案管理是二级页，
+ * 由 navigationStack.ts 的路由栈承载，不占导航项、也不是合法的 tab 值。
  */
-export type TabKey =
-  | 'home'
-  | 'library'
-  | 'review'
-  | 'settings'
-  | 'synchronization'
-  | 'dimensions';
+export type TabKey = 'home' | 'library' | 'review' | 'settings';
 
 export interface TabDefinition {
   key: TabKey;
