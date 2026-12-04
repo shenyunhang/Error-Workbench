@@ -129,7 +129,8 @@
   .card { background: white; border: 1px solid var(--border); border-radius: 16px;
     padding: 13px; box-shadow: 0 4px 14px rgba(43,35,82,.05); margin-bottom: 12px; }
   .card.tinted { background: var(--violet-soft); border-color: var(--violet-soft); }
-  .card.note { background: #F4F3FB; border-color: #F4F3FB; box-shadow: none; padding: 10px; }
+  .card.note { background: #F4F3FB; border-color: #F4F3FB; box-shadow: none; padding: 10px;
+    font-size: 10px; line-height: 16px; color: var(--slate); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .muted { color: var(--muted); font-size: 11px; line-height: 17px; }
   .strong { font-size: 12px; font-weight: 700; }
@@ -252,6 +253,47 @@
   .step.off { background: #E9E7F2; color: var(--muted); }
   .step-line { width: 40px; height: 2px; background: var(--violet-border); }
 
+  /* 02 / 错题库：缩略图行、多选勾选与底部操作条 */
+  .pill.sky { background: var(--sky-soft); color: var(--sky-ink); }
+  .thumb-row { display: flex; align-items: flex-start; gap: 10px; }
+  .thumb { width: 52px; height: 52px; flex: 0 0 52px; border-radius: 10px; background: #E9E7F2;
+    color: #8C87A8; font-size: 12px; font-weight: 700; display: flex; align-items: center;
+    justify-content: center; border: 1px solid var(--border); }
+  .check-mark { width: 20px; height: 20px; flex: 0 0 20px; border-radius: 10px; margin-top: 16px;
+    background: var(--violet); color: white; font-size: 11px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center; }
+  .problem.selected { border: 2px solid var(--violet); background: #FBFAFF; }
+  .selection-bar { display: flex; flex-wrap: wrap; align-items: center;
+    gap: 6px; background: white; border: 1px solid var(--border); border-radius: 14px;
+    padding: 9px 10px; box-shadow: 0 -4px 16px rgba(43,35,82,.10); }
+  .selection-bar .strong { margin-right: auto; }
+  .selection-bar .chip { padding: 5px 9px; font-size: 10px; }
+
+  /* 11 / 复习三档：按钮下方预告下次间隔 */
+  .grade-row { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; margin-top: 10px; }
+  .grade { border-radius: 12px; padding: 9px 4px; text-align: center; font-size: 12px; font-weight: 800; }
+  .grade small { display: block; font-size: 9px; font-weight: 600; margin-top: 3px; opacity: .85; }
+  .grade.again { background: var(--coral-soft); color: var(--coral-ink); }
+  .grade.hard { background: var(--amber-soft); color: var(--amber-ink); }
+  .grade.good { background: var(--mint-soft); color: var(--mint-ink); }
+
+  /* 12 / 组卷打印：A4 纸面缩略 */
+  .paper { background: white; border: 1px solid var(--border); border-radius: 6px; padding: 12px;
+    box-shadow: 0 6px 18px rgba(43,35,82,.10); font-size: 9px; line-height: 14px; color: var(--ink); }
+  .paper .paper-title { text-align: center; font-size: 12px; font-weight: 800; }
+  .paper .paper-sub { text-align: center; color: var(--muted); margin-bottom: 8px; }
+  .paper .paper-item { border-top: 1px dashed var(--border); padding-top: 6px; margin-top: 6px; }
+  .paper .paper-blank { height: 22px; border-bottom: 1px solid #E3E1EE; }
+
+  /* 13 / 原图查看：深色全屏、缩放倍率与题界框 */
+  .viewer { background: #0E0C1C; flex: 1; display: flex; flex-direction: column; padding: 12px; }
+  .viewer-top { display: flex; align-items: center; justify-content: space-between;
+    color: #F5F3FF; font-size: 11px; font-weight: 700; }
+  .viewer-top span:last-child { background: #26234B; color: #AFA9D0; border-radius: 999px; padding: 3px 9px; }
+  .viewer-photo { flex: 1; margin: 12px 0; border-radius: 10px; background: #2A2745; position: relative;
+    display: flex; align-items: center; justify-content: center; color: #6F6A92; font-size: 11px; }
+  .viewer-hint { color: #8B85AE; font-size: 9px; text-align: center; }
+
   .footer { margin-top: 40px; font-size: 12px; color: var(--muted); line-height: 21px; }
   .footer code { background: #EFEBE2; padding: 2px 6px; border-radius: 5px; font-size: 11px; }
 </style>
@@ -260,7 +302,7 @@
 <div class="page">
   <div class="eyebrow">ERROR WORKBENCH · DESIGN PREVIEW</div>
   <h1>错题工作台 · 界面与品牌</h1>
-  <p class="lead">以参考产品的深紫主色、语义浅底统计卡、圆角卡片与 pill 标签为基调，移动端信息架构为：品牌头、录入主行（拍照 2/3 + 手动录入 1/3）、四格数据、识别范围、首页下半部的统计与导出，底部四项导航。</p>
+  <p class="lead">以参考产品的深紫主色、语义浅底统计卡、圆角卡片与 pill 标签为基调，移动端信息架构为：品牌头、录入主行（拍照 2/3 + 手动录入 1/3）、四格数据、识别范围、首页下半部的统计与导出，底部四项导航。错题库支持错因筛选、排序与多选组卷，复习按「不会 / 模糊 / 会了」三档自评，另有组卷打印、原图缩放查看、空白题图（实验）、每日复习提醒与同步前快照。</p>
 
   <div class="divider"></div>
 
@@ -352,35 +394,40 @@
             </div>
           </div>
           <div class="page-header"><span class="bar"></span><span class="name">错题库</span></div>
-          <div class="tag muted" style="display:block;margin:-10px 0 12px">筛选 · 校对 · 重做</div>
+          <div class="tag muted" style="display:block;margin:-10px 0 12px">筛选 · 排序 · 多选组卷</div>
           <div class="search">搜索题干、答案或解析</div>
-          <div class="chips" style="margin-bottom:14px">
+          <div class="chips" style="margin-bottom:8px">
             <span class="chip active">全部</span><span class="chip">待复习</span>
             <span class="chip">待巩固</span><span class="chip">已掌握</span>
           </div>
-          <div class="section"><span class="bar"></span>题目列表<span class="trail">共 36 题</span></div>
-          <div class="problem">
-            <div class="row">
-              <div class="chips"><span class="pill violet">难度 3</span><span class="pill amber">掌握中</span><span class="pill coral">今日待复习</span><span class="pill violet">数学</span><span class="pill neutral">小明</span></div>
-              <span class="muted">12/03</span>
-            </div>
-            <div class="stem">一根绳子长 24 米，第一次用去全长的 1/3，第二次用去全长的 1/4，还剩多少米？</div>
-            <div class="answer">正确答案：10 米</div>
-            <div class="foot"><span>掌握度 2/5 · 点击查看解析与举一反三</span><b>›</b></div>
+          <div class="chips" style="margin-bottom:12px">
+            <span class="chip">错因：全部 ▾</span><span class="chip">排序：最近更新 ▾</span>
           </div>
+          <div class="section"><span class="bar"></span>题目列表<span class="trail">共 36 题 · 长按多选</span></div>
           <div class="problem">
-            <div class="row">
-              <div class="chips"><span class="pill violet">难度 2</span><span class="pill mint">已掌握</span><span class="pill violet">语文</span><span class="pill neutral">默认学生</span></div>
-              <span class="muted">12/01</span>
+            <div class="thumb-row">
+              <div class="thumb">⅓ ¼</div>
+              <div style="flex:1;min-width:0">
+                <div class="chips"><span class="pill coral">今日待复习</span><span class="pill amber">计算失误</span><span class="pill violet">数学</span></div>
+                <div class="stem" style="margin:6px 0 2px">一根绳子长 24 米，第一次用去全长的 1/3，第二次用去全长的 1/4，还剩多少米？</div>
+                <div class="muted">掌握度 2/5 · 12/03</div>
+              </div>
             </div>
-            <div class="stem">长方体长 8 厘米、宽 5 厘米、高 3 厘米，体积是多少？</div>
-            <div class="answer">正确答案：120 立方厘米</div>
-            <div class="foot"><span>掌握度 5/5 · 点击查看解析与举一反三</span><b>›</b></div>
           </div>
-          <div class="problem">
-            <div class="row"><span class="pill violet">难度 1</span><span class="muted">11/28</span></div>
-            <div class="stem">看词语，写拼音：站立</div>
-            <div class="foot"><span>掌握度 1/5 · 点击查看解析与举一反三</span><b>›</b></div>
+          <div class="problem selected">
+            <div class="thumb-row">
+              <div class="check-mark">✓</div>
+              <div class="thumb">▭</div>
+              <div style="flex:1;min-width:0">
+                <div class="chips"><span class="pill mint">已掌握</span><span class="pill sky">审题偏差</span><span class="pill violet">数学</span></div>
+                <div class="stem" style="margin:6px 0 2px">长方体长 8 厘米、宽 5 厘米、高 3 厘米，体积是多少？</div>
+                <div class="muted">掌握度 5/5 · 12/01</div>
+              </div>
+            </div>
+          </div>
+          <div class="selection-bar">
+            <span class="strong">已选 2 题</span>
+            <span class="chip">改归属</span><span class="chip active">⎙ 组卷</span><span class="chip">删除</span><span class="chip">✕</span>
           </div>
         </div>
         <div class="tabbar">
@@ -632,6 +679,7 @@
           <div class="section"><span class="bar"></span>实时同步状态</div>
           <div class="card" style="padding:10px">
             <div class="row"><span class="muted">临时服务</span><span class="muted">监听端口 41237</span></div>
+            <div class="row"><span class="muted">本机地址</span><span class="muted">192.168.1.31:41237</span></div>
             <div class="row"><span class="muted">配对模式</span><span class="pill mint">已配对 · 免码自动同步</span></div>
             <div class="row"><span class="muted">已配对设备</span><span class="muted">1 台</span></div>
             <div class="row"><span class="muted">自动同步</span><span class="muted">空闲（每 10 秒检查一次）</span></div>
@@ -642,6 +690,10 @@
             <div class="strong">客厅平板</div>
             <div class="muted">http://192.168.1.24:41237 · 已配对模式</div>
           </div>
+          <div class="form-label">扫描不到？手动输入对端地址</div>
+          <div class="search" style="margin:0">192.168.1.24:41237</div>
+          <div class="btn outline">按地址连接</div>
+          <div class="muted" style="margin-top:4px">地址在对端同步页「本机地址」一行；路由器开了组播过滤时扫描会失败，手动地址仍然可用。</div>
           <div class="btn primary" style="margin-top:8px">立即同步一次</div>
           <div class="card note">◇ 同步内容包含题目、复习记录、档案、附件、大模型配置以及钥匙串里的 API Key，全部走配对会话的加密信封。</div>
           <div class="section"><span class="bar"></span>已配对设备</div>
@@ -650,6 +702,19 @@
             <div class="row"><span class="muted">最近同步</span><span class="muted">12/03 09:41</span></div>
           </div>
           <div class="btn outline" style="margin-top:8px">清除全部配对记录</div>
+          <div class="section"><span class="bar"></span>同步前快照<span class="trail">保留 5 份</span></div>
+          <div class="card note">◇ 每次写入对端数据前自动保存一份（无变化或距上一份不到 5 分钟时跳过）；只含记录不含图片。</div>
+          <div class="card" style="padding:10px">
+            <div class="row"><span class="muted">时间</span><span class="muted">12/03 09:41</span></div>
+            <div class="row"><span class="muted">来源</span><span class="muted">与「客厅平板」同步前</span></div>
+            <div class="row"><span class="muted">大小</span><span class="muted">186 KB</span></div>
+            <div class="chips" style="margin-top:6px"><span class="chip active">回滚到此</span><span class="chip">删除这份快照</span></div>
+          </div>
+          <div class="card" style="padding:10px">
+            <div class="row"><span class="muted">时间</span><span class="muted">12/02 20:15</span></div>
+            <div class="row"><span class="muted">来源</span><span class="muted">回滚前自动保存</span></div>
+            <div class="chips" style="margin-top:6px"><span class="chip">回滚到此</span><span class="chip">删除这份快照</span></div>
+          </div>
         </div>
         <div class="tabbar">
           <div class="tab"><div class="ti">⌂</div>首页</div>
@@ -815,10 +880,155 @@
         </div>
       </div>
     </div>
+
+    <!-- 复习三档 -->
+    <div class="phone-wrap">
+      <p class="phone-label">11 / 复习 · 三档自评</p>
+      <div class="phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="page-header"><span class="bar"></span><span class="name">今日复习</span></div>
+          <div class="tag muted" style="display:block;margin:-10px 0 12px">先做再看答案，按「不会 / 模糊 / 会了」自评</div>
+          <div class="row"><span class="muted">第 3 / 8 题</span><span class="muted">用时 0:42</span></div>
+          <div class="progress"><i style="width:37%"></i></div>
+          <div class="card">
+            <div class="chips"><span class="pill sky">数学</span><span class="pill amber">计算失误</span><span class="pill neutral">掌握度 2/5</span></div>
+            <div class="photo" style="height:92px;margin-top:10px">题目原图（按题界裁切）</div>
+            <div class="muted" style="text-align:center;margin-top:4px">点图片可放大查看</div>
+            <div class="stem" style="font-size:13px;font-weight:600;line-height:20px;margin-top:8px">一根绳子长 24 米，第一次用去全长的 1/3，第二次用去全长的 1/4，还剩多少米？</div>
+          </div>
+          <div class="card">
+            <div class="strong">参考答案</div>
+            <div class="muted">24 × (1 − 1/3 − 1/4) = 10 米</div>
+            <div class="strong" style="margin-top:8px">解析</div>
+            <div class="muted">两次都按「全长」计算，先求剩下的分率，再乘全长。</div>
+          </div>
+          <div class="muted">对照答案后，诚实评价这次的掌握程度：</div>
+          <div class="grade-row">
+            <div class="grade again">不会<small>明天再见</small></div>
+            <div class="grade hard">模糊<small>2 天后</small></div>
+            <div class="grade good">会了<small>4 天后</small></div>
+          </div>
+          <div class="row" style="margin-top:4px">
+            <div class="btn ghost" style="flex:1">稍后再看</div>
+            <div class="btn ghost" style="flex:1">详情 / 问 AI</div>
+          </div>
+          <div class="card note">◇「会了」按 1、2、4、7、15、30 天拉长间隔，「模糊」留在当前档，「不会」回到第一档；本轮结束给出三档统计和「需要再巩固」清单。</div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><div class="ti">⌂</div>首页</div>
+          <div class="tab"><div class="ti">▤</div>错题库</div>
+          <div class="tab on"><div class="ti">↻</div>复习</div>
+          <div class="tab"><div class="ti">⚙</div>设置</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 组卷打印 -->
+    <div class="phone-wrap">
+      <p class="phone-label">12 / 组卷打印</p>
+      <div class="phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="btn outline">返回错题库</div>
+          <div class="page-header"><span class="bar"></span><span class="name">组卷打印</span></div>
+          <div class="tag muted" style="display:block;margin:-10px 0 12px">已选 2 题 · 生成 A4 练习卷或错题本</div>
+          <div class="card" style="padding:10px">
+            <div class="chips"><span class="chip active">练习卷</span><span class="chip">错题本</span></div>
+            <div class="muted" style="margin-top:6px">只印题目并留作答空白，答案与解析集中放在最后一页，适合先做后对。</div>
+            <div class="form-label">标题</div>
+            <div class="search" style="margin:0">错题重练卷</div>
+            <div class="form-label">作答空白</div>
+            <div class="chips"><span class="chip">不留</span><span class="chip active">少量</span><span class="chip">大量</span></div>
+            <div class="row" style="margin-top:8px"><span class="muted">附题目原图</span><span class="pill mint">开</span></div>
+            <div class="row"><span class="muted">优先使用去手写题图</span><span class="pill mint">开</span></div>
+            <div class="row"><span class="muted">附答案页</span><span class="pill mint">开</span></div>
+          </div>
+          <div class="paper">
+            <div class="paper-title">错题重练卷</div>
+            <div class="paper-sub">小明 · 数学 · 12/03</div>
+            <div class="paper-item"><b>1.</b> 一根绳子长 24 米，第一次用去全长的 1/3……<div class="paper-blank"></div></div>
+            <div class="paper-item"><b>2.</b> 长方体长 8 厘米、宽 5 厘米、高 3 厘米……<div class="paper-blank"></div></div>
+          </div>
+          <div class="btn primary" style="margin-top:12px">⎙ 打印 / 另存为 PDF</div>
+          <div class="card note" style="margin-top:8px">◇ 交给系统打印服务：选打印机直接打印，或在打印机列表里选「另存为 PDF」。单次最多 60 题。</div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><div class="ti">⌂</div>首页</div>
+          <div class="tab on"><div class="ti">▤</div>错题库</div>
+          <div class="tab"><div class="ti">↻</div>复习</div>
+          <div class="tab"><div class="ti">⚙</div>设置</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 原图查看与空白题图 -->
+    <div class="phone-wrap">
+      <p class="phone-label">13 / 原图查看 · 空白题图</p>
+      <div class="phone">
+        <div class="status-bar" style="background:#0E0C1C;color:#AFA9D0"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="viewer">
+          <div class="viewer-top"><span>✕ &nbsp;题目原图</span><span>2.5×</span></div>
+          <div class="viewer-photo">
+            放大后的练习册照片
+            <div class="box" style="left:10%;top:30%;width:80%;height:34%"></div>
+          </div>
+          <div class="viewer-hint">双指缩放 1～5 倍 · 双击放大到 2.5 倍 / 复原 · 拖动平移</div>
+          <div class="card" style="margin-top:12px;margin-bottom:0">
+            <div class="row"><span class="strong">空白题图</span><span class="pill amber">实验</span></div>
+            <div class="photo" style="height:70px;margin-top:8px;background:#F4F3FB">擦掉作答后的题图</div>
+            <div class="chips" style="margin-top:8px"><span class="chip">重新生成</span><span class="chip">删除空白题图</span></div>
+            <div class="muted" style="margin-top:4px">生成效果取决于模型，打印前请核对印刷内容是否被改动。</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 提醒与去手写设置 -->
+    <div class="phone-wrap">
+      <p class="phone-label">14 / 每日提醒 · 去手写设置</p>
+      <div class="phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="page-header"><span class="bar"></span><span class="name">设置</span></div>
+          <div class="section"><span class="bar"></span>每日复习提醒</div>
+          <div class="card" style="padding:10px">
+            <div class="row"><span class="strong">每日复习提醒</span><span class="pill mint">已开启</span></div>
+            <div class="form-label">提醒时间（24 小时制）</div>
+            <div class="search" style="margin:0">19:30</div>
+            <div class="chips" style="margin-top:6px"><span class="chip">07:00</span><span class="chip">12:30</span><span class="chip active">19:30</span><span class="chip">21:00</span></div>
+            <div class="row" style="margin-top:8px"><span class="muted">下次提醒</span><span class="muted">今天 19:30</span></div>
+            <div class="row" style="margin-top:4px">
+              <div class="btn outline" style="flex:1">发送测试通知</div>
+              <div class="btn outline" style="flex:1">系统通知设置</div>
+            </div>
+          </div>
+          <div class="card note">◇ 只在有到期题时提醒，点通知直达复习页；重启手机或改时区后自动重排。</div>
+          <div class="section"><span class="bar"></span>去手写（实验）</div>
+          <div class="card" style="padding:10px">
+            <div class="form-label">图像编辑模型名称（留空即关闭本功能）</div>
+            <div class="search" style="margin:0">gpt-image-1</div>
+            <div class="form-label">服务地址（OpenAI 兼容 /v1；留空沿用云端模型地址）</div>
+            <div class="search" style="margin:0">https://api.example.com/v1</div>
+            <div class="form-label">API Key（明文显示；留空沿用云端模型的 API Key）</div>
+            <div class="search" style="margin:0">留空沿用云端模型</div>
+            <div class="row" style="margin-top:6px"><span class="muted">状态</span><span class="muted">已就绪 · gpt-image-1（部分沿用云端模型配置）</span></div>
+            <div class="btn primary">保存去手写配置</div>
+          </div>
+          <div class="card note">◇ 按题界裁出题目（长边不超过 1536）发到 images/edits，结果作为空白题图保存并随局域网同步；组卷时可优先使用。</div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><div class="ti">⌂</div>首页</div>
+          <div class="tab"><div class="ti">▤</div>错题库</div>
+          <div class="tab"><div class="ti">↻</div>复习</div>
+          <div class="tab on"><div class="ti">⚙</div>设置</div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <p class="footer">
-    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。底部导航固定四项（首页 / 错题库 / 复习 / 设置），统计已全部平铺进首页下半部，第三屏展示的就是首页滚动后的统计与导出段；三个主 tab 顶部是只读的「当前划分」摘要条（☰ 或整块点击打开抽屉），不再有可点选的学生 / 学科 chip。第一屏录入主行是拍照 2/3（按钮内部右侧带「▧ 选照片」次入口）+ 手动录入 1/3，原来的快捷录入区与快速入库已移除；首页只保留一套四格指标，统计区改用「累计作答 · 答对 · 正确率 · 涉及题目」一行紧凑总览。第四屏校对页的橙框右上角带红色 ✕，点一下删掉整道候选题；默认在照片上滑动只会滚动页面，只有点「＋ 添加题界」或「重画题界」才进入一次性拖拽模式。第八屏是侧滑抽屉：固定深色品牌面，学生头像与学科图标优先读数据库字段、为空时按名称推导；抽屉是学生与学科的唯一切换入口，按「全部 → 真实档案 → 未分类 / 未分配」列全，特殊值行用中性底与固定字形并同样可高亮，底部状态按配对与最近同步时间显示「已同步 / 待首次同步 / 仅本机」。第九屏是档案页的图标与配色选择：可填 emoji 或单个字符、点选预设、从固定六色色板挑配色，选「自动」清空字段回到按名称映射；这些字段随局域网同步与备份一起走。第十屏是更新包下载完成后的待确认卡片：下载完不会自动安装，只有点「立即安装」才会唤起系统安装器，「稍后再说」保留安装包但不安装；待确认状态只存在内存里。返回按钮文案由导航栈按来处生成（预览里的「返回设置」对应从设置页进入的路径），第七屏同步页也带返回入口；Android 返回键逐层回退到真实来处，栈空后先回首页、两秒内再按一次才退出。
+    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。底部导航固定四项（首页 / 错题库 / 复习 / 设置），统计已全部平铺进首页下半部，第三屏展示的就是首页滚动后的统计与导出段；三个主 tab 顶部是只读的「当前划分」摘要条（☰ 或整块点击打开抽屉），不再有可点选的学生 / 学科 chip。第一屏录入主行是拍照 2/3（按钮内部右侧带「▧ 选照片」次入口）+ 手动录入 1/3，原来的快捷录入区与快速入库已移除；首页只保留一套四格指标，统计区改用「累计作答 · 答对 · 正确率 · 涉及题目」一行紧凑总览。第四屏校对页的橙框右上角带红色 ✕，点一下删掉整道候选题；默认在照片上滑动只会滚动页面，只有点「＋ 添加题界」或「重画题界」才进入一次性拖拽模式。第八屏是侧滑抽屉：固定深色品牌面，学生头像与学科图标优先读数据库字段、为空时按名称推导；抽屉是学生与学科的唯一切换入口，按「全部 → 真实档案 → 未分类 / 未分配」列全，特殊值行用中性底与固定字形并同样可高亮，底部状态按配对与最近同步时间显示「已同步 / 待首次同步 / 仅本机」。第九屏是档案页的图标与配色选择：可填 emoji 或单个字符、点选预设、从固定六色色板挑配色，选「自动」清空字段回到按名称映射；这些字段随局域网同步与备份一起走。第十屏是更新包下载完成后的待确认卡片：下载完不会自动安装，只有点「立即安装」才会唤起系统安装器，「稍后再说」保留安装包但不安装；待确认状态只存在内存里。返回按钮文案由导航栈按来处生成（预览里的「返回设置」对应从设置页进入的路径），第七屏同步页也带返回入口；Android 返回键逐层回退到真实来处，栈空后先回首页、两秒内再按一次才退出。第二屏错题库每行带按题界裁切的缩略图与错因 pill，可按错因与排序方式筛选；长按进入多选，底部操作条提供改归属、组卷与删除，多选状态下返回键先退出多选。第七屏同步页显示本机地址，扫描不到对端时可手动输入 IPv4 地址连接；下方是同步前快照列表，可回滚到任一份，回滚前会自动再存一份当前状态。第十一屏是复习三档自评，按钮下方预告下次出现的间隔。第十二屏是组卷打印：练习卷 / 错题本两种模板、三档作答空白、可选原图与空白题图，交给系统打印服务输出纸张或 PDF。第十三屏是全屏原图查看（双指 1～5 倍、双击 2.5 倍）与详情页的空白题图卡。第十四屏是设置页的每日复习提醒（只在当天有到期题时通知）与去手写（实验）的图像编辑模型配置。
   </p>
 </div>
 </body>

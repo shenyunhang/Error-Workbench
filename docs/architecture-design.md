@@ -40,7 +40,7 @@
 | --- | --- | --- | --- |
 | 试卷/PDF 上传、多题框选、智能分割 | 有，LLM Agent 识别题界、批次并行、跨页去重 | 有，拍照后一次框选多道题 | Android 首期做单题与手动框选多题；自动题界识别放 P1 |
 | OCR 纠错、bbox 叠图预览 | 有 | 识别后可人工改 | 全部云端：多模态模型直接读图输出结构化结果，人工校对；bbox 叠图 P1 |
-| 手写擦除（EnsExam） | 有 | 无 | P2，需云端模型与专用处理链 |
+| 手写擦除（EnsExam） | 有 | 无 | 实验版：OpenAI 兼容 `images/edits` 生成空白题图，见 6.15 |
 | 答案与逐步解析 | AI 解题 Agent、AI 教学 Agent | 逐步解析，讲清每一步 | Android 首期 |
 | 知识点自动归档 | 有（题型/知识点筛选） | 章节 + 知识点 | Android 首期 |
 | 错题库与筛选统计 | SQLite + Dashboard | 错题本、知识点整理、练习统计 | Android 首期做筛选与掌握度；Dashboard P1 |
@@ -296,7 +296,7 @@ error-workbench/
 
 | 设计条目 | 首期实现 | 与设计稿的差别 |
 | --- | --- | --- |
-| 服务发现 | `_errorworkbench._tcp` 的 NSD 广播/扫描，TXT 携带协议版本、schema 版本、随机盐、设备标识与名称 | 未实现二维码与「手动输入 IP + 端口」降级路径，列为 P1 |
+| 服务发现 | `_errorworkbench._tcp` 的 NSD 广播/扫描，TXT 携带协议版本、schema 版本、随机盐、设备标识与名称；发现失败时可在同步页手动输入对端 `IPv4:端口`，先明文探测 `/capabilities` 再并入服务列表（见 6.15） | 未实现二维码配对 |
 | 配对 | 协议 v2：首次六位 PIN 手动输入一次，配对成功后交换 256 位长期密钥；之后用 `derivePersistentSessionKey(secret, salt)` 免码重连，配对码与盐持久化、重启不变 | 无二维码；PIN 不再每次启动更换，清除配对时才更换；两端协议版本必须一致 |
 | 载荷加密 | `POST` 请求体与响应体统一为 `{"envelope": {...}}`，`aes-256-gcm`，12 字节 nonce、16 字节 authTag，协议版本字符串作为 AAD；`GET /capabilities` 保持明文 | 与「不做明文裸 HTTP」一致，但端点路径、IP、流量大小仍明文 |
 | 端点 | `GET /capabilities`、`POST /pair`、`POST /pull`、`POST /push`、`GET /attachment/{sha256}`、`POST /attachment`、`POST /inventory` | 新增 `POST /inventory` 返回附件清单，用于比对缺失哈希 |
@@ -304,7 +304,7 @@ error-workbench/
 | 时钟校正 | 配对响应给出 `serverTime - clientTime`；LWW 比较时把对端时间轴平移到本机时间轴，落库仍保留原始时间戳，避免反复同步二次偏移 | 两端各自使用自己测得的偏移，极端漂移下胜出判定可能不同，靠两轮全量交换收敛 |
 | 附件 | 附件二进制以 base64 放进加密 JSON 信封，`SHA-256` 校验后按哈希寻址写入，已存在则不覆盖 | 没有走 `binaryBody` / `ArrayBuffer` 二进制通道；明文 HTTP 库的字符串通道限制由此规避，代价是约 4/3 体积膨胀 |
 | 凭据同步 | `pull` / `push` 恒携带 `credentials`，配置与 API Key 默认随数据一起同步，直接写入对端钥匙串 | 取消两个开关，与设计稿的「默认不同步」相反；凭据仍不写 SQLite、不写同步日志 |
-| 同步前快照 | 未实现 | 设计稿要求「每次同步前对 SQLite 做一次本地快照备份」，首期改用「设置页手动导出备份」+ LWW 幂等重放，列为 P1 |
+| 同步前快照 | 第一次写入非空对端数据前自动拍一份记录快照（不含附件），保留 5 份、最小间隔 5 分钟、游标未变时跳过；快照失败中止本轮同步；同步页可回滚，回滚以新时间戳重写并登记变更日志，对端随之回滚（见 6.15） | 快照是归档格式的记录集合而不是 SQLite 文件副本；附件按哈希存储、不随快照保存也不会被回滚删除 |
 | 后台行为 | `useRealtimeSynchronization.ts` 前台自动启服务并每 10 秒循环同步，进非 active 停服务 / 停扫描 / 中止在途请求，回 active 恢复 | 仍不依赖后台保活与 `autoRestart`；同步不再需要用户每次点按钮 |
 
 ### 6.5 Android 自更新
@@ -445,7 +445,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **schema 4**：`CREATE_TABLE_STATEMENTS` 新增 `student` 表，`problem` 建表语句加入可空的 `subject_id TEXT` / `student_id TEXT`。`COLUMN_MIGRATIONS` 追加两条 `ALTER TABLE problem ADD COLUMN`；`POST_MIGRATION_STATEMENTS` 追加 `index_problem_subject` / `index_problem_student`。`SYNCHRONIZED_TABLE_NAMES` 加入 `student`，`SynchronizedEntityName` 同步扩展，`entityDefinitions.ts` 增加 `student` 定义并把 `problem.fieldColumns` 补上两列。
 
-**schema 5（当前 `SCHEMA_VERSION = 5`）**：`student` 增加 `avatar_emoji TEXT` / `avatar_color TEXT` / `photo_sha256 TEXT`，`subject` 增加 `icon_emoji TEXT` / `icon_color TEXT`；`COLUMN_MIGRATIONS` 追加五条对应的 `ALTER TABLE`，新库的 `CREATE TABLE` 直接带上这些列。`openDatabaseClient()` 的顺序仍是「`CREATE TABLE IF NOT EXISTS` → `PRAGMA table_info` + `ALTER` → 依赖新列的索引」，旧库冷启动先建索引会直接报列不存在。`entityDefinitions.ts` 的 `student.fieldColumns` 扩为 `id / name / grade / note / avatar_emoji / avatar_color / photo_sha256`，`subject.fieldColumns` 扩为 `id / name / grade / sort_order / icon_emoji / icon_color`；`photo_sha256` 先纳入同步字段但当前没有 UI、附件读写与展示，启用照片时不必再改协议。`dimensionRepository.ts` 的 `StudentProfile` / `SubjectProfile` 与四个 CRUD 的 SELECT / INSERT / UPDATE 都带上新列，外观字段必须显式传（传 `null` 表示回到按名称自动），避免只改名称时误清图标。`migrations.ts` 的 `DIMENSION_SCHEMA_VERSION` 保持 4：schema 4 → 5 只有新列，`appliedNewSchema` 为 true 但 `assignLegacyProblems` 为 false，不会重新回填旧题。
+**schema 5（之后升到 schema 6，见 6.15）**：`student` 增加 `avatar_emoji TEXT` / `avatar_color TEXT` / `photo_sha256 TEXT`，`subject` 增加 `icon_emoji TEXT` / `icon_color TEXT`；`COLUMN_MIGRATIONS` 追加五条对应的 `ALTER TABLE`，新库的 `CREATE TABLE` 直接带上这些列。`openDatabaseClient()` 的顺序仍是「`CREATE TABLE IF NOT EXISTS` → `PRAGMA table_info` + `ALTER` → 依赖新列的索引」，旧库冷启动先建索引会直接报列不存在。`entityDefinitions.ts` 的 `student.fieldColumns` 扩为 `id / name / grade / note / avatar_emoji / avatar_color / photo_sha256`，`subject.fieldColumns` 扩为 `id / name / grade / sort_order / icon_emoji / icon_color`；`photo_sha256` 先纳入同步字段但当前没有 UI、附件读写与展示，启用照片时不必再改协议。`dimensionRepository.ts` 的 `StudentProfile` / `SubjectProfile` 与四个 CRUD 的 SELECT / INSERT / UPDATE 都带上新列，外观字段必须显式传（传 `null` 表示回到按名称自动），避免只改名称时误清图标。`migrations.ts` 的 `DIMENSION_SCHEMA_VERSION` 保持 4：schema 4 → 5 只有新列，`appliedNewSchema` 为 true 但 `assignLegacyProblems` 为 false，不会重新回填旧题。
 
 **默认档案与升级回填**：`dimensionConstants.ts` 用固定标识 `DEFAULT_STUDENT_ID = 'default-student'` 与九条 `default-subject-*` 种子，避免两台设备各自首次启动后同步出重复档案。`migrations.ts` 的 `initializeDatabase()` 调用 `ensureDefaultDimensions({ deviceIdentifier, assignLegacyProblems: appliedVersion > 0 && appliedVersion < DIMENSION_SCHEMA_VERSION })`：查存在性后 INSERT，并 `logLocalChange()` 登记；升级场景把 `student_id IS NULL` 的旧题一次性 `UPDATE` 到默认学生，同时刷新 `updated_at` / `modified_by_device_id` / `version = version + 1` 且逐题登记变更日志，保证归属能传播到对端。首次全新安装不回填，学科一律留空。`DatabaseInitializationResult.reassignedLegacyProblemCount` 供首页提示迁移结果。默认学生是 `captureAssignment` 的兜底目标：`isSystemDefaultStudentProfile()` 标记它受保护，`softDeleteDimensionProfile()` 直接跳过，档案管理页不渲染删除入口；旧版本软删除后同步过来的墓碑会在冷启动时被 `ensureDefaultDimensions()` 以 `deleted_at = NULL` + `version + 1` 复活，内置学科不做复活、仍可删除。
 
@@ -480,6 +480,36 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 **界面去重与权限精简**：`HomeScreen` 移除权限提示卡、云端配置引导卡、版本更新整块与本机信息整块，只保留录入与统计；`useAutomaticUpdate()` 的视图状态改传给 `SettingsScreen`，检查 / 下载 / 确认安装 / 稍后再说 / 跳过 / 状态文案统一在设置页，`updateStatus.ts` 提供 `describeAutomaticUpdatePhase()` / `isAutomaticUpdateAvailable()` / `describeAutomaticUpdateBadge()`；下载完成时设置页渲染内联确认卡，`isAutomaticUpdateAvailable()` 隐藏「下载更新包」按钮避免两条路径并存。`PermissionCenter` 用 `permissionVisibility.ts` 的 `selectVisiblePermissionDescriptors()` 过滤 `system-managed` 与 `not-applicable`，平台层 `readPermissionReport()` 仍返回完整报告；`docs/ui-preview.html` 包含设置与更新、局域网同步、学科与学生抽屉、档案图标与配色及更新包待确认屏（当前共十屏），首页去掉版本更新块、可点选的维度 chip 与整个快捷录入区，顶部只留只读「当前划分」摘要；独立统计页删除、统计平铺进首页，底部导航收敛为四项，十个静态预览屏的 tabbar 全部同步。
 
 **回归约束**：`__tests__/providerConfigTransfer.test.ts`（剪贴板格式）、`__tests__/realtimeSynchronization.test.ts`（配对模式、清单解析、发起方选举、code 模式凭已保存配对码免输入重连）、`__tests__/sessionCrypto.test.ts`（长期密钥派生与加密信封）、`__tests__/permissionVisibility.test.ts`（权限过滤）、`__tests__/updateStatus.test.ts`（更新状态徽标）锁住上述边界。
+
+### 6.15 schema 6、组卷、复习、提醒、快照与去手写
+
+参考第 2 节两款产品与常见间隔复习工具，补齐「整理 → 复习 → 重练」闭环。以下能力已通过类型检查、lint、单测、Metro 生产包打包与 Kotlin 编译，模拟器与真机运行复核待做。
+
+**schema 6（当前 `SCHEMA_VERSION = 6`）**：`problem.error_cause_category TEXT`、`review_attempt.recall_grade INTEGER`、`problem_attachment.role TEXT` 三列都可为 `null`，旧数据分别按「未归类 / 二档作答（`is_correct` 1 → 会了、0 → 不会）/ 原图」解释；`POST_MIGRATION_STATEMENTS` 追加 `index_problem_error_cause`。三列都进入 `entityDefinitions.ts` 的 `fieldColumns`，`normalizeLegacyBackupRecords()` 对 schema < 6 的记录补 `null`。
+
+**结构化错因**：`src/feature/error_cause/errorCauseCategory.ts` 定义七类（概念不清、计算失误、审题偏差、方法不当、粗心大意、记忆遗漏、其他），`classifyErrorCause()` 按关键词从错因文本归类；`insertProblem()` 未显式给分类时自动归类，云端诊断写回错因时同步更新分类，详情页 `ErrorCausePicker` 可改。提示词版本 `PROMPT_VERSION = '6'`。首页统计用 `countProblemsByErrorCause()` 画错因分布，错题库可按错因筛选与批量改错因。
+
+**复习三档**：`reviewScheduler.ts` 的 `scheduleNextReviewByGrade()`：「不会」回第一档、连续答对清零、掌握度 −1；「模糊」停在当前档、掌握度不变；「会了」进下一档、掌握度 +1；间隔表仍是 1/2/4/7/15/30 天。`previewIntervalDays()` 让按钮直接显示下次间隔。复习卡先给题图与题干，「看答案」后再翻出答案与解析，一轮结束显示各档计数的完成小结。`is_correct` 继续写入（会了 = 1，其余 = 0），统计口径不变。
+
+**错题库**：`FlatList` 虚拟列表 + `ProblemThumbnail`（`thumbnailCrop.ts` 按题界计算裁切变换）；四种排序、错因筛选；长按进入多选，`backInterceptorRef` 让返回键先退出多选；批量改归属 / 错因（`softDeleteProblems()` 等批量写入整批一个事务）、批量组卷、批量删除。
+
+**组卷打印**：`src/feature/print/printDocument.ts` 是纯函数，输出 A4 HTML；练习卷 / 错题本两种模板，作答空白 无 / 小 / 大（0 / 28 / 60 mm），题图按题界用 overflow 裁切，单次最多 60 题。原生 `DocumentPrinterModule.kt` 用离屏 WebView 加载 HTML（基址为附件目录）后交给 `PrintManager`，用户可选打印机或「另存为 PDF」；同模块提供 `performHapticFeedback`。
+
+**原图查看**：覆盖层路由 `image-viewer`，`zoomGeometry.ts` 纯函数处理双指缩放（1～5 倍，以双指中点为焦点）、平移边界夹取与双击 2.5 倍切换。
+
+**每日复习提醒**：`ReviewReminder.kt` 用 `AlarmManager.setAndAllowWhileIdle` 非精确闹钟，到点读取 JS 写进 SharedPreferences 的到期时间戳快照，当天有到期题才发通知，点击通知以 `review` 意图打开复习 tab；`BOOT_COMPLETED` / 时区变化时重排。快照不去重，保证题数与复习队列一致。配置只存本机。
+
+**新手引导与微交互**：首次启动进入 `onboarding` 覆盖层三步引导，完成标记 `local_onboarding_completed`；`ActionButton` 按下缩到 0.97 并回弹（原生驱动，只改 transform）；复习自评、批量操作用触觉反馈。
+
+**本机专属记录过滤**：`localSettings.ts` 的 `isLocalOnlySetting()` 判定 `device_identifier`、`release_etag`、`current_version_code`、`last_synchronization_at` 与全部 `local_*`；`merge.ts` 的 `isDeviceLocalRecord()` 在 `readAllRecords()`、`applyIncomingRecords()`（计入 accepted 但不写库）、快照与回滚两侧过滤，避免设备标识或配对密钥被对端按 LWW 覆盖。
+
+**同步前快照与回滚**：`synchronizeWithHost()` 与 `startHostSession()` 接收 `beforeApplyingRemoteRecords(peerDisplayName)` 钩子，客户端在第一次非空 pull、服务端在第一次非空 push 前各调用一次，失败则中止（服务端返回 500）。`synchronizationSnapshot.ts` 负责 I/O，`snapshotRestore.ts` 是纯逻辑：文件名 `snapshot-<13 位时间戳>-<标签>.ewbsnapshot`，`selectExpiredSnapshots()` 保留最新 5 份，`shouldTakeSnapshot()` 判断间隔与游标。`planSnapshotRestore(current, snapshot, now, deviceId)` 对快照内记录以 `max(now, 当前 updatedAt + 1)`、`max(version) + 1` 重写，快照后新增的记录写墓碑，追加型实体只补缺失；`overwriteRecordsInTransaction()` 把 upsert 与变更日志放进同一个 `BEGIN IMMEDIATE` 事务。回滚前先补拍「回滚前」快照，回滚后把快照游标置为 `-1`，保证下一次同步前一定重拍。
+
+**手动 IP**：`manualHost.ts` 的 `parseManualHostAddress()`（IPv4、端口 1–65535、容忍 http 前缀 / 结尾斜杠 / 全角冒号 / 前导零）、`buildManualService()`（与 NSD 结果同形）、`selectLanAddresses()`（wlan / ap 优先，其次 eth，过滤 rmnet / ccmni / 回环）；原生 `NetworkAddressModule.kt` 列网卡 IPv4。`probeManualHost()` 拒绝连到本机设备标识。`useRealtimeSynchronization.ts` 用 `mergeServices()` 合并扫描结果与手动服务，手动设备同样参与 10 秒自动循环。
+
+**去手写（实验）**：`src/feature/handwriting_removal/imageEditProtocol.ts` 是纯逻辑（端点拼接、配置解析与沿用、`b64_json` / `url` 响应解析、魔数判型、裁切区域外扩 2%、HTTP 失败文案），`handwritingRemoval.ts` 负责编排：原生 `ImageCropModule.kt` 按 EXIF 旋正、降采样解码、裁切、长边缩到 1536px 存 JPEG → multipart `POST /images/edits`（3 分钟超时、可取消）→ 落盘并 `saveHandwritingRemovedAttachment()`。每题最多一张 `role = 'handwriting-removed'` 附件，替换时旧关联写墓碑并登记变更日志；列表缩略图与原图查询只取 `role IS NULL OR role = 'original'`。地址与模型名存 `app_setting` 并同步，API Key 存钥匙串 `image-edit-provider`，由 `credentialIdentifiers.ts` 并入同步凭据列表。
+
+**回归约束**：`errorCauseCategory`、`recallGrade`、`printDocument`、`zoomGeometry`、`reviewReminder`、`snapshotRestore`、`manualHost`、`imageEditProtocol` 八组新测试，以及更新后的 `archiveFormat`、`navigationStack`、`synchronizationInvariants`、`multipleProblemsPrompt`；当前 jest 48 个套件 519 条全部通过。
 
 ## 7. 功能清单与分期
 
@@ -518,9 +548,17 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | Android 首期 | 各 tab 功能去重与权限精简 | 首页承载录入、四格指标与统计导出，更新入口收进设置页，权限中心隐藏系统托管项 | 首页不再有权限 / 配置 / 更新卡，权限页只列可操作状态 | 已实现 |
 | Android 首期 | 首页与统计合并、录入主行重做 | 统计全部平铺进首页下半部、删除独立统计 tab、底部四项；拍照 2/3（内部右侧「选照片」）+ 手动录入 1/3，删除整个快捷录入区与快速入库 UI 入口；统计区只留一行紧凑总览 | 四项导航且不含 `statistics`；三个录入入口各自接对回调；首页只有一套四格指标；旧统计页文件已删除；回归测试锁住 2:1 比例与总览文案 | 已实现 |
 | P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX | 已实现 |
-| P1 | 同步前 SQLite 自动快照 | 每次同步前本机快照 | 同步异常可回滚 | 未实现；改用设置页手动导出备份 |
-| P1 | 二维码配对、手动 IP 降级 | 发现失败时的备用路径 | 隔离网络下也能配对 | 未实现；见 6.4.1 |
-| P2 | PDF 导入、手写擦除 | 需云端模型 | — | 未实现；需要原生 PDF 页渲染与图片编辑能力 |
+| P1 | 结构化错因（schema 6） | 七类错因、自动归类、详情页可改、首页错因分布、错题库错因筛选 | 旧题按「未归类」显示，两端同步后分类一致 | 已实现 |
+| P1 | 错题库升级 | 虚拟列表、题界缩略图、四种排序、多选批量改归属 / 错因 / 组卷 / 删除 | 千条量级滚动流畅；返回键先退出多选 | 已实现；真机待复核 |
+| P1 | 复习三档自评与完成小结 | 不会 / 模糊 / 会了，按钮预告间隔，先题后答，一轮小结 | 旧二档记录按会了 / 不会解释，排程与统计口径一致 | 已实现 |
+| P1 | 组卷打印与 PDF | 练习卷 / 错题本两模板、作答空白、题界裁切、空白题图优先、系统打印框架 | 60 题以内可打印或另存为 PDF | 已实现；真机打印待复核 |
+| P1 | 原图全屏查看 | 双指缩放 1～5 倍、平移、双击切换 | 缩放后边界不露底 | 已实现；真机手势待复核 |
+| P1 | 每日复习提醒 | 非精确闹钟、有到期题才通知、点通知进复习、重启 / 改时区重排 | 到点（允许数分钟延迟）收到通知 | 已实现；真机待复核 |
+| P1 | 新手引导与微交互 | 三步引导、按钮按压回弹、关键操作触觉反馈 | 首次启动出现一次，之后不再出现 | 已实现 |
+| P1 | 同步前 SQLite 自动快照 | 第一次写入对端数据前拍记录快照、保留 5 份、可回滚且回滚会同步到对端 | 同步异常可回滚 | 已实现（记录级快照，不含附件）；双设备待复核 |
+| P1 | 二维码配对、手动 IP 降级 | 发现失败时的备用路径 | 隔离网络下也能配对 | 手动 IP 已实现；二维码未实现 |
+| P2 | 手写擦除 | 云端图像编辑模型生成空白题图 | 空白题图随同步传播，组卷可选用 | 实验版已实现；效果取决于模型 |
+| P2 | PDF 导入 | 需原生 PDF 页渲染 | — | 未实现 |
 | P2 | Apple Pencil 手写批注 | 原图叠加笔迹 | — | 未实现；仅 iPad 硬件阶段 |
 | P2 | 桌面端（可选） | 同一份 TypeScript 数据层 | — | 未实现 |
 | iPad 阶段 | 大屏分栏、Apple Pencil、Bonjour、TestFlight 构建 | 同一份 TS 代码 + iOS 原生能力 | 测试者能在 TestFlight 收到并安装，两端可同步 | 未实现；需要 macOS/Xcode、Apple Developer 账号与 iOS 真机验证 |
@@ -548,7 +586,7 @@ Android 首期与 P1 的主要能力均已落地；未实现项集中在需要�
 
 1. **标识与设备**：仓库名、`applicationId` / Bundle ID（需自有域名，当前占位 `cn.example.errorworkbench`）、最低 Android 版本与目标机型；iPad 阶段的目标 iPadOS 版本与型号。
 2. **许可证**：建议 MIT 或 Apache-2.0；若希望与参考项目一致则用 AGPL-3.0，需接受其开源义务。
-3. **首发功能范围**：第 7 节 Android 首期与 P1 主要能力已实现。偏离原稿之处：备份改为单文件 JSON 归档而非 zip（见 6.4.1、第 7 节）；整页题目的分组用 `problem.parent_problem_id` / `is_group` 两级结构表达，没有独立的 `problem_group` 实体；自动拆分产生的题界是等分估算值而非版面还原。同步前的 SQLite 自动快照与二维码/手动 IP 降级未实现。题界的坐标系错位与坐标制式问题已在 6.11 修复，并提供「重画题界」人工兜底，但视觉模型在倾斜/翻拍照片上的定位精度仍需真机实拍校准。P2 与 iPad 阶段需要额外原生能力与 iOS 工具链，尚未启动。
+3. **首发功能范围**：第 7 节 Android 首期与 P1 主要能力已实现。偏离原稿之处：备份改为单文件 JSON 归档而非 zip（见 6.4.1、第 7 节）；整页题目的分组用 `problem.parent_problem_id` / `is_group` 两级结构表达，没有独立的 `problem_group` 实体；自动拆分产生的题界是等分估算值而非版面还原。同步前快照为记录级（见 6.15），二维码配对未实现。题界的坐标系错位与坐标制式问题已在 6.11 修复，并提供「重画题界」人工兜底，但视觉模型在倾斜/翻拍照片上的定位精度仍需真机实拍校准。P2 与 iPad 阶段需要额外原生能力与 iOS 工具链，尚未启动。
 4. **云端模型**：默认 Provider 与模型（影响 Prompt 模板与图片体积上限）、是否多 Provider 同时启用。
 5. **冲突策略**：接受 LWW「较新写入覆盖较旧写入」，还是要求保留双方编辑（需改 CRDT，成本显著上升）。
 

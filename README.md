@@ -33,8 +33,16 @@ npm run android
 | --- | --- |
 | 录入 | 拍照/相册取图压缩到长边 1400px、质量 0.7，云端模型一次返回多道题的题干、公式、答案、解析、知识点、难度、错因与归一化题界；结果先进入校对页，显式点「＋ 添加题界」后可在原图上拖拽补框、逐题编辑、勾选，确认后才入库 |
 | 存储 | SQLite（`app_setting` 表存设置，`attachment` 表按 SHA-256 内容寻址），API Key 只存 `react-native-keychain`，不写 SQLite、不写同步日志；会经加密会话同步到已配对设备 |
-| 错题库 | 关键词搜索、待复习/待巩固/已掌握筛选、当前学生与当前学科筛选、题目卡学科/学生标签、题目详情编辑归属、原图与题界叠图、云端错因诊断与分步解析 |
-| 复习 | SM-2 简化排程 1/2/4/7/15/30 天，答错重置第一档，复习记录 append-only |
+| 错题库 | 虚拟列表 + 按题界裁切的缩略图；关键词搜索、待复习/待巩固/已掌握筛选、错因筛选、四种排序（最近更新 / 最近录入 / 最早到期 / 掌握度低）、当前学生与当前学科筛选；长按进入多选，可批量改归属与错因、批量组卷、批量删除；题目详情编辑归属、原图与题界叠图、云端错因诊断与分步解析 |
+| 复习 | 卡片先显示题图与题干、点「看答案」再翻出答案与解析；三档自评「不会 / 模糊 / 会了」，按钮上直接预告下次间隔；排程 1/2/4/7/15/30 天，「不会」回第一档、「模糊」同档再练、「会了」进下一档；一轮结束显示完成小结；复习记录 append-only |
+| 结构化错因 | 七类错因（概念不清、计算失误、审题偏差、方法不当、粗心大意、记忆遗漏、其他），云端诊断或手写错因文本自动归类，详情页可改；首页统计显示错因分布 |
+| 组卷打印 | 从错题库多选进入组卷页，单次最多 60 题；「练习卷」只印题干与题图并留作答空白、答案集中放在最后，「错题本」每题一张卡片含答案、解析、错因与掌握度；题图按题界裁切，有空白题图时可优先使用；交给系统打印框架，可接实体打印机或另存为 PDF |
+| 每日复习提醒 | 设置页开关与时间（默认四个快捷时刻），到点检查当天到期题，有题才发一条通知，点通知直接进入复习；使用非精确闹钟，重启或改时区后自动重排；只存本机 |
+| 原图查看 | 详情页与复习卡点题图进入全屏查看，双指缩放 1～5 倍、拖动平移、双击放大 2.5 倍 / 还原 |
+| 新手引导 | 首次启动三步引导（配置云端模型 → 拍照录入 → 按遗忘曲线复习），完成标记只存本机；按钮按下有轻微缩放回弹，复习自评与批量操作有触觉反馈 |
+| 同步前快照 | 每次第一次写入对端数据前自动拍一份记录快照（不含附件），保留最近 5 份、两份最少间隔 5 分钟，本机无新改动时跳过；同步页可逐份「回滚到此」，回滚前自动再存一份，回滚结果会同步给对端 |
+| 手动 IP 连接 | 同步页显示本机局域网 IP 与端口，mDNS 发现失败时可手动输入对端 `IP:端口` 连接；手动连上的设备并入自动同步 |
+| 去手写（实验） | 设置页配置 OpenAI 兼容 `images/edits` 图像编辑模型（地址与 Key 可沿用识别模型）；详情页「生成空白题图」把本题按题界裁出、擦掉作答与批改痕迹，结果作为空白题图保存并随同步传播，组卷可选用 |
 | 局域网同步 | 协议 v2：首次六位 PIN 配对一次后持久化 256 位长期密钥，两端前台时每 10 秒自动免码双向同步；PBKDF2 + AES-256-GCM、字段级 LWW + 墓碑 + 游标、两轮全量收敛、附件按哈希补齐；大模型配置与 API Key 默认随数据同步；进后台暂停、回前台恢复 |
 | 自更新 | 冷启动 / 回前台 / 前台定时自动检查 `GET /releases/latest`（ETag 条件请求 + 12 小时节流，失败 1 小时重试），发现新版后交给系统 `DownloadManager` 后台下载，退出 App / 锁屏也继续；仅 WiFi 由系统约束、回前台自动续传、SHA-256 校验后停在「待确认」卡片，**用户点「立即安装」才由 `FileProvider` 唤起系统安装器**；可关闭自动下载、配置仅 WiFi、跳过指定版本；已校验的 APK 会复用不重复下载 |
 | 备份 | 导出/导入单文件 JSON 归档（记录 + 附件 base64 + 整包 SHA-256），导入按 LWW 合并而非整库覆盖 |
@@ -52,7 +60,7 @@ npm run android
 | 学科与学生档案 | schema 4 新增 `student` 档案表并启用既有 `subject` 档案表，`problem` 增加 `subject_id` / `student_id`；schema 5 给两张档案表加 `avatar_emoji` / `avatar_color` / `photo_sha256`（预留照片）与 `icon_emoji` / `icon_color`，可自选 emoji 与配色并随局域网同步；设置页「学科与学生」可增删改档案（软删除保留题目归属；默认学生只可改名、不可删除），冷启动幂等写入一个默认学生与九门内置学科 |
 | 维度筛选与录入归属 | 首页 / 错题库 / 复习三个主 tab 顶部只显示只读「当前划分」摘要，学生与学科统一在侧滑抽屉切换（全部 / 具体档案 / 未分类 / 未分配）；录入批次继承当前划分，校对页可整批改归属，详情页可逐题改；当前选择只存本机，档案本体参与局域网同步 |
 | 产品级界面与品牌 | 统一设计令牌与深浅色板、语义状态卡、首页一套四格指标 + 统计区一行紧凑总览、知识点/难度/日期正确率进度条、拍照 2/3 + 手动录入 1/3 的主行 CTA、四项底部导航、中文应用名与自适应启动图标 |
-| 导航与返回键 | 单 Activity 内用一条路由栈记住来处：主 tab 是底座，二级页（局域网同步、档案划分）与覆盖层（录入校对、题目详情、AI 讲解、侧滑抽屉）按打开顺序入栈；Android 返回键与页内返回按钮共用 `goBack()` 逐层回退，返回按钮文案按来处生成；栈空且不在首页时先回首页，已在首页时两秒内再按一次才退出 |
+| 导航与返回键 | 单 Activity 内用一条路由栈记住来处：主 tab 是底座，二级页（局域网同步、档案划分）与覆盖层（录入校对、题目详情、AI 讲解、侧滑抽屉、原图查看、组卷打印、新手引导）按打开顺序入栈；错题库多选等页内状态先消费返回键；Android 返回键与页内返回按钮共用 `goBack()` 逐层回退，返回按钮文案按来处生成；栈空且不在首页时先回首页，已在首页时两秒内再按一次才退出 |
 | 大模型配置交换 | 设置页 API Key 明文显示并从钥匙串回填；「复制配置到剪贴板」导出含 Key 明文的 JSON，「从剪贴板导入配置」校验格式 / 版本 / HTTPS / 温度后落库 |
 | 界面功能去重 | 录入、四格指标、统计与导出统一在首页；权限提示、云端配置引导、版本更新与本机信息统一收进设置页；权限中心只列「已开启 / 需要开启」，隐藏系统托管与不适用项 |
 
@@ -101,6 +109,22 @@ npm run android
 每台设备首次使用时生成并持久化三个 `local_` 本机设置：`local_pairing_secret`（256 位长期密钥）、`local_pairing_salt`、`local_pairing_code`（六位配对码），重启不变。没有已配对设备时临时服务走 `code` 模式，用「六位码 + 盐」派生会话密钥；首次 `/pair` 成功后，两端在加密响应里交换各自的长期密钥并写进 `local_paired_peers`，服务重启即切到 `persistent` 模式，用「长期密钥 + 广播盐」派生会话密钥，不再需要人工输码。服务端在首次配对后并不会重启、仍广播 `code` 模式，所以配对响应同时下发持久配对码，配对请求也带回本机的 `clientPairingCode`，客户端把对端配对码连同长期密钥一起保存：`findPairedPeerService()` 对 `persistent` 服务用长期密钥、对 `code` 服务用已保存的配对码，同一会话内就能免输入重连，不必等任一端重启。`pull` / `push` 始终携带 `credentials`，不再有两端开关；凭据只落钥匙串。
 
 前台循环由 `src/app/useRealtimeSynchronization.ts` 管理：App 冷启动且数据库就绪后自动启动临时服务并持续 NSD 扫描，两端都在前台时按 `deviceIdentifier` 字典序选出发起方，每 10 秒做一次双向 pull/push；`shouldInitiateSynchronization()` 保证同一时刻只有一个方向发起，避免并发全量收敛。进后台立即停服务、停扫描并中止在途请求，回前台自动恢复，不引入 Android 后台常驻服务。同步页只展示状态与首次配对入口，不再各自启停服务或单独扫描。清除配对记录会同时更换六位配对码，并让服务退回 `code` 模式。
+
+## 同步前快照、回滚与手动 IP
+
+客户端第一次拿到非空的 pull 结果、或服务端第一次收到非空的 push 时，先调用 `beforeApplyingRemoteRecords(对端名称)` 拍一份快照再写库；拍快照失败则中止本轮同步（服务端返回 500），不会在没有退路的情况下写入对端数据。快照由 `src/feature/backup/synchronizationSnapshot.ts` 写到 `DocumentDirectory/synchronization-snapshots/`，格式与备份归档一致但只含记录；保留 5 份、最小间隔 5 分钟，变更日志游标自上次快照以来没变时跳过，系统时间被往回调时照拍。
+
+回滚不能直接把旧记录写回去：普通导入走 LWW，旧时间戳一定输给当前数据。`planSnapshotRestore()` 因此用新时间戳（`max(now, 当前 updatedAt + 1)`）与新版本号重写快照里的每条记录并登记变更日志，快照之后新增的记录写墓碑，追加型实体（复习记录、变式题作答等）只补缺失的；整批在一个事务里执行，对端下次同步时也会跟着回滚。回滚前会先补拍一份「回滚前自动保存」，可以再回滚回来。
+
+设备标识、配对密钥、同步游标等 `local_*` 设置由 `isDeviceLocalRecord()` 在推送、全量读取、接收、快照与回滚各处过滤，不会离开本机，也不会被对端覆盖。
+
+同步页显示本机 `IP:端口`（原生 `NetworkAddress` 模块读网卡，WLAN / 热点优先，过滤蜂窝与回环）。mDNS 发现不到对端时可手动输入对端地址：`parseManualHostAddress()` 只接受 IPv4，容忍 `http://` 前缀、结尾斜杠与全角冒号；先明文 GET `/capabilities` 探测（5 秒超时），再拼成与扫描结果同形的服务对象并入服务列表，之后的配对与自动同步与 mDNS 发现的设备完全一致。
+
+## 去手写（实验）
+
+设置页「去手写（实验）」配置图像编辑模型：模型名称留空即关闭；服务地址与 API Key 留空时沿用识别用的云端模型。地址与模型名称存 `app_setting`（`image_edit_base_url` / `image_edit_model_name`）并随同步传播，API Key 存钥匙串标识 `image-edit-provider`，和大模型凭据一起经加密信封同步。
+
+详情页「生成空白题图」的链路在 `src/feature/handwriting_removal/`：原生 `ImageCrop` 模块按 EXIF 旋正、按题界外扩 2% 裁出单题、长边缩到 1536px 存成 JPEG → multipart POST 到 `<地址>/images/edits`（地址写成 `/v1`、`/v1/images/edits` 或 `/v1/chat/completions` 都能识别）→ 兼容 `b64_json` 与 `url` 两种返回 → 按魔数判断图片类型、算 SHA-256 落盘 → 以 `role = 'handwriting-removed'` 关联到本题。每道题最多一张空白题图，重新生成时旧图写墓碑，对端同步后也会换成新图；删除空白题图不影响原图。生成可随时取消，超时 3 分钟。组卷打印的「优先使用空白题图」只对练习卷生效。
 
 ## 界面与品牌
 
@@ -178,18 +202,22 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 - 全部 AI 调用出设备：题目原图会发往用户配置的第三方模型服务；断网时只能查阅与复习已入库内容。
 - 局域网同步需要两台设备同时前台、同一 WiFi 且路由器未开启 AP 隔离；同步协议为 v2，两端 App 版本不一致会被能力协商直接拒绝。明文 HTTP 上的机密性由应用层 AES-GCM 保证，端点路径与流量大小仍可见。前台自动循环每 10 秒检查一次，不是毫秒级推送；两端 API Key 不一致时以最后一次同步的对端为准，且空凭据不会覆盖已有 Key。
 - API 37 及以上把 `android.permission.ACCESS_LOCAL_NETWORK` 列为运行时权限。未授予时 NSD 注册与发现会被系统拒绝（`Missing local network permission` / `permission denied`），前台临时服务保持「未启动」，同步页显示权限引导与失败日志；这不影响本地录入、复习与备份。在同步页或权限中心发起授权后，系统权限弹窗带来的前后台切换会让服务与扫描自动重建，无需重启 App；若跳转系统设置手动开启，返回前台同样恢复。
-- 附件走加密 JSON 的 base64 通道，单次同步最多补齐 200 个附件；同步前的 SQLite 自动快照尚未实现，请先从设置页导出备份。
+- 附件走加密 JSON 的 base64 通道，单次同步最多补齐 200 个附件。同步前快照只存记录、不存附件（附件按 SHA-256 存储，回滚不会删文件），快照文件在应用私有目录 `synchronization-snapshots/`，卸载 App 会一起清掉；需要长期保留请从设置页导出备份。
+- 手动 IP 连接只接受 IPv4；对端必须停留在同步页让临时服务保持运行，路由器开启 AP 隔离时手动连接同样不通。
 - Android 不允许静默安装：下载完成后必须先在设置页点「立即安装」，之后才会校验并唤起系统安装器，系统弹窗里仍需再确认一次；回前台不会自动安装。更新包须与已装版本使用同一签名；首个版本由仓库内公开的 `debug.keystore` 签名，后续若切换正式 keystore 会导致旧版本无法覆盖升级、必须卸载重装且本地数据丢失。
 - 后台下载覆盖的是「已经发现的新版」这一阶段，App 完全没打开时不会主动检查 GitHub；检查仍依赖冷启动 / 回前台 / 前台轮询。系统下载器会在通知栏显示进度，若用户在系统下载管理里手动删掉任务，下次回前台会提示「下载记录已丢失」并重新入队。仅 WiFi 时若一直不连 WiFi，下载会保持暂停，不会改走蜂窝流量。极少数情况下把包搬到安装路径失败，App 会跳过 `remove()`、直接校验系统下载器原路径下的包再进入待确认，通知栏可能因此留下一条已完成的下载记录。
 - 发版 tag 必须打在 main 的最新提交上；品牌形状改动后先跑 `python scripts/generate_brand_assets.py` 重新生成全部图标，再提交、打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，`/releases/latest` 只认非 draft / 非 prerelease 的 Release，发布途中查询可能读到旧结果，等资产上传完成再验。
 - Android 15+ / `targetSdk 36` 强制 edge-to-edge，`android:statusBarColor` 与 `setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留状态栏空间；状态栏区域背景由根容器绘制，图标颜色由 `StatusBar barStyle` 设置。安全区失效时表现为品牌头被状态栏图标压住，回归约束见 `__tests__/safeAreaLayout.test.ts`。
 - 返回键依赖 RN 的 `BackHandler`：`AndroidManifest.xml` 未启用 `android:enableOnBackInvokedCallback`，系统返回因此走 `onBackPressed` → `hardwareBackPress` 事件；若后续 targetSdk 升级后系统强制 predictive back，需另行适配 `OnBackInvokedCallback`，否则返回键可能重新变回直接退出。真机手势返回与首页二次退出的观感仍待复核。
 - `react-native-quick-crypto` 的 base64 依赖由 `src/platform/base64.ts` 纯 JS 实现替代（Metro 与 Jest 同步重定向），加密仍走 Nitro 原生模块；大附件 base64 转换会比 C++ 实现慢。
-- 数据库当前是 schema 5。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列；schema 5 给 `student` 增加 `avatar_emoji` / `avatar_color` / `photo_sha256`、给 `subject` 增加 `icon_emoji` / `icon_color`。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，`index_problem_parent` / `index_problem_subject` / `index_problem_student` 三个依赖新列的索引在迁移之后才创建；升级安装不需要导数据，仅从 schema 3 及更早版本升级时把旧题一次性归入默认学生，schema 4 → 5 不回填题目。同步协议要求两端 `schemaVersion` 与 `protocolVersion` 一致（当前协议 v2），混用 v0.6.2 与 v0.7.0 会被拒绝同步，请把两端都升级。schema 1 / 2 / 3 / 4 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前给旧 `problem` 记录补 v3 / v4 列、给旧 `student` / `subject` 记录补 v5 外观列。
+- 数据库当前是 schema 6。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列；schema 5 给 `student` 增加 `avatar_emoji` / `avatar_color` / `photo_sha256`、给 `subject` 增加 `icon_emoji` / `icon_color`；schema 6 给 `problem` 增加 `error_cause_category`、给 `review_attempt` 增加 `recall_grade`、给 `problem_attachment` 增加 `role`（`original` / `handwriting-removed`），并新建 `index_problem_error_cause`。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，依赖新列的索引在迁移之后才创建；升级安装不需要导数据，仅从 schema 3 及更早版本升级时把旧题一次性归入默认学生。同步协议要求两端 `schemaVersion` 与 `protocolVersion` 一致（当前协议 v2），schema 5 与 schema 6 的设备混用会被拒绝同步，请把两端都升级。schema 1～5 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前由 `normalizeLegacyBackupRecords()` 补齐缺失列（schema 6 的三列补 `null`，分别按「未归类 / 二档作答 / 原图」解释）。
 
 - 云端题界与自动拆分的等分题界都是估算值，不是版面还原；倾斜拍摄时偏差更明显，需在校对页用「重画题界」拖一次，或按 0.01 步长微调。整页格子的真实位置仍需真机实拍校准。
 - AI 流式对话依赖 RN 的 `XMLHttpRequest` 增量事件。若服务既不返回 SSE 也不返回 OpenAI 兼容 JSON，会报「云端返回内容为空」；停止生成时已生成的部分会作为一条助手消息写入历史。
-- P2 与 iPad 阶段尚未落地：PDF 导入与手写擦除需要原生 PDF 渲染和图片编辑能力，Apple Pencil 手写批注、桌面端、iPad 大屏分栏、Bonjour 发现与 TestFlight 构建需要 iOS/macOS 工具链；前置条件与逐条状态见设计文档第 7 节。
+- 去手写是实验功能：效果完全取决于所配置的图像编辑模型，可能改动或丢失印刷内容（尤其是公式、细线图形），打印前请核对；每次生成都会把裁切后的题图发往第三方服务并产生费用，单次超时 3 分钟。没有原生裁剪模块的环境会上传整张原图。
+- 组卷打印依赖系统打印框架与离屏 WebView；单次最多 60 题，高清原图很多时排版需要几秒。PDF 文件由系统「另存为 PDF」生成，App 不直接写 PDF。
+- 每日复习提醒使用非精确闹钟，可能比设定时间晚几分钟；部分国产系统需要在系统设置里允许自启动与通知，否则提醒可能不出现。
+- P2 与 iPad 阶段尚未落地：PDF 导入需要原生 PDF 渲染，Apple Pencil 手写批注、桌面端、iPad 大屏分栏、Bonjour 发现与 TestFlight 构建需要 iOS/macOS 工具链；前置条件与逐条状态见设计文档第 7 节。
 - 覆盖升级与真机题界校准仍需真机验证；设计稿与实现的逐条偏差记录在 6.4.1 节。
 
 许可证待定。
