@@ -14,7 +14,13 @@ import {
   writeAttachmentPayload,
   type AttachmentDescriptor,
 } from './attachmentTransfer';
+import { listSynchronizedCredentialIdentifiers } from './credentialIdentifiers';
 import type { DiscoveredSynchronizationService } from './discovery';
+import {
+  buildManualBaseUrl,
+  buildManualService,
+  type ManualHostAddress,
+} from './manualHost';
 import {
   getOrCreateLocalPairingIdentity,
   getPairedPeer,
@@ -65,6 +71,11 @@ export interface SynchronizeWithHostOptions {
   onEvent?: (message: string) => void;
   fetchImplementation?: typeof fetch;
   signal?: AbortSignal;
+  /**
+   * 第一次要写入对端非空数据之前调用一次（用于同步前快照）；没有对端变更时不调用。
+   * 抛错会中止本次同步，宁可不同步也不在没有回滚点的情况下改库。
+   */
+  beforeApplyingRemoteRecords?: (peerDisplayName: string) => Promise<void>;
 }
 
 export interface SynchronizationSummary {
@@ -171,6 +182,26 @@ async function fetchCapabilities(
   return capabilities;
 }
 
+/**
+ * 手动输入 IP:端口时先探测一次对端，校验协议与数据库版本，
+ * 并把对端能力补成与 mDNS 扫描结果同形的服务对象。
+ */
+export async function probeManualHost(
+  address: ManualHostAddress,
+  fetchImplementation: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<DiscoveredSynchronizationService> {
+  const capabilities = await fetchCapabilities(
+    buildManualBaseUrl(address),
+    fetchImplementation,
+    signal,
+  );
+  if (capabilities.deviceIdentifier === getDeviceIdentifier()) {
+    throw new Error('这是本机自己的地址，请输入另一台设备同步页显示的地址');
+  }
+  return buildManualService(address, capabilities);
+}
+
 async function postEncrypted<TResponse>(
   baseUrl: string,
   endpointPath: string,
@@ -225,13 +256,13 @@ async function collectLocalCredentials(): Promise<
   ProviderCredentialPayload[]
 > {
   const credentials: ProviderCredentialPayload[] = [];
-  for (const configuration of listProviderConfigurations()) {
-    const apiKey = await readApiKey(configuration.identifier);
+  const identifiers = listSynchronizedCredentialIdentifiers(
+    listProviderConfigurations().map(configuration => configuration.identifier),
+  );
+  for (const providerIdentifier of identifiers) {
+    const apiKey = await readApiKey(providerIdentifier);
     if (apiKey !== null) {
-      credentials.push({
-        providerIdentifier: configuration.identifier,
-        apiKey,
-      });
+      credentials.push({ providerIdentifier, apiKey });
     }
   }
   return credentials;
@@ -353,6 +384,8 @@ export async function synchronizeWithHost(
   let credentialCount = 0;
   let cursor = Number(getSetting(cursorSettingKey) ?? '0');
 
+  let snapshotTaken = false;
+
   for (let round = 1; round <= SYNCHRONIZATION_ROUND_COUNT; round += 1) {
     emit(`第 ${round} 轮：拉取对端变更…`);
     const pullRequest: PullRequest = {
@@ -369,6 +402,14 @@ export async function synchronizeWithHost(
     );
     pulledRecordCount += pull.records.length;
 
+    if (
+      !snapshotTaken &&
+      pull.records.length > 0 &&
+      options.beforeApplyingRemoteRecords !== undefined
+    ) {
+      await options.beforeApplyingRemoteRecords(capabilities.displayName);
+      snapshotTaken = true;
+    }
     const mergeResult = applyIncomingRecords(pull.records, {
       clockOffsetMilliseconds,
     });

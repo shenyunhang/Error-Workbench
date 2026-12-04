@@ -4,11 +4,15 @@
  * v4 新增 student 档案表，并给 problem 增加 subject_id / student_id，支持学科与学生划分。
  * v5 给 student 增加 avatar_emoji / avatar_color 与预留的 photo_sha256，给 subject
  *    增加 icon_emoji / icon_color，让头像与学科图标成为可编辑、可同步的业务数据。
+ * v6 给 problem 增加 error_cause_category（结构化错因），给 review_attempt 增加
+ *    recall_grade（不会 / 模糊 / 会了三档自评），给 problem_attachment 增加 role
+ *    （区分原图与去手写后的空白题图）。三列都可为 null，旧数据按「未归类 /
+ *    二档作答 / 原图」解释。
  *
  * 新建表靠 CREATE TABLE IF NOT EXISTS；给已存在的表加列必须走 ALTER，
  * 由 openDatabaseClient() 在每次冷启动时按 PRAGMA table_info 判断后执行。
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const TABLE_NAMES = {
   student: 'student',
@@ -56,7 +60,7 @@ export interface ColumnMigration {
   addColumnStatement: string;
 }
 
-/** v3、v4、v5 起的新列；旧库靠这组语句补齐，新库已由 CREATE TABLE 直接带上。 */
+/** v3 起各版本的新列；旧库靠这组语句补齐，新库已由 CREATE TABLE 直接带上。 */
 export const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
   {
     tableName: TABLE_NAMES.problem,
@@ -104,6 +108,21 @@ export const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
     columnName: 'icon_color',
     addColumnStatement: 'ALTER TABLE subject ADD COLUMN icon_color TEXT',
   },
+  {
+    tableName: TABLE_NAMES.problem,
+    columnName: 'error_cause_category',
+    addColumnStatement: 'ALTER TABLE problem ADD COLUMN error_cause_category TEXT',
+  },
+  {
+    tableName: TABLE_NAMES.reviewAttempt,
+    columnName: 'recall_grade',
+    addColumnStatement: 'ALTER TABLE review_attempt ADD COLUMN recall_grade INTEGER',
+  },
+  {
+    tableName: TABLE_NAMES.problemAttachment,
+    columnName: 'role',
+    addColumnStatement: 'ALTER TABLE problem_attachment ADD COLUMN role TEXT',
+  },
 ];
 
 /**
@@ -114,6 +133,7 @@ export const POST_MIGRATION_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS index_problem_parent ON problem (parent_problem_id)`,
   `CREATE INDEX IF NOT EXISTS index_problem_subject ON problem (subject_id)`,
   `CREATE INDEX IF NOT EXISTS index_problem_student ON problem (student_id)`,
+  `CREATE INDEX IF NOT EXISTS index_problem_error_cause ON problem (error_cause_category)`,
 ];
 
 export const CREATE_TABLE_STATEMENTS: readonly string[] = [
@@ -167,6 +187,7 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
     is_group INTEGER NOT NULL DEFAULT 0,
     subject_id TEXT,
     student_id TEXT,
+    error_cause_category TEXT,
     updated_at INTEGER NOT NULL,
     modified_by_device_id TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,
@@ -187,6 +208,7 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
     sha256 TEXT NOT NULL,
     bounding_box TEXT,
     page_index INTEGER,
+    role TEXT,
     updated_at INTEGER NOT NULL,
     modified_by_device_id TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,
@@ -223,6 +245,7 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
     is_correct INTEGER NOT NULL,
     answered_at INTEGER NOT NULL,
     device_id TEXT NOT NULL,
+    recall_grade INTEGER,
     updated_at INTEGER NOT NULL,
     modified_by_device_id TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,

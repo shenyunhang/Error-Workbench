@@ -12,9 +12,11 @@ import {
   readAttachmentPayload,
   writeAttachmentPayload,
 } from './attachmentTransfer';
+import { listSynchronizedCredentialIdentifiers } from './credentialIdentifiers';
 import { publishSynchronizationService } from './discovery';
 import {
   getOrCreateLocalPairingIdentity,
+  getPairedPeer,
   listPairedPeers,
   savePairedPeer,
 } from './pairingIdentity';
@@ -62,6 +64,8 @@ import {
 export interface StartHostSessionOptions {
   displayName: string;
   onEvent?: (message: string) => void;
+  /** 接收对端推送、写库之前调用（用于同步前快照）；抛错时拒绝本次推送。 */
+  beforeApplyingRemoteRecords?: (peerDisplayName: string) => Promise<void>;
 }
 
 export interface SynchronizationHostSession {
@@ -84,6 +88,7 @@ interface HostSessionState {
   expiresAt: number;
   pairedDeviceIdentifier: string | null;
   emit: (message: string) => void;
+  beforeApplyingRemoteRecords?: (peerDisplayName: string) => Promise<void>;
 }
 
 function failure(
@@ -133,15 +138,14 @@ function isSessionValid(state: HostSessionState, request: HttpRequest): boolean 
 }
 
 async function readLocalCredentials(): Promise<ProviderCredentialPayload[]> {
-  const configurations = listProviderConfigurations();
   const credentials: ProviderCredentialPayload[] = [];
-  for (const configuration of configurations) {
-    const apiKey = await readApiKey(configuration.identifier);
+  const identifiers = listSynchronizedCredentialIdentifiers(
+    listProviderConfigurations().map(configuration => configuration.identifier),
+  );
+  for (const providerIdentifier of identifiers) {
+    const apiKey = await readApiKey(providerIdentifier);
     if (apiKey !== null) {
-      credentials.push({
-        providerIdentifier: configuration.identifier,
-        apiKey,
-      });
+      credentials.push({ providerIdentifier, apiKey });
     }
   }
   return credentials;
@@ -294,6 +298,22 @@ export function createSynchronizationRequestHandler(
       if (push === null || !Array.isArray(push.records)) {
         return failure(400, 'decryption-failed', '无法解密推送请求');
       }
+      if (
+        push.records.length > 0 &&
+        state.beforeApplyingRemoteRecords !== undefined
+      ) {
+        try {
+          const peerName =
+            state.pairedDeviceIdentifier === null
+              ? ''
+              : getPairedPeer(state.pairedDeviceIdentifier)?.displayName ?? '';
+          await state.beforeApplyingRemoteRecords(peerName);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '未知原因';
+          state.emit(`同步前快照失败，已拒绝本次推送：${message}`);
+          return failure(500, 'unknown', `对端同步前快照失败：${message}`);
+        }
+      }
       const result = applyIncomingRecords(push.records);
       const credentialCount = await writeRemoteCredentials(push.credentials);
       state.emit(
@@ -390,6 +410,7 @@ export async function startHostSession(
     expiresAt: 0,
     pairedDeviceIdentifier: null,
     emit,
+    beforeApplyingRemoteRecords: options.beforeApplyingRemoteRecords,
   };
 
   const server: SynchronizationServerHandle =

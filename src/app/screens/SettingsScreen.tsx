@@ -66,6 +66,8 @@ import {
   usePalette,
 } from '../components';
 import PermissionCenter from '../PermissionCenter';
+import { ReviewReminderCard } from '../ReviewReminderCard';
+import { HandwritingRemovalSettingsCard } from '../HandwritingRemovalSettingsCard';
 import { applicationStyles } from '../styles';
 
 interface SettingsScreenProps {
@@ -327,11 +329,14 @@ export default function SettingsScreen({
       contentContainerStyle={applicationStyles.content}>
       <PageHeader
         title="设置"
-        subtitle="档案管理 · 云端模型 · 更新 · 备份 · 权限"
+        subtitle="提醒 · 档案 · 同步 · 云端模型 · 更新 · 备份"
         isDarkMode={isDarkMode}
       />
 
       <PermissionCenter isDarkMode={isDarkMode} />
+
+      <SectionTitle isDarkMode={isDarkMode}>复习提醒</SectionTitle>
+      <ReviewReminderCard isDarkMode={isDarkMode} onMessage={onMessage} />
 
       <SectionTitle isDarkMode={isDarkMode}>学科与学生</SectionTitle>
       <Card isDarkMode={isDarkMode} compact tone="primary">
@@ -420,6 +425,9 @@ export default function SettingsScreen({
       <MessageText isDarkMode={isDarkMode}>
         导出内容是包含 API Key 明文的 JSON，可用系统剪贴板粘到另一台设备再导入；剪贴板由所有应用共享，用完建议复制其它内容覆盖。局域网同步也会把配置与凭据一起经加密信封发给已配对设备。
       </MessageText>
+
+      <SectionTitle isDarkMode={isDarkMode}>去手写（实验）</SectionTitle>
+      <HandwritingRemovalSettingsCard isDarkMode={isDarkMode} onMessage={onMessage} />
 
       <SectionTitle isDarkMode={isDarkMode}>识别超时</SectionTitle>
       <Card isDarkMode={isDarkMode}>

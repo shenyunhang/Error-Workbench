@@ -101,3 +101,31 @@ export function parseBoundingBoxFields(fields: {
     ? null
     : normalizeBoundingBox({ x, y, width, height });
 }
+
+/**
+ * 解析 problem_attachment.bounding_box 的 JSON 原文。详情页、复习卡片、缩略图、
+ * 原图查看器与组卷打印共用；格式不合法或宽高非正时返回 null（按整图处理）。
+ */
+export function parseNormalizedBoundingBox(
+  value: string | null | undefined,
+): NormalizedBoundingBox | null {
+  if (value === null || value === undefined || value.length === 0) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(value) as Partial<NormalizedBoundingBox>;
+    if (
+      typeof parsed.x === 'number' &&
+      typeof parsed.y === 'number' &&
+      typeof parsed.width === 'number' &&
+      typeof parsed.height === 'number' &&
+      parsed.width > 0 &&
+      parsed.height > 0
+    ) {
+      return normalizeBoundingBox(parsed as NormalizedBoundingBox);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}

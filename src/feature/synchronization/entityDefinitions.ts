@@ -68,12 +68,19 @@ export const SYNCHRONIZED_ENTITY_DEFINITIONS: readonly SynchronizedEntityDefinit
         'is_group',
         'subject_id',
         'student_id',
+        'error_cause_category',
       ],
     },
     {
       entityName: TABLE_NAMES.problemAttachment,
       identifierColumns: ['problem_id', 'sha256'],
-      fieldColumns: ['problem_id', 'sha256', 'bounding_box', 'page_index'],
+      fieldColumns: [
+        'problem_id',
+        'sha256',
+        'bounding_box',
+        'page_index',
+        'role',
+      ],
     },
     {
       entityName: TABLE_NAMES.artificialIntelligenceResult,
@@ -108,6 +115,7 @@ export const SYNCHRONIZED_ENTITY_DEFINITIONS: readonly SynchronizedEntityDefinit
         'is_correct',
         'answered_at',
         'device_id',
+        'recall_grade',
       ],
     },
     {

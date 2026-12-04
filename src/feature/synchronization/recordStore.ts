@@ -7,7 +7,12 @@ import {
   logLocalChange,
   readLocalChangesSince,
 } from '../../data/database/changeLog';
-import { isAppendOnly, resolveConflictWithClockOffset } from './merge';
+import { TABLE_NAMES } from '../../data/database/schema';
+import {
+  isAppendOnly,
+  isDeviceLocalRecord,
+  resolveConflictWithClockOffset,
+} from './merge';
 import {
   SYNCHRONIZATION_METADATA_COLUMNS,
   SYNCHRONIZED_ENTITY_DEFINITIONS,
@@ -93,7 +98,10 @@ export function readAllRecords(
       `SELECT * FROM ${definition.entityName}`,
     );
     for (const row of rows) {
-      records.push(rowToRecord(definition, row));
+      const record = rowToRecord(definition, row);
+      if (!isDeviceLocalRecord(record)) {
+        records.push(record);
+      }
     }
   }
   return records;
@@ -223,6 +231,11 @@ export function applyIncomingRecords(
       rejectedIdentifiers.push(incoming.identifier);
       continue;
     }
+    // 旧版本对端仍可能推来本机专属设置，按「已接受但不写」处理，避免对端反复重试。
+    if (isDeviceLocalRecord(incoming)) {
+      acceptedIdentifiers.push(incoming.identifier);
+      continue;
+    }
 
     let existing: SynchronizedRecord | null;
     try {
@@ -271,6 +284,52 @@ export function applyIncomingRecords(
   }
 
   return { acceptedIdentifiers, rejectedIdentifiers, writtenCount };
+}
+
+/**
+ * 不经 LWW 比较直接覆盖写入，并登记本机变更日志让对端跟着收敛。
+ * 只用于快照回滚：调用方已经给每条记录打上了必然胜出的时间戳与版本号。
+ * 整批一个事务，任何一条失败都整体回滚，不会留下半恢复的库。
+ */
+export function overwriteRecordsInTransaction(
+  records: readonly SynchronizedRecord[],
+): void {
+  const now = Date.now();
+  const statements: { statement: string; parameters: SqlParameter[] }[] = [];
+  for (const record of records) {
+    if (isDeviceLocalRecord(record)) {
+      continue;
+    }
+    const definition = getEntityDefinition(record.entityName);
+    const values: SqlParameter[] = [];
+    for (const column of definition.fieldColumns) {
+      const value = record.fields[column];
+      if (value === undefined) {
+        throw new Error(`${record.entityName} 缺少字段 ${column}`);
+      }
+      values.push(value);
+    }
+    values.push(
+      record.updatedAt,
+      record.modifiedByDeviceId,
+      record.version,
+      record.deletedAt,
+    );
+    statements.push({ statement: buildUpsertStatement(definition), parameters: values });
+    statements.push({
+      statement: `INSERT INTO ${TABLE_NAMES.synchronizationOperationLog}
+        (entity_name, entity_identifier, operation, occurred_at) VALUES (?, ?, ?, ?)`,
+      parameters: [
+        record.entityName,
+        record.identifier,
+        record.deletedAt === null ? 'update' : 'delete',
+        now,
+      ],
+    });
+  }
+  if (statements.length > 0) {
+    openDatabaseClient().runInTransaction(statements);
+  }
 }
 
 export function markRecordAsChanged(

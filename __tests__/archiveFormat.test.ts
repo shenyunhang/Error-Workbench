@@ -153,26 +153,44 @@ describe('旧 schema 归档的字段补齐', () => {
     expect(RECORD.fields.is_group).toBeUndefined();
   });
 
-  test('schema 3 只补 v4 两列，其它实体不受影响', () => {
+  test('schema 3 只补 v4 两列与 v6 错因分类，复习记录只补三档自评', () => {
     const [normalized] = normalizeLegacyBackupRecords([RECORD], 3);
     expect(normalized.fields.parent_problem_id).toBeUndefined();
     expect(normalized.fields.is_group).toBeUndefined();
     expect(normalized.fields.subject_id).toBeNull();
     expect(normalized.fields.student_id).toBe(DEFAULT_STUDENT_ID);
+    expect(normalized.fields.error_cause_category).toBeNull();
     const other: SynchronizedRecord = {
       ...RECORD,
       entityName: 'review_attempt',
       identifier: 'attempt-001',
     };
-    expect(normalizeLegacyBackupRecords([other], 2)).toEqual([other]);
+    const [normalizedOther] = normalizeLegacyBackupRecords([other], 2);
+    expect(normalizedOther.fields).toEqual({
+      ...other.fields,
+      recall_grade: null,
+    });
     expect(
-      (other.fields as Record<string, unknown>).is_group,
+      (normalizedOther.fields as Record<string, unknown>).is_group,
     ).toBeUndefined();
   });
 
-  test('schema 5 及以上的归档原样返回', () => {
-    expect(normalizeLegacyBackupRecords([RECORD], 5)).toEqual([RECORD]);
+  test('schema 5 归档补齐 v6 三列，schema 6 及以上原样返回', () => {
+    const attachment: SynchronizedRecord = {
+      ...RECORD,
+      entityName: 'problem_attachment',
+      identifier: 'attachment-001',
+      fields: { id: 'attachment-001', problem_id: 'problem-001' },
+    };
+    const [problem, normalizedAttachment] = normalizeLegacyBackupRecords(
+      [RECORD, attachment],
+      5,
+    );
+    expect(problem.fields.error_cause_category).toBeNull();
+    expect(problem.fields.subject_id).toBeUndefined();
+    expect(normalizedAttachment.fields.role).toBeNull();
     expect(normalizeLegacyBackupRecords([RECORD], 6)).toEqual([RECORD]);
+    expect(normalizeLegacyBackupRecords([RECORD], 7)).toEqual([RECORD]);
   });
 
   test('schema 4 的 student 记录补齐三个外观列，subject 记录补齐两个', () => {
@@ -204,10 +222,10 @@ describe('旧 schema 归档的字段补齐', () => {
     expect(student.fields.avatar_emoji).toBeUndefined();
   });
 
-  test('schema 4 的 problem 记录不再被回填归属列', () => {
+  test('schema 4 的 problem 记录不再被回填归属列，只补错因分类', () => {
     const [normalized] = normalizeLegacyBackupRecords([RECORD], 4);
-    expect(normalized).toBe(RECORD);
     expect(normalized.fields.student_id).toBeUndefined();
+    expect(normalized.fields.error_cause_category).toBeNull();
   });
 
   test('schema 4 归档里已经带外观字段的记录不被覆盖', () => {
@@ -235,6 +253,7 @@ describe('旧 schema 归档的字段补齐', () => {
         is_group: 0,
         subject_id: 'subject-custom',
         student_id: 'student-custom',
+        error_cause_category: 'calculation',
       },
     };
     expect(normalizeLegacyBackupRecords([withColumns], 2)).toEqual([

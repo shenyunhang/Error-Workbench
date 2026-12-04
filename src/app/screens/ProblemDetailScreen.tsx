@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Alert, Image, ScrollView, Text, View } from 'react-native';
+import { Alert, Image, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import {
   UNCLASSIFIED_STUDENT_LABEL,
   UNCLASSIFIED_SUBJECT_LABEL,
@@ -31,13 +31,20 @@ import {
   CompactButton,
   MessageText,
   PageHeader,
+  Pill,
+  ProgressBar,
   SectionTitle,
   StatusLine,
   TextField,
   usePalette,
 } from '../components';
+import { ErrorCausePicker, ErrorCausePill } from '../ErrorCausePicker';
+import { describeErrorCauseCategory } from '../../feature/error_cause/errorCauseCategory';
 import { computeImageDisplayHeight } from '../../feature/capture/imageDisplay';
+import { parseNormalizedBoundingBox } from '../../feature/capture/boundingBox';
+import type { ImageViewerTarget } from '../navigationStack';
 import { DimensionAssignmentPicker } from '../DimensionAssignmentPicker';
+import { BlankProblemImageCard } from '../BlankProblemImageCard';
 import { applicationStyles } from '../styles';
 
 interface ProblemDetailScreenProps {
@@ -52,33 +59,7 @@ interface ProblemDetailScreenProps {
     problemIdentifier: string,
     conversationIdentifier: string | null,
   ) => void;
-}
-
-interface BoundingBox {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-function parseBoundingBox(value: string | null): BoundingBox | null {
-  if (value === null) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(value) as BoundingBox;
-    if (
-      typeof parsed.x === 'number' &&
-      typeof parsed.y === 'number' &&
-      typeof parsed.width === 'number' &&
-      typeof parsed.height === 'number'
-    ) {
-      return parsed;
-    }
-  } catch {
-    return null;
-  }
-  return null;
+  onOpenImageViewer: (target: ImageViewerTarget) => void;
 }
 
 function fieldsFromDetail(detail: ProblemDetail): EditableProblemFields {
@@ -94,7 +75,52 @@ function fieldsFromDetail(detail: ProblemDetail): EditableProblemFields {
     masteryLevel: detail.masteryLevel,
     subjectId: detail.subjectId,
     studentId: detail.studentId,
+    errorCauseCategory: detail.errorCauseCategory,
   };
+}
+
+function formatDueLabel(dueAt: number | null, now: number): string {
+  if (dueAt === null) {
+    return '无排程';
+  }
+  if (dueAt <= now) {
+    return '今日待复习';
+  }
+  const days = Math.ceil((dueAt - now) / (24 * 60 * 60 * 1000));
+  return days <= 1 ? '明天复习' : `${days} 天后复习`;
+}
+
+/** 只读模式的分块：标题 + 正文，正文为空时显示占位文字。 */
+function ReadingBlock({
+  title,
+  body,
+  placeholder,
+  isDarkMode,
+  muted = false,
+}: {
+  title: string;
+  body: string;
+  placeholder: string;
+  isDarkMode: boolean;
+  muted?: boolean;
+}) {
+  const palette = usePalette(isDarkMode);
+  const hasBody = body.trim().length > 0;
+  return (
+    <View style={applicationStyles.stackCompact}>
+      <Text style={[applicationStyles.label, { color: palette.mutedText }]}>
+        {title}
+      </Text>
+      <Text
+        selectable
+        style={[
+          applicationStyles.message,
+          { color: hasBody && !muted ? palette.text : palette.mutedText },
+        ]}>
+        {hasBody ? body : placeholder}
+      </Text>
+    </View>
+  );
 }
 
 export default function ProblemDetailScreen({
@@ -105,6 +131,7 @@ export default function ProblemDetailScreen({
   onDataChanged,
   onMessage,
   onOpenAiChat,
+  onOpenImageViewer,
 }: ProblemDetailScreenProps) {
   const palette = usePalette(isDarkMode);
   const { students, subjects, resolveStudentName, resolveSubjectName } =
@@ -113,6 +140,7 @@ export default function ProblemDetailScreen({
   const [fields, setFields] = useState<EditableProblemFields | null>(null);
   const [knowledgePointsText, setKnowledgePointsText] = useState('');
   const [isBusy, setIsBusy] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
   const [localMessage, setLocalMessage] = useState<string | null>(null);
   const [variations, setVariations] = useState<GeneratedVariationRecord[]>([]);
   const [variationAttempts, setVariationAttempts] = useState<
@@ -131,7 +159,7 @@ export default function ProblemDetailScreen({
   } | null>(null);
   const [imageSurfaceWidth, setImageSurfaceWidth] = useState(1);
   const attachmentPath = detail?.attachments.find(
-    entry => entry.relativePath.length > 0,
+    entry => entry.role === 'original' && entry.relativePath.length > 0,
   )?.relativePath;
 
   // 详情页也要按原图比例显示，否则框与照片会落在两套坐标系里。
@@ -173,7 +201,7 @@ export default function ProblemDetailScreen({
     refreshExtra();
   }, [refreshExtra]);
 
-  useEffect(() => {
+  const reloadDetail = useCallback(() => {
     try {
       const loaded = getProblemById(problemIdentifier);
       setDetail(loaded);
@@ -185,6 +213,20 @@ export default function ProblemDetailScreen({
       onMessage(error instanceof Error ? error.message : '读取题目详情失败');
     }
   }, [onMessage, problemIdentifier]);
+
+  useEffect(() => {
+    reloadDetail();
+  }, [reloadDetail]);
+
+  // 空白题图变化只影响附件列表，不覆盖可能正在编辑的表单。
+  const handleBlankImageChanged = useCallback(() => {
+    try {
+      setDetail(getProblemById(problemIdentifier));
+    } catch (error) {
+      onMessage(error instanceof Error ? error.message : '读取题目详情失败');
+    }
+    onDataChanged();
+  }, [onDataChanged, onMessage, problemIdentifier]);
 
   const updateField = useCallback(
     <Key extends keyof EditableProblemFields>(
@@ -211,11 +253,21 @@ export default function ProblemDetailScreen({
           .filter(item => item.length > 0),
       });
       setLocalMessage('校对结果已保存到本机');
+      setIsEditing(false);
+      reloadDetail();
       onDataChanged();
     } catch (error) {
       setLocalMessage(error instanceof Error ? error.message : '保存失败');
     }
-  }, [fields, knowledgePointsText, onDataChanged, problemIdentifier]);
+  }, [fields, knowledgePointsText, onDataChanged, problemIdentifier, reloadDetail]);
+
+  const handleCancelEditing = useCallback(() => {
+    if (detail !== null) {
+      setFields(fieldsFromDetail(detail));
+      setKnowledgePointsText(detail.knowledgePoints.join('、'));
+    }
+    setIsEditing(false);
+  }, [detail]);
 
   const handleDelete = useCallback(() => {
     Alert.alert('删除这道错题？', '删除会保留墓碑并同步到其它设备，不立即清除原图。', [
@@ -246,16 +298,18 @@ export default function ProblemDetailScreen({
         referenceAnswer: detail.answer,
       });
       const description = `${result.errorCause}\n${result.faultyStep}\n${result.suggestion}`.trim();
-      updateProblemErrorCause(problemIdentifier, description);
-      setLocalMessage('错因诊断已写入本题');
+      const category = updateProblemErrorCause(problemIdentifier, description);
+      setLocalMessage(
+        `错因诊断已写入本题（分类：${describeErrorCauseCategory(category)}）`,
+      );
       onDataChanged();
-      setDetail(getProblemById(problemIdentifier));
+      reloadDetail();
     } catch (error) {
       setLocalMessage(error instanceof Error ? error.message : '云端诊断失败');
     } finally {
       setIsBusy(false);
     }
-  }, [detail, onDataChanged, problemIdentifier]);
+  }, [detail, onDataChanged, problemIdentifier, reloadDetail]);
 
   const handleExplain = useCallback(async () => {
     if (detail === null) {
@@ -276,13 +330,13 @@ export default function ProblemDetailScreen({
       );
       setLocalMessage('分步解析已写入本题');
       onDataChanged();
-      setDetail(getProblemById(problemIdentifier));
+      reloadDetail();
     } catch (error) {
       setLocalMessage(error instanceof Error ? error.message : '云端解析失败');
     } finally {
       setIsBusy(false);
     }
-  }, [detail, onDataChanged, problemIdentifier]);
+  }, [detail, onDataChanged, problemIdentifier, reloadDetail]);
 
   const handleGenerateVariations = useCallback(async () => {
     if (detail === null) {
@@ -333,10 +387,13 @@ export default function ProblemDetailScreen({
   );
 
   const attachment = detail?.attachments.find(
-    entry => entry.relativePath.length > 0,
+    entry => entry.role === 'original' && entry.relativePath.length > 0,
+  );
+  const blankAttachment = detail?.attachments.find(
+    entry => entry.role === 'handwriting-removed' && entry.relativePath.length > 0,
   );
   const boundingBox =
-    attachment === undefined ? null : parseBoundingBox(attachment.boundingBox);
+    attachment === undefined ? null : parseNormalizedBoundingBox(attachment.boundingBox);
   const imageDisplayHeight = computeImageDisplayHeight(
     imageSurfaceWidth,
     attachmentDimensions?.width ?? null,
@@ -355,41 +412,69 @@ export default function ProblemDetailScreen({
       ) : (
         <>
           <Card isDarkMode={isDarkMode}>
-            <StatusLine label="掌握度" value={String(detail.masteryLevel)} isDarkMode={isDarkMode} />
-            <StatusLine
-              label="复习档位"
-              value={`${detail.repetitionCount} 次 / ${detail.intervalDays} 天`}
-              isDarkMode={isDarkMode}
-            />
-            <StatusLine
-              label="识别模型"
-              value={detail.modelName || '未记录'}
-              isDarkMode={isDarkMode}
-            />
-            <StatusLine
-              label="提示词版本"
-              value={detail.promptVersion || '未记录'}
-              isDarkMode={isDarkMode}
-            />
-            <StatusLine
-              label="下次复习"
-              value={
-                detail.dueAt === null
-                  ? '无排程'
-                  : new Date(detail.dueAt).toLocaleString()
-              }
-              isDarkMode={isDarkMode}
-            />
-            <StatusLine
-              label="学科"
-              value={resolveSubjectName(detail.subjectId)}
-              isDarkMode={isDarkMode}
-            />
-            <StatusLine
-              label="学生"
-              value={resolveStudentName(detail.studentId)}
-              isDarkMode={isDarkMode}
-            />
+            <View style={applicationStyles.chipRow}>
+              {detail.isGroup ? (
+                <Pill label="大题分组" tone="info" isDarkMode={isDarkMode} />
+              ) : (
+                <>
+                  <Pill
+                    label={formatDueLabel(detail.dueAt, Date.now())}
+                    tone={
+                      detail.dueAt !== null && detail.dueAt <= Date.now()
+                        ? 'danger'
+                        : 'primary'
+                    }
+                    isDarkMode={isDarkMode}
+                  />
+                  <ErrorCausePill
+                    category={detail.errorCauseCategory}
+                    isDarkMode={isDarkMode}
+                  />
+                </>
+              )}
+              <Pill
+                label={resolveSubjectName(detail.subjectId)}
+                tone="info"
+                isDarkMode={isDarkMode}
+              />
+              <Pill
+                label={resolveStudentName(detail.studentId)}
+                tone="neutral"
+                isDarkMode={isDarkMode}
+              />
+              {detail.difficulty > 0 ? (
+                <Pill
+                  label={`难度 ${detail.difficulty}`}
+                  tone="neutral"
+                  isDarkMode={isDarkMode}
+                />
+              ) : null}
+            </View>
+            {detail.isGroup ? null : (
+              <>
+                <StatusLine
+                  label="掌握度"
+                  value={`${detail.masteryLevel} / 5`}
+                  isDarkMode={isDarkMode}
+                />
+                <ProgressBar
+                  progress={detail.masteryLevel / 5}
+                  tone={
+                    detail.masteryLevel >= 4
+                      ? 'success'
+                      : detail.masteryLevel <= 1
+                        ? 'danger'
+                        : 'warning'
+                  }
+                  isDarkMode={isDarkMode}
+                />
+                <StatusLine
+                  label="复习档位"
+                  value={`连续答对 ${detail.repetitionCount} 次 · 间隔 ${detail.intervalDays} 天`}
+                  isDarkMode={isDarkMode}
+                />
+              </>
+            )}
           </Card>
 
           {detail.isGroup ||
@@ -433,7 +518,17 @@ export default function ProblemDetailScreen({
           ) : null}
 
           {attachment !== undefined ? (
-            <View
+            <TouchableOpacity
+              activeOpacity={0.9}
+              accessibilityRole="imagebutton"
+              accessibilityLabel="查看原图"
+              onPress={() =>
+                onOpenImageViewer({
+                  relativePath: attachment.relativePath,
+                  boundingBox: attachment.boundingBox,
+                  title: '题目原图',
+                })
+              }
               style={[
                 applicationStyles.cropSurface,
                 { height: imageDisplayHeight },
@@ -450,6 +545,7 @@ export default function ProblemDetailScreen({
               />
               {boundingBox !== null ? (
                 <View
+                  pointerEvents="none"
                   style={[
                     applicationStyles.boundingBox,
                     {
@@ -461,109 +557,204 @@ export default function ProblemDetailScreen({
                   ]}
                 />
               ) : null}
-            </View>
+              <View pointerEvents="none" style={applicationStyles.imageZoomHint}>
+                <Text style={applicationStyles.imageZoomHintText}>⤢ 点击放大</Text>
+              </View>
+            </TouchableOpacity>
           ) : null}
 
-          <SectionTitle isDarkMode={isDarkMode}>人工校对</SectionTitle>
-          <TextField
-            label="题干"
-            value={fields.stemText}
-            onChangeText={value => updateField('stemText', value)}
-            multiline
-            isDarkMode={isDarkMode}
-          />
-          <TextField
-            label="题干公式（LaTeX）"
-            value={fields.stemLatex}
-            onChangeText={value => updateField('stemLatex', value)}
-            multiline
-            isDarkMode={isDarkMode}
-          />
-          <TextField
-            label="答案"
-            value={fields.answer}
-            onChangeText={value => updateField('answer', value)}
-            multiline
-            isDarkMode={isDarkMode}
-          />
-          <TextField
-            label="解析"
-            value={fields.analysis}
-            onChangeText={value => updateField('analysis', value)}
-            multiline
-            isDarkMode={isDarkMode}
-          />
-          <TextField
-            label="分步解析（云端生成后可编辑）"
-            value={fields.stepByStepSolution}
-            onChangeText={value => updateField('stepByStepSolution', value)}
-            multiline
-            isDarkMode={isDarkMode}
-          />
-          <TextField
-            label="错因"
-            value={fields.errorCause}
-            onChangeText={value => updateField('errorCause', value)}
-            multiline
-            isDarkMode={isDarkMode}
-          />
-          <TextField
-            label="知识点（用顿号或逗号分隔）"
-            value={knowledgePointsText}
-            onChangeText={setKnowledgePointsText}
-            isDarkMode={isDarkMode}
-          />
-          <View style={applicationStyles.inputRow}>
-            <TextField
-              label="难度 1-5"
-              value={String(fields.difficulty)}
-              onChangeText={value =>
-                updateField('difficulty', Number(value) || 0)
-              }
-              keyboardType="numeric"
+          {detail.isGroup ? null : (
+            <BlankProblemImageCard
               isDarkMode={isDarkMode}
-              style={applicationStyles.inputFlex}
+              problemIdentifier={problemIdentifier}
+              original={attachment}
+              blank={blankAttachment}
+              onChanged={handleBlankImageChanged}
+              onOpenImageViewer={onOpenImageViewer}
             />
-            <TextField
-              label="掌握度 0-5"
-              value={String(fields.masteryLevel)}
-              onChangeText={value =>
-                updateField('masteryLevel', Number(value) || 0)
-              }
-              keyboardType="numeric"
-              isDarkMode={isDarkMode}
-              style={applicationStyles.inputFlex}
-            />
-          </View>
+          )}
 
-          <SectionTitle isDarkMode={isDarkMode}>归属划分</SectionTitle>
-          <DimensionAssignmentPicker
-            heading="学科"
-            choices={[
-              ...subjects.map(profile => ({
-                identifier: profile.id,
-                label: profile.name,
-              })),
-              { identifier: null, label: UNCLASSIFIED_SUBJECT_LABEL },
-            ]}
-            activeIdentifier={fields.subjectId}
-            onSelect={identifier => updateField('subjectId', identifier)}
+          <SectionTitle
             isDarkMode={isDarkMode}
-          />
-          <DimensionAssignmentPicker
-            heading="学生"
-            choices={[
-              ...students.map(profile => ({
-                identifier: profile.id,
-                label: profile.name,
-              })),
-              { identifier: null, label: UNCLASSIFIED_STUDENT_LABEL },
-            ]}
-            activeIdentifier={fields.studentId}
-            onSelect={identifier => updateField('studentId', identifier)}
-            isDarkMode={isDarkMode}
-          />
-          <ActionButton label="保存校对结果" onPress={handleSave} />
+            trailing={
+              isEditing ? null : (
+                <CompactButton
+                  label="✎ 编辑"
+                  onPress={() => setIsEditing(true)}
+                  isDarkMode={isDarkMode}
+                />
+              )
+            }>
+            {isEditing ? '编辑题目' : '题目内容'}
+          </SectionTitle>
+
+          {isEditing ? (
+            <>
+              <TextField
+                label="题干"
+                value={fields.stemText}
+                onChangeText={value => updateField('stemText', value)}
+                multiline
+                isDarkMode={isDarkMode}
+              />
+              <TextField
+                label="题干公式（LaTeX）"
+                value={fields.stemLatex}
+                onChangeText={value => updateField('stemLatex', value)}
+                multiline
+                isDarkMode={isDarkMode}
+              />
+              <TextField
+                label="答案"
+                value={fields.answer}
+                onChangeText={value => updateField('answer', value)}
+                multiline
+                isDarkMode={isDarkMode}
+              />
+              <TextField
+                label="解析"
+                value={fields.analysis}
+                onChangeText={value => updateField('analysis', value)}
+                multiline
+                isDarkMode={isDarkMode}
+              />
+              <TextField
+                label="分步解析（云端生成后可编辑）"
+                value={fields.stepByStepSolution}
+                onChangeText={value => updateField('stepByStepSolution', value)}
+                multiline
+                isDarkMode={isDarkMode}
+              />
+              <ErrorCausePicker
+                value={fields.errorCauseCategory}
+                onChange={value => updateField('errorCauseCategory', value)}
+                isDarkMode={isDarkMode}
+              />
+              <TextField
+                label="错因说明"
+                value={fields.errorCause}
+                onChangeText={value => updateField('errorCause', value)}
+                multiline
+                isDarkMode={isDarkMode}
+              />
+              <TextField
+                label="知识点（用顿号或逗号分隔）"
+                value={knowledgePointsText}
+                onChangeText={setKnowledgePointsText}
+                isDarkMode={isDarkMode}
+              />
+              <View style={applicationStyles.inputRow}>
+                <TextField
+                  label="难度 1-5"
+                  value={String(fields.difficulty)}
+                  onChangeText={value =>
+                    updateField('difficulty', Number(value) || 0)
+                  }
+                  keyboardType="numeric"
+                  isDarkMode={isDarkMode}
+                  style={applicationStyles.inputFlex}
+                />
+                <TextField
+                  label="掌握度 0-5"
+                  value={String(fields.masteryLevel)}
+                  onChangeText={value =>
+                    updateField('masteryLevel', Number(value) || 0)
+                  }
+                  keyboardType="numeric"
+                  isDarkMode={isDarkMode}
+                  style={applicationStyles.inputFlex}
+                />
+              </View>
+
+              <DimensionAssignmentPicker
+                heading="学科"
+                choices={[
+                  ...subjects.map(profile => ({
+                    identifier: profile.id,
+                    label: profile.name,
+                  })),
+                  { identifier: null, label: UNCLASSIFIED_SUBJECT_LABEL },
+                ]}
+                activeIdentifier={fields.subjectId}
+                onSelect={identifier => updateField('subjectId', identifier)}
+                isDarkMode={isDarkMode}
+              />
+              <DimensionAssignmentPicker
+                heading="学生"
+                choices={[
+                  ...students.map(profile => ({
+                    identifier: profile.id,
+                    label: profile.name,
+                  })),
+                  { identifier: null, label: UNCLASSIFIED_STUDENT_LABEL },
+                ]}
+                activeIdentifier={fields.studentId}
+                onSelect={identifier => updateField('studentId', identifier)}
+                isDarkMode={isDarkMode}
+              />
+              <View style={applicationStyles.inputRow}>
+                <ActionButton
+                  label="取消"
+                  onPress={handleCancelEditing}
+                  tone="secondary"
+                  style={applicationStyles.inputFlex}
+                />
+                <ActionButton
+                  label="保存修改"
+                  onPress={handleSave}
+                  style={applicationStyles.inputFlex}
+                />
+              </View>
+            </>
+          ) : (
+            <Card isDarkMode={isDarkMode}>
+              <ReadingBlock
+                title="题干"
+                body={
+                  detail.stemLatex.trim().length > 0
+                    ? `${detail.stemText}\n${detail.stemLatex}`
+                    : detail.stemText
+                }
+                placeholder="（题干为空）"
+                isDarkMode={isDarkMode}
+              />
+              <View style={[applicationStyles.divider, { backgroundColor: palette.border }]} />
+              <ReadingBlock
+                title="正确答案"
+                body={detail.answer}
+                placeholder="未记录答案"
+                isDarkMode={isDarkMode}
+              />
+              <ReadingBlock
+                title="解析"
+                body={detail.analysis}
+                placeholder="未记录解析"
+                isDarkMode={isDarkMode}
+              />
+              {detail.stepByStepSolution.trim().length > 0 ? (
+                <ReadingBlock
+                  title="分步解析"
+                  body={detail.stepByStepSolution}
+                  placeholder=""
+                  isDarkMode={isDarkMode}
+                />
+              ) : null}
+              <View style={[applicationStyles.divider, { backgroundColor: palette.border }]} />
+              <ReadingBlock
+                title={`错因 · ${describeErrorCauseCategory(detail.errorCauseCategory)}`}
+                body={detail.errorCause}
+                placeholder="还没有错因说明，可点「诊断错因」让云端模型分析"
+                isDarkMode={isDarkMode}
+              />
+              {detail.knowledgePoints.length > 0 ? (
+                <View style={applicationStyles.chipRow}>
+                  {detail.knowledgePoints.map(point => (
+                    <Pill key={point} label={`# ${point}`} tone="primary" isDarkMode={isDarkMode} />
+                  ))}
+                </View>
+              ) : null}
+            </Card>
+          )}
 
           <SectionTitle isDarkMode={isDarkMode}>云端辅助</SectionTitle>
           <ActionButton

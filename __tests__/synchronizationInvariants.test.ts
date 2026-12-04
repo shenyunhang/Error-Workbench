@@ -151,9 +151,9 @@ describe('同步实体定义', () => {
   });
 });
 
-describe('schema 5 列迁移', () => {
-  test('版本号为 5，v3/v4/v5 新列都有对应的 ALTER 语句', () => {
-    expect(SCHEMA_VERSION).toBe(5);
+describe('schema 6 列迁移', () => {
+  test('版本号为 6，v3/v4/v5/v6 新列都有对应的 ALTER 语句', () => {
+    expect(SCHEMA_VERSION).toBe(6);
     expect(COLUMN_MIGRATIONS.map(migration => migration.columnName)).toEqual([
       'parent_problem_id',
       'is_group',
@@ -164,15 +164,35 @@ describe('schema 5 列迁移', () => {
       'photo_sha256',
       'icon_emoji',
       'icon_color',
+      'error_cause_category',
+      'recall_grade',
+      'role',
     ]);
     for (const migration of COLUMN_MIGRATIONS) {
+      const expectedType =
+        migration.columnName === 'is_group'
+          ? ' INTEGER NOT NULL DEFAULT 0'
+          : migration.columnName === 'recall_grade'
+            ? ' INTEGER'
+            : ' TEXT';
       expect(migration.addColumnStatement).toBe(
         `ALTER TABLE ${migration.tableName} ADD COLUMN ${migration.columnName}` +
-          (migration.columnName === 'is_group'
-            ? ' INTEGER NOT NULL DEFAULT 0'
-            : ' TEXT'),
+          expectedType,
       );
     }
+  });
+
+  test('schema 6 新列可为空，旧库升级后不需要回填同步日志', () => {
+    const schemaSql = CREATE_TABLE_STATEMENTS.join('\n');
+    expect(schemaSql).toContain('error_cause_category TEXT,');
+    expect(schemaSql).toContain('recall_grade INTEGER,');
+    expect(
+      COLUMN_MIGRATIONS.filter(migration =>
+        ['error_cause_category', 'recall_grade', 'role'].includes(
+          migration.columnName,
+        ),
+      ).map(migration => migration.tableName),
+    ).toEqual(['problem', 'review_attempt', 'problem_attachment']);
   });
 
   test('schema 5 的档案外观列在新建表与旧库迁移里都存在', () => {

@@ -1,6 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
-import { listReviewAttemptDetails } from '../../data/database/repository';
+import {
+  countProblemsByErrorCause,
+  listReviewAttemptDetails,
+} from '../../data/database/repository';
+import {
+  buildErrorCauseDistribution,
+  getErrorCauseDefinition,
+  type ErrorCauseDistributionEntry,
+} from '../../feature/error_cause/errorCauseCategory';
 import { buildCloudRequestOptions } from '../../feature/artificial_intelligence/cloudConfiguration';
 import { cloudClient } from '../../feature/artificial_intelligence/cloudClient';
 import {
@@ -144,6 +152,9 @@ export default function HomeStatisticsSections({
   const palette = usePalette(isDarkMode);
   const { selection, profilesVersion } = useDimensions();
   const [dashboard, setDashboard] = useState<DashboardSummary | null>(null);
+  const [errorCauseDistribution, setErrorCauseDistribution] = useState<
+    ErrorCauseDistributionEntry[]
+  >([]);
   const [grouping, setGrouping] = useState<MarkdownGrouping>('knowledgePoint');
   const [includeImages, setIncludeImages] = useState(true);
   const [includeAnswers, setIncludeAnswers] = useState(true);
@@ -165,6 +176,9 @@ export default function HomeStatisticsSections({
         ),
       );
       setDashboard(buildDashboard(rows));
+      setErrorCauseDistribution(
+        buildErrorCauseDistribution(countProblemsByErrorCause(selection)),
+      );
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取复习记录失败');
     }
@@ -240,6 +254,53 @@ export default function HomeStatisticsSections({
         </Text>
         <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
           数据来自本机 review_attempt，不依赖云端服务；分组正确率与 Markdown 导出范围都跟随顶部「当前划分」。
+        </Text>
+      </Card>
+
+      <SectionTitle
+        isDarkMode={isDarkMode}
+        trailing={
+          <Pill
+            label={`${errorCauseDistribution.reduce((sum, entry) => sum + entry.count, 0)} 题`}
+            tone="warning"
+            isDarkMode={isDarkMode}
+          />
+        }>
+        错因分布
+      </SectionTitle>
+      <Card isDarkMode={isDarkMode}>
+        {errorCauseDistribution.length === 0 ? (
+          <EmptyState
+            icon="◎"
+            title="还没有错题"
+            description="录入并诊断错因后，这里按概念、计算、审题等七类显示占比，帮你找出最常见的失分原因。"
+            isDarkMode={isDarkMode}
+          />
+        ) : (
+          errorCauseDistribution.map(entry => {
+            const tone =
+              entry.category === null
+                ? 'neutral'
+                : getErrorCauseDefinition(entry.category).tone;
+            return (
+              <View key={entry.label} style={applicationStyles.metricRow}>
+                <View style={applicationStyles.statusLine}>
+                  <Text style={[applicationStyles.label, { color: palette.text }]}>
+                    {`${entry.label} · ${entry.count} 题`}
+                  </Text>
+                  <Pill
+                    label={`${Math.round(entry.ratio * 100)}%`}
+                    tone={tone}
+                    isDarkMode={isDarkMode}
+                  />
+                </View>
+                <ProgressBar progress={entry.ratio} tone={tone} isDarkMode={isDarkMode} />
+              </View>
+            );
+          })
+        )}
+        <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+          诊断错因时自动归类，也可以在题目详情或错题库多选里手动改。
         </Text>
       </Card>
 

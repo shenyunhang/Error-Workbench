@@ -1,6 +1,7 @@
 /* eslint-disable react-native/no-inline-styles -- 品牌标记按 size 缩放，语义色与开关状态由 props 决定，无法预编译成静态 StyleSheet。 */
-import React from 'react';
+import React, { useCallback, useRef } from 'react';
 import {
+  Animated,
   StyleProp,
   Text,
   TextInput,
@@ -301,6 +302,35 @@ interface ActionButtonProps {
   trailingAccessory?: React.ReactNode;
 }
 
+const AnimatedTouchableOpacity = Animated.createAnimatedComponent(TouchableOpacity);
+
+/** 按下时轻微缩小、松开回弹；走原生驱动，只改 transform，不影响布局。 */
+export const PRESSED_BUTTON_SCALE = 0.97;
+
+function usePressScale(): {
+  scale: Animated.Value;
+  handlePressIn: () => void;
+  handlePressOut: () => void;
+} {
+  const scale = useRef(new Animated.Value(1)).current;
+  const animateTo = useCallback(
+    (toValue: number) => {
+      Animated.spring(scale, {
+        toValue,
+        speed: 40,
+        bounciness: toValue === 1 ? 6 : 0,
+        useNativeDriver: true,
+      }).start();
+    },
+    [scale],
+  );
+  return {
+    scale,
+    handlePressIn: useCallback(() => animateTo(PRESSED_BUTTON_SCALE), [animateTo]),
+    handlePressOut: useCallback(() => animateTo(1), [animateTo]),
+  };
+}
+
 export function ActionButton({
   label,
   onPress,
@@ -352,8 +382,9 @@ export function ActionButton({
         };
     }
   })();
+  const { scale, handlePressIn, handlePressOut } = usePressScale();
   return (
-    <TouchableOpacity
+    <AnimatedTouchableOpacity
       style={[
         applicationStyles.button,
         size === 'large' ? applicationStyles.buttonLarge : null,
@@ -361,14 +392,18 @@ export function ActionButton({
         {
           backgroundColor: appearance.backgroundColor,
           borderColor: appearance.borderColor,
+          transform: [{ scale }],
         },
         disabled ? applicationStyles.buttonDisabled : null,
         style,
       ]}
       onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
       disabled={disabled}
       activeOpacity={0.82}
-      accessibilityRole="button">
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}>
       {icon !== undefined ? (
         <Text style={[applicationStyles.buttonIcon, { color: appearance.textColor }]}>
           {icon}
@@ -384,7 +419,7 @@ export function ActionButton({
           {trailingAccessory}
         </View>
       ) : null}
-    </TouchableOpacity>
+    </AnimatedTouchableOpacity>
   );
 }
 
@@ -395,9 +430,11 @@ interface TextFieldProps {
   placeholder?: string;
   multiline?: boolean;
   secureTextEntry?: boolean;
-  keyboardType?: 'default' | 'numeric' | 'decimal-pad' | 'url';
+  keyboardType?: 'default' | 'numeric' | 'decimal-pad' | 'url' | 'numbers-and-punctuation';
   isDarkMode: boolean;
   style?: StyleProp<ViewStyle>;
+  onSubmitEditing?: () => void;
+  onBlur?: () => void;
 }
 
 export function TextField({
@@ -410,6 +447,8 @@ export function TextField({
   keyboardType = 'default',
   isDarkMode,
   style,
+  onSubmitEditing,
+  onBlur,
 }: TextFieldProps) {
   const palette = usePalette(isDarkMode);
   const inputStyle: StyleProp<TextStyle> = [
@@ -444,6 +483,8 @@ export function TextField({
         keyboardType={keyboardType}
         autoCapitalize="none"
         autoCorrect={false}
+        onSubmitEditing={onSubmitEditing}
+        onBlur={onBlur}
       />
     </View>
   );

@@ -58,6 +58,19 @@ const captureReviewRoute: NavigationRoute = {
   } as unknown as CaptureCandidateBatch,
 };
 
+const imageViewerRoute: NavigationRoute = {
+  kind: 'image-viewer',
+  target: {
+    relativePath: 'attachments/a.jpg',
+    boundingBox: null,
+    title: '题目原图',
+  },
+};
+const printComposerRoute: NavigationRoute = {
+  kind: 'print-composer',
+  problemIdentifiers: ['problem-1', 'problem-2'],
+};
+
 describe('导航栈的初始与根页状态', () => {
   test('首页空栈就是根页，没有覆盖层也没有抽屉', () => {
     expect(isAtRoot(INITIAL_NAVIGATION_STATE)).toBe(true);
@@ -122,14 +135,50 @@ describe('逐层回退到真实来处', () => {
   });
 
   test('题目详情与 AI 对话都会盖住底部导航', () => {
-    expect(
-      hasVisibleOverlay(openRoute(atTab('library'), detailRoute)),
-    ).toBe(true);
+    expect(hasVisibleOverlay(openRoute(atTab('library'), detailRoute))).toBe(
+      true,
+    );
     expect(
       hasVisibleOverlay(
         openRoute(openRoute(atTab('library'), detailRoute), chatRoute),
       ),
     ).toBe(true);
+  });
+});
+
+describe('原图、组卷与引导覆盖层', () => {
+  test('详情 → 原图，返回回详情，再返回回错题库', () => {
+    let state = openRoute(
+      openRoute(atTab('library'), detailRoute),
+      imageViewerRoute,
+    );
+    expect(hasVisibleOverlay(state)).toBe(true);
+    expect(describeBackTargetLabel(state)).toBe('返回题目详情');
+    state = pressBack(state);
+    expect(topRoute(state)?.kind).toBe('problem-detail');
+    expect(pressBack(state)).toEqual(atTab('library'));
+  });
+
+  test('错题库多选后组卷，返回回错题库', () => {
+    const state = openRoute(atTab('library'), printComposerRoute);
+    expect(hasVisibleOverlay(state)).toBe(true);
+    expect(shouldShowDimensionSummary(state)).toBe(false);
+    expect(describeBackTargetLabel(state)).toBe('返回错题库');
+    expect(pressBack(state)).toEqual(atTab('library'));
+  });
+
+  test('从组卷页打开的原图，返回文案是「返回组卷打印」', () => {
+    const state = openRoute(
+      openRoute(atTab('library'), printComposerRoute),
+      imageViewerRoute,
+    );
+    expect(describeBackTargetLabel(state)).toBe('返回组卷打印');
+  });
+
+  test('引导页盖住底部导航，返回直接关闭回到首页', () => {
+    const state = openRoute(atTab('home'), { kind: 'onboarding' });
+    expect(hasVisibleOverlay(state)).toBe(true);
+    expect(pressBack(state)).toEqual(atTab('home'));
   });
 });
 
@@ -171,6 +220,9 @@ describe('返回裁决不会误退出', () => {
       captureReviewRoute,
       detailRoute,
       chatRoute,
+      imageViewerRoute,
+      printComposerRoute,
+      { kind: 'onboarding' },
     ];
     for (const route of routes) {
       const action = resolveBackAction(openRoute(atTab('home'), route));

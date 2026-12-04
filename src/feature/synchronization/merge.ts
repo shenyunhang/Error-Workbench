@@ -1,3 +1,5 @@
+import { isLocalOnlySetting } from '../../data/database/localSettings';
+import { TABLE_NAMES } from '../../data/database/schema';
 import type {
   SynchronizedEntityName,
   SynchronizedRecord,
@@ -81,6 +83,18 @@ export function resolveConflictWithClockOffset(
 
 export function isAppendOnly(entityName: SynchronizedEntityName): boolean {
   return APPEND_ONLY_ENTITY_NAMES.includes(entityName);
+}
+
+/**
+ * 设备标识、配对密钥、同步游标等本机设置不能离开本机：
+ * 一旦被对端按 LWW 覆盖，两台设备会共用同一个标识或丢掉彼此的配对记录。
+ * 读出（推送、全量拉取、备份、快照）与写入（接收、导入、回滚）两侧都要过滤。
+ */
+export function isDeviceLocalRecord(record: SynchronizedRecord): boolean {
+  return (
+    record.entityName === TABLE_NAMES.applicationSetting &&
+    isLocalOnlySetting(String(record.fields.key ?? ''))
+  );
 }
 
 /**

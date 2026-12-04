@@ -1,6 +1,7 @@
 /* eslint-disable react-native/no-inline-styles -- 全局提示条与导航选中态随主题色动态着色。 */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   BackHandler,
   StatusBar,
   Text,
@@ -10,6 +11,12 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { initializeDatabase } from '../data/database/migrations';
+import {
+  getSetting,
+  listActiveDueTimestamps,
+  searchProblems,
+  setSetting,
+} from '../data/database/repository';
 import {
   captureManualProblemCandidates,
   captureProblemCandidates,
@@ -30,7 +37,12 @@ import AiChatScreen from './screens/AiChatScreen';
 import CaptureReviewScreen from './screens/CaptureReviewScreen';
 import DimensionManagementScreen from './screens/DimensionManagementScreen';
 import HomeScreen from './screens/HomeScreen';
+import ImageViewerScreen from './screens/ImageViewerScreen';
 import LibraryScreen from './screens/LibraryScreen';
+import PrintComposerScreen from './screens/PrintComposerScreen';
+import OnboardingScreen, {
+  ONBOARDING_COMPLETED_SETTING_KEY,
+} from './screens/OnboardingScreen';
 import ProblemDetailScreen from './screens/ProblemDetailScreen';
 import ReviewScreen from './screens/ReviewScreen';
 import SettingsScreen from './screens/SettingsScreen';
@@ -50,8 +62,13 @@ import {
   shouldShowDimensionSummary,
   switchToTab,
   topRoute,
+  type ImageViewerTarget,
   type NavigationState,
 } from './navigationStack';
+import {
+  consumeReminderLaunchTarget,
+  updateReviewReminderSnapshot,
+} from '../platform/reviewReminder';
 import { applicationStyles } from './styles';
 
 export default function WorkbenchApp() {
@@ -72,6 +89,8 @@ export default function WorkbenchApp() {
   const captureControllerRef = useRef<AbortController | null>(null);
   const navigationRef = useRef(navigation);
   const lastExitPressAtRef = useRef(0);
+  // 页面内的临时状态（例如错题库多选）可以先消费一次返回键；仍只有这一个订阅。
+  const backInterceptorRef = useRef<(() => boolean) | null>(null);
   const exitMessageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
@@ -99,6 +118,13 @@ export default function WorkbenchApp() {
           `已将 ${initialization.reassignedLegacyProblemCount} 道原有错题归入「默认学生」，可在档案管理页改名或调整归属`,
         );
       }
+      if (getSetting(ONBOARDING_COMPLETED_SETTING_KEY) !== 'true') {
+        const hasExistingProblems = searchProblems({ limit: 1 }).length > 0;
+        setSetting(ONBOARDING_COMPLETED_SETTING_KEY, 'true');
+        if (!hasExistingProblems) {
+          setNavigation(current => openRoute(current, { kind: 'onboarding' }));
+        }
+      }
       refreshInstalledVersionCode()
         .then(() => {
           notifyDataChanged();
@@ -114,6 +140,42 @@ export default function WorkbenchApp() {
       );
     }
   }, [notifyDataChanged]);
+
+  // 复习提醒读取的是原生端快照，数据一变就重写一次；提醒关闭时也会写，开启后立即生效。
+  useEffect(() => {
+    if (!startupReady) {
+      return;
+    }
+    try {
+      updateReviewReminderSnapshot(listActiveDueTimestamps(), '');
+    } catch {
+      // 快照失败只影响通知里的题数，下一次数据变化会再写。
+    }
+  }, [refreshVersion, startupReady]);
+
+  // 点通知进入 App 时原生端带上 open_tab=review：启动读一次，回前台再读一次。
+  useEffect(() => {
+    if (!startupReady) {
+      return undefined;
+    }
+    const applyLaunchTarget = () => {
+      consumeReminderLaunchTarget()
+        .then(target => {
+          if (target === 'review') {
+            setNavigation(current => switchToTab(current, 'review'));
+            setMessage(null);
+          }
+        })
+        .catch(() => undefined);
+    };
+    applyLaunchTarget();
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') {
+        applyLaunchTarget();
+      }
+    });
+    return () => subscription.remove();
+  }, [startupReady]);
 
   const automaticUpdate = useAutomaticUpdate(startupReady);
   // 配对一次之后，前台持续自动同步；进后台自动暂停，回前台自动恢复。
@@ -149,6 +211,13 @@ export default function WorkbenchApp() {
     const subscription = BackHandler.addEventListener(
       'hardwareBackPress',
       () => {
+        if (
+          backInterceptorRef.current !== null &&
+          topRoute(navigationRef.current) === null &&
+          backInterceptorRef.current()
+        ) {
+          return true;
+        }
         const action = resolveBackAction(navigationRef.current);
         if (action.kind !== 'exit-prompt') {
           lastExitPressAtRef.current = 0;
@@ -295,6 +364,23 @@ export default function WorkbenchApp() {
     );
   }, []);
 
+  const handleOpenImageViewer = useCallback((target: ImageViewerTarget) => {
+    setNavigation(current => openRoute(current, { kind: 'image-viewer', target }));
+  }, []);
+
+  const handleOpenPrintComposer = useCallback(
+    (problemIdentifiers: readonly string[]) => {
+      if (problemIdentifiers.length === 0) {
+        setMessage('当前没有可组卷的题目');
+        return;
+      }
+      setNavigation(current =>
+        openRoute(current, { kind: 'print-composer', problemIdentifiers }),
+      );
+    },
+    [],
+  );
+
   const handleOpenSynchronization = useCallback(() => {
     setNavigation(current => openRoute(current, { kind: 'synchronization' }));
     setMessage(null);
@@ -315,6 +401,13 @@ export default function WorkbenchApp() {
       replaceTopRoute(current, { kind: 'dimensions' }),
     );
   }, []);
+
+  const handleBackInterceptorChange = useCallback(
+    (interceptor: (() => boolean) | null) => {
+      backInterceptorRef.current = interceptor;
+    },
+    [],
+  );
 
   const renderActiveScreen = () => {
     const route = topRoute(navigation);
@@ -351,6 +444,48 @@ export default function WorkbenchApp() {
             onDataChanged={notifyDataChanged}
             onMessage={setMessage}
             onOpenAiChat={handleOpenAiChat}
+            onOpenImageViewer={handleOpenImageViewer}
+          />
+        );
+      }
+      if (route.kind === 'image-viewer') {
+        return (
+          <ImageViewerScreen
+            target={route.target}
+            backLabel={backLabel}
+            onBack={goBack}
+          />
+        );
+      }
+      if (route.kind === 'print-composer') {
+        return (
+          <PrintComposerScreen
+            isDarkMode={isDarkMode}
+            problemIdentifiers={route.problemIdentifiers}
+            backLabel={backLabel}
+            onBack={goBack}
+            onMessage={setMessage}
+          />
+        );
+      }
+      if (route.kind === 'onboarding') {
+        return (
+          <OnboardingScreen
+            isDarkMode={isDarkMode}
+            onFinish={destination => {
+              setSetting(ONBOARDING_COMPLETED_SETTING_KEY, 'true');
+              setNavigation(current => {
+                const withoutOnboarding = resolveBackAction(current);
+                const base =
+                  withoutOnboarding.kind === 'exit-prompt'
+                    ? current
+                    : withoutOnboarding.next;
+                return destination === 'settings'
+                  ? switchToTab(base, 'settings')
+                  : switchToTab(base, 'home');
+              });
+              setMessage(destination === 'settings' ? '先填好服务地址、模型名与 API Key，再测试连通性' : null);
+            }}
           />
         );
       }
@@ -361,6 +496,7 @@ export default function WorkbenchApp() {
             backLabel={backLabel}
             onBack={goBack}
             onMessage={setMessage}
+            onDataChanged={notifyDataChanged}
             realtime={realtimeSynchronization}
           />
         );
@@ -386,7 +522,10 @@ export default function WorkbenchApp() {
             isDarkMode={isDarkMode}
             refreshVersion={refreshVersion}
             onOpenDetail={handleOpenDetail}
+            onOpenPrintComposer={handleOpenPrintComposer}
+            onDataChanged={notifyDataChanged}
             onMessage={setMessage}
+            onBackInterceptorChange={handleBackInterceptorChange}
           />
         );
       case 'review':
@@ -397,6 +536,7 @@ export default function WorkbenchApp() {
             onDataChanged={notifyDataChanged}
             onMessage={setMessage}
             onOpenDetail={handleOpenDetail}
+            onOpenImageViewer={handleOpenImageViewer}
           />
         );
       case 'settings':

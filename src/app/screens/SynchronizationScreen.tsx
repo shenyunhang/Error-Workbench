@@ -23,6 +23,14 @@ import {
   applyPermissionAction,
   readSynchronizationPermissionGuidance,
 } from '../../platform/permissions';
+import { listLanAddresses } from '../../platform/networkAddress';
+import type { LocalNetworkAddress } from '../../feature/synchronization/manualHost';
+import {
+  deleteSynchronizationSnapshot,
+  listSynchronizationSnapshots,
+  restoreSynchronizationSnapshot,
+  type SynchronizationSnapshotEntry,
+} from '../../feature/backup/synchronizationSnapshot';
 import { applicationStyles } from '../styles';
 import type { RealtimeSynchronizationState } from '../useRealtimeSynchronization';
 
@@ -32,7 +40,16 @@ interface SynchronizationScreenProps {
   backLabel: string;
   onBack: () => void;
   onMessage: (message: string) => void;
+  /** 快照回滚改了本机数据，通知各页面重新读取。 */
+  onDataChanged: () => void;
   realtime: RealtimeSynchronizationState;
+}
+
+function formatByteLength(byteLength: number): string {
+  if (byteLength < 1024 * 1024) {
+    return `${Math.max(1, Math.round(byteLength / 1024))} KB`;
+  }
+  return `${(byteLength / 1024 / 1024).toFixed(1)} MB`;
 }
 
 export default function SynchronizationScreen({
@@ -40,6 +57,7 @@ export default function SynchronizationScreen({
   backLabel,
   onBack,
   onMessage,
+  onDataChanged,
   realtime,
 }: SynchronizationScreenProps) {
   const palette = usePalette(isDarkMode);
@@ -54,6 +72,18 @@ export default function SynchronizationScreen({
   const [permissionGuidance, setPermissionGuidance] = useState<string | null>(
     null,
   );
+  const [localAddresses, setLocalAddresses] = useState<LocalNetworkAddress[]>([]);
+  const [manualAddressInput, setManualAddressInput] = useState('');
+  const [isConnectingManually, setIsConnectingManually] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
+  const [snapshots, setSnapshots] = useState<SynchronizationSnapshotEntry[]>([]);
+  const [isRestoring, setIsRestoring] = useState(false);
+
+  const refreshSnapshots = useCallback(() => {
+    listSynchronizationSnapshots()
+      .then(setSnapshots)
+      .catch(() => setSnapshots([]));
+  }, []);
 
   const refreshPairedDevices = useCallback(() => {
     try {
@@ -70,6 +100,17 @@ export default function SynchronizationScreen({
       .then(setPermissionGuidance)
       .catch(() => setPermissionGuidance(null));
   }, [refreshPairedDevices, realtime.peerCount, realtime.lastSyncedAt]);
+
+  useEffect(() => {
+    refreshSnapshots();
+  }, [refreshSnapshots, realtime.lastSyncedAt]);
+
+  // 端口随临时服务重启而变，地址随 WiFi 切换而变，跟着 hostPort 一起刷新。
+  useEffect(() => {
+    listLanAddresses()
+      .then(setLocalAddresses)
+      .catch(() => setLocalAddresses([]));
+  }, [realtime.hostPort]);
 
   useEffect(() => {
     if (
@@ -134,6 +175,65 @@ export default function SynchronizationScreen({
     selectedService,
   ]);
 
+  const handleConnectManually = useCallback(async () => {
+    setIsConnectingManually(true);
+    setManualError(null);
+    const error = await realtime.connectManually(manualAddressInput);
+    setIsConnectingManually(false);
+    setManualError(error);
+    if (error === null) {
+      onMessage('已连接，请在下方设备列表中选择它并配对');
+    }
+  }, [manualAddressInput, onMessage, realtime]);
+
+  const handleRestoreSnapshot = useCallback(
+    (snapshot: SynchronizationSnapshotEntry) => {
+      Alert.alert(
+        '回滚到这份快照',
+        `本机数据会恢复到 ${new Date(snapshot.takenAt).toLocaleString()} 的状态，之后新增的题目会被删除。回滚前会自动再存一份当前状态，可以再滚回来。已配对设备下次同步时也会跟着回滚。`,
+        [
+          { text: '取消', style: 'cancel' },
+          {
+            text: '回滚',
+            style: 'destructive',
+            onPress: () => {
+              setIsRestoring(true);
+              restoreSynchronizationSnapshot(snapshot.filePath)
+                .then(result => {
+                  onDataChanged();
+                  onMessage(
+                    `已回滚：恢复 ${result.restoredCount} 条记录，移除 ${result.tombstonedCount} 条快照之后新增的记录`,
+                  );
+                })
+                .catch(error =>
+                  onMessage(
+                    `回滚失败，本机数据未改动：${error instanceof Error ? error.message : '未知原因'}`,
+                  ),
+                )
+                .finally(() => {
+                  setIsRestoring(false);
+                  refreshSnapshots();
+                });
+            },
+          },
+        ],
+      );
+    },
+    [onDataChanged, onMessage, refreshSnapshots],
+  );
+
+  const handleDeleteSnapshot = useCallback(
+    (snapshot: SynchronizationSnapshotEntry) => {
+      deleteSynchronizationSnapshot(snapshot.filePath)
+        .then(() => onMessage('已删除快照'))
+        .catch(error =>
+          onMessage(error instanceof Error ? error.message : '删除快照失败'),
+        )
+        .finally(refreshSnapshots);
+    },
+    [onMessage, refreshSnapshots],
+  );
+
   const handleClearPairings = useCallback(() => {
     Alert.alert(
       '清除全部配对记录',
@@ -195,6 +295,19 @@ export default function SynchronizationScreen({
         <StatusLine
           label="临时服务"
           value={realtime.isHosting ? `监听端口 ${realtime.hostPort}` : '未启动'}
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="本机地址"
+          value={
+            !realtime.isHosting
+              ? '服务未启动'
+              : localAddresses.length === 0
+                ? '未连接 WiFi'
+                : localAddresses
+                    .map(entry => `${entry.address}:${realtime.hostPort}`)
+                    .join('\n')
+          }
           isDarkMode={isDarkMode}
         />
         <StatusLine
@@ -297,6 +410,32 @@ export default function SynchronizationScreen({
         ))
       )}
 
+      <TextField
+        label="扫描不到？手动输入对端地址"
+        value={manualAddressInput}
+        onChangeText={setManualAddressInput}
+        placeholder="192.168.1.23:38517"
+        keyboardType="numbers-and-punctuation"
+        onSubmitEditing={handleConnectManually}
+        isDarkMode={isDarkMode}
+      />
+      <ActionButton
+        label={isConnectingManually ? '正在连接…' : '按地址连接'}
+        onPress={handleConnectManually}
+        disabled={isConnectingManually || manualAddressInput.trim().length === 0}
+        tone="secondary"
+        isDarkMode={isDarkMode}
+      />
+      {manualError !== null ? (
+        <MessageText isDarkMode={isDarkMode} tone="error">
+          {manualError}
+        </MessageText>
+      ) : (
+        <MessageText isDarkMode={isDarkMode}>
+          地址在对端同步页「实时同步状态」里的「本机地址」一行。路由器开了组播过滤时扫描会失败，手动地址仍然可用。
+        </MessageText>
+      )}
+
       {selectedNeedsPairingCode ? (
         <TextField
           label="对端显示的六位配对码"
@@ -353,6 +492,54 @@ export default function SynchronizationScreen({
         tone="danger"
         isDarkMode={isDarkMode}
       />
+
+      <SectionTitle isDarkMode={isDarkMode}>同步前快照</SectionTitle>
+      <MessageText isDarkMode={isDarkMode}>
+        每次收到对端数据、写入本机之前自动保存一份（数据没变或距上一份不到 5 分钟时跳过），保留最近 5 份。快照只含记录不含图片；图片按内容存储、不会被同步删除，回滚后照常显示。
+      </MessageText>
+      {snapshots.length === 0 ? (
+        <MessageText isDarkMode={isDarkMode}>还没有快照</MessageText>
+      ) : (
+        snapshots.map(snapshot => (
+          <Card key={snapshot.fileName} isDarkMode={isDarkMode}>
+            <StatusLine
+              label="时间"
+              value={new Date(snapshot.takenAt).toLocaleString()}
+              isDarkMode={isDarkMode}
+            />
+            <StatusLine
+              label="来源"
+              value={
+                snapshot.label.length === 0
+                  ? '同步前'
+                  : snapshot.label === '回滚前'
+                    ? '回滚前自动保存'
+                    : `与「${snapshot.label}」同步前`
+              }
+              isDarkMode={isDarkMode}
+            />
+            <StatusLine
+              label="大小"
+              value={formatByteLength(snapshot.byteLength)}
+              isDarkMode={isDarkMode}
+            />
+            <ActionButton
+              label={isRestoring ? '正在回滚…' : '回滚到此'}
+              onPress={() => handleRestoreSnapshot(snapshot)}
+              disabled={isRestoring || realtime.isSynchronizing}
+              tone="secondary"
+              isDarkMode={isDarkMode}
+            />
+            <ActionButton
+              label="删除这份快照"
+              onPress={() => handleDeleteSnapshot(snapshot)}
+              disabled={isRestoring}
+              tone="danger"
+              isDarkMode={isDarkMode}
+            />
+          </Card>
+        ))
+      )}
 
       <SectionTitle isDarkMode={isDarkMode}>同步日志</SectionTitle>
       <Card isDarkMode={isDarkMode}>

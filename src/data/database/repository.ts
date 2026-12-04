@@ -8,9 +8,14 @@ import {
   type DatabaseStatement,
   type SqlParameter,
 } from './client';
+import { isLocalOnlySetting } from './localSettings';
 import { TABLE_NAMES, type TableName } from './schema';
 import {
-  scheduleNextReview,
+  RECALL_GRADE_VALUES,
+  applyMasteryDelta,
+  getRecallGradeDefinition,
+  scheduleNextReviewByGrade,
+  type RecallGrade,
   type ReviewScheduleState,
 } from '../../feature/review/reviewScheduler';
 import type {
@@ -26,6 +31,11 @@ import {
   type DimensionSelection,
 } from '../../feature/dimensions/dimensionFilter';
 import type { DashboardAttemptRow } from '../../feature/statistics/dashboard';
+import {
+  classifyErrorCause,
+  parseErrorCauseCategory,
+  type ErrorCauseCategory,
+} from '../../feature/error_cause/errorCauseCategory';
 
 /**
  * 设备标识不是密钥，只用于同步的 LWW 归属和配对指纹。
@@ -51,16 +61,6 @@ interface CountRow extends DatabaseRow {
   count: number;
 }
 
-/** 这些设置只描述本机状态，不参与局域网同步。 */
-function isLocalOnlySetting(key: string): boolean {
-  return (
-    key === 'device_identifier' ||
-    key === 'release_etag' ||
-    key === 'current_version_code' ||
-    key === 'last_synchronization_at' ||
-    key.startsWith('local_')
-  );
-}
 
 export function getDeviceIdentifier(): string {
   const rows = openDatabaseClient().query<SettingRow>(
@@ -136,6 +136,8 @@ export interface NewProblemInput {
   subjectId?: string | null;
   /** 归属学生档案标识；null 表示尚未分配。 */
   studentId?: string | null;
+  /** 显式错因分类；省略时按 errorCause 文本自动归类，文本为空则保持未归类。 */
+  errorCauseCategory?: ErrorCauseCategory | null;
   attachment?: ProblemAttachmentInput;
 }
 
@@ -149,12 +151,18 @@ export interface ProblemRecord extends DatabaseRow {
   knowledge_point_ids: string;
   updated_at: number;
   due_at?: number;
+  /** 只有复习队列查询会带上，用来预告三档各自的下次间隔。 */
+  repetition_count?: number;
   parent_problem_id?: string | null;
   is_group?: number;
   subject_id?: string | null;
   student_id?: string | null;
   subject_name?: string | null;
   student_name?: string | null;
+  error_cause_category?: string | null;
+  /** 首张原图的相对路径与题界，列表缩略图与复习卡片用；没有附件时为 null。 */
+  attachment_path?: string | null;
+  attachment_bounding_box?: string | null;
 }
 
 export interface ProblemDetail {
@@ -184,6 +192,7 @@ export interface ProblemDetail {
   subjectName: string | null;
   studentId: string | null;
   studentName: string | null;
+  errorCauseCategory: ErrorCauseCategory | null;
 }
 
 export interface ProblemGroupChild {
@@ -196,6 +205,8 @@ export interface ProblemAttachmentRecord {
   relativePath: string;
   mimeType: string;
   boundingBox: string | null;
+  /** 原图或去手写后的空白题图；schema 6 之前的附件一律视为原图。 */
+  role: ProblemAttachmentRole;
 }
 
 function relativePathForAttachment(input: ProblemAttachmentInput): string {
@@ -225,9 +236,9 @@ export function insertProblem(input: NewProblemInput): string {
       statement: `INSERT INTO ${TABLE_NAMES.problem}
         (id, stem_text, stem_latex, answer, analysis, source, difficulty,
          mastery_level, knowledge_point_ids, parent_problem_id, is_group,
-         subject_id, student_id,
+         subject_id, student_id, error_cause_category,
          updated_at, modified_by_device_id, version, deleted_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
       parameters: [
         problemIdentifier,
         input.stemText,
@@ -241,6 +252,9 @@ export function insertProblem(input: NewProblemInput): string {
         isGroup ? 1 : 0,
         input.subjectId ?? null,
         input.studentId ?? null,
+        input.errorCauseCategory === undefined
+          ? classifyErrorCause(input.errorCause)
+          : input.errorCauseCategory,
         ...commonParameters,
       ],
     },
@@ -414,9 +428,41 @@ export interface ProblemSearchFilters {
   includeGroups?: boolean;
   /** 当前学生 / 当前学科；省略时不加划分条件。 */
   dimension?: DimensionSelection;
+  /** 按结构化错因筛选；'uncategorized' 只列尚未归类的题。 */
+  errorCauseCategory?: ErrorCauseCategory | 'uncategorized';
+  sortOrder?: ProblemSortOrder;
   limit?: number;
   offset?: number;
 }
+
+export type ProblemSortOrder =
+  | 'updated-desc'
+  | 'created-desc'
+  | 'due-asc'
+  | 'mastery-asc';
+
+/**
+ * 「录入时间」没有独立列：id 是 UUIDv7，字典序即创建时间序。quick-crypto
+ * 加载失败时的 device- 兜底标识会整体排在 UUID 之后，只影响这类极少数题目。
+ */
+const PROBLEM_SORT_CLAUSES: Record<ProblemSortOrder, string> = {
+  'updated-desc': 'p.updated_at DESC',
+  'created-desc': 'p.id DESC',
+  'due-asc': 'CASE WHEN r.due_at IS NULL THEN 1 ELSE 0 END, r.due_at ASC, p.updated_at DESC',
+  'mastery-asc': 'p.mastery_level ASC, p.updated_at DESC',
+};
+
+/** 每道题取一张原图（role 为空或 original），按 sha256 排序保证结果稳定。 */
+const FIRST_ATTACHMENT_COLUMNS = `
+  (SELECT a.relative_path FROM ${TABLE_NAMES.problemAttachment} pa
+     JOIN ${TABLE_NAMES.attachment} a ON a.sha256 = pa.sha256
+     WHERE pa.problem_id = p.id AND pa.deleted_at IS NULL
+       AND (pa.role IS NULL OR pa.role = 'original')
+     ORDER BY pa.sha256 LIMIT 1) AS attachment_path,
+  (SELECT pa.bounding_box FROM ${TABLE_NAMES.problemAttachment} pa
+     WHERE pa.problem_id = p.id AND pa.deleted_at IS NULL
+       AND (pa.role IS NULL OR pa.role = 'original')
+     ORDER BY pa.sha256 LIMIT 1) AS attachment_bounding_box`;
 
 export function searchProblems(
   filters: ProblemSearchFilters = {},
@@ -443,6 +489,12 @@ export function searchProblems(
     conditions.push('r.deleted_at IS NULL AND r.due_at <= ?');
     parameters.push(Date.now());
   }
+  if (filters.errorCauseCategory === 'uncategorized') {
+    conditions.push('p.error_cause_category IS NULL');
+  } else if (filters.errorCauseCategory !== undefined) {
+    conditions.push('p.error_cause_category = ?');
+    parameters.push(filters.errorCauseCategory);
+  }
   const dimension = buildDimensionConditions(filters.dimension);
   conditions.push(...dimension.conditions);
   parameters.push(...dimension.parameters);
@@ -451,9 +503,9 @@ export function searchProblems(
   return openDatabaseClient().query<ProblemRecord>(
     `SELECT p.id, p.stem_text, p.answer, p.analysis, p.mastery_level,
             p.difficulty, p.knowledge_point_ids, p.parent_problem_id,
-            p.is_group, p.subject_id, p.student_id,
+            p.is_group, p.subject_id, p.student_id, p.error_cause_category,
             s.name AS subject_name, st.name AS student_name,
-            p.updated_at, r.due_at
+            p.updated_at, r.due_at, ${FIRST_ATTACHMENT_COLUMNS}
      FROM ${TABLE_NAMES.problem} p
      LEFT JOIN ${TABLE_NAMES.reviewSchedule} r ON r.problem_id = p.id
      LEFT JOIN ${TABLE_NAMES.subject} s
@@ -461,7 +513,7 @@ export function searchProblems(
      LEFT JOIN ${TABLE_NAMES.student} st
        ON st.id = p.student_id AND st.deleted_at IS NULL
      WHERE ${conditions.join(' AND ')}
-     ORDER BY p.updated_at DESC
+     ORDER BY ${PROBLEM_SORT_CLAUSES[filters.sortOrder ?? 'updated-desc']}
      LIMIT ? OFFSET ?`,
     parameters,
   );
@@ -483,8 +535,9 @@ export function listDueReviewProblems(
   return openDatabaseClient().query<ProblemRecord>(
     `SELECT p.id, p.stem_text, p.answer, p.analysis, p.mastery_level,
             p.difficulty, p.knowledge_point_ids, p.subject_id, p.student_id,
+            p.error_cause_category,
             s.name AS subject_name, st.name AS student_name,
-            p.updated_at, r.due_at
+            p.updated_at, r.due_at, r.repetition_count, ${FIRST_ATTACHMENT_COLUMNS}
      FROM ${TABLE_NAMES.reviewSchedule} r
      JOIN ${TABLE_NAMES.problem} p ON p.id = r.problem_id
      LEFT JOIN ${TABLE_NAMES.subject} s
@@ -522,10 +575,12 @@ export function getProblemById(identifier: string): ProblemDetail | null {
     [identifier],
   );
   const attachmentRows = database.query<DatabaseRow>(
-    `SELECT pa.sha256, pa.bounding_box, a.relative_path, a.mime_type
+    `SELECT pa.sha256, pa.bounding_box, pa.role, a.relative_path, a.mime_type
      FROM ${TABLE_NAMES.problemAttachment} pa
      LEFT JOIN ${TABLE_NAMES.attachment} a ON a.sha256 = pa.sha256
-     WHERE pa.problem_id = ? AND pa.deleted_at IS NULL`,
+     WHERE pa.problem_id = ? AND pa.deleted_at IS NULL
+     ORDER BY CASE WHEN pa.role IS NULL OR pa.role = 'original' THEN 0 ELSE 1 END,
+              pa.sha256`,
     [identifier],
   );
 
@@ -575,6 +630,7 @@ export function getProblemById(identifier: string): ProblemDetail | null {
       mimeType: String(row.mime_type ?? ''),
       boundingBox:
         row.bounding_box === null ? null : String(row.bounding_box),
+      role: parseAttachmentRole(row.role),
     })),
     updatedAt: Number(problem.updated_at ?? 0),
     parentProblemIdentifier,
@@ -591,7 +647,117 @@ export function getProblemById(identifier: string): ProblemDetail | null {
     subjectName: nullableIdentifier(problem.subject_name),
     studentId: nullableIdentifier(problem.student_id),
     studentName: nullableIdentifier(problem.student_name),
+    errorCauseCategory: parseErrorCauseCategory(problem.error_cause_category),
   };
+}
+
+export type ProblemAttachmentRole = 'original' | 'handwriting-removed';
+
+function parseAttachmentRole(value: unknown): ProblemAttachmentRole {
+  return value === 'handwriting-removed' ? 'handwriting-removed' : 'original';
+}
+
+function problemAttachmentIdentifier(problemIdentifier: string, sha256: string): string {
+  return `${problemIdentifier}\u001f${sha256}`;
+}
+
+function listActiveHandwritingRemovedHashes(problemIdentifier: string): string[] {
+  return openDatabaseClient()
+    .query<DatabaseRow>(
+      `SELECT sha256 FROM ${TABLE_NAMES.problemAttachment}
+       WHERE problem_id = ? AND role = 'handwriting-removed' AND deleted_at IS NULL`,
+      [problemIdentifier],
+    )
+    .map(row => String(row.sha256));
+}
+
+/**
+ * 写入去手写后的空白题图：每道题最多保留一张，旧的写墓碑而不是物理删除，
+ * 这样对端同步后也会换成新图。附件文件按 SHA-256 存储，调用前须已落盘。
+ */
+export function saveHandwritingRemovedAttachment(
+  problemIdentifier: string,
+  attachment: ProblemAttachmentInput,
+): void {
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  const replacedHashes = listActiveHandwritingRemovedHashes(problemIdentifier).filter(
+    sha256 => sha256 !== attachment.sha256,
+  );
+  const statements: DatabaseStatement[] = [
+    {
+      statement: `INSERT OR IGNORE INTO ${TABLE_NAMES.attachment}
+        (sha256, relative_path, mime_type, width, height, source_type, byte_length, created_at)
+        VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)`,
+      parameters: [
+        attachment.sha256,
+        relativePathForAttachment(attachment),
+        attachment.mimeType,
+        attachment.sourceType,
+        attachment.byteLength,
+        now,
+      ],
+    },
+    {
+      statement: `INSERT INTO ${TABLE_NAMES.problemAttachment}
+        (problem_id, sha256, bounding_box, page_index, role, updated_at,
+         modified_by_device_id, version, deleted_at)
+        VALUES (?, ?, NULL, NULL, 'handwriting-removed', ?, ?, 1, NULL)
+        ON CONFLICT(problem_id, sha256) DO UPDATE SET
+          bounding_box = NULL,
+          role = 'handwriting-removed',
+          updated_at = excluded.updated_at,
+          modified_by_device_id = excluded.modified_by_device_id,
+          version = ${TABLE_NAMES.problemAttachment}.version + 1,
+          deleted_at = NULL`,
+      parameters: [problemIdentifier, attachment.sha256, now, deviceIdentifier],
+    },
+    ...replacedHashes.map(sha256 => ({
+      statement: `UPDATE ${TABLE_NAMES.problemAttachment}
+        SET deleted_at = ?, updated_at = ?, modified_by_device_id = ?, version = version + 1
+        WHERE problem_id = ? AND sha256 = ?`,
+      parameters: [now, now, deviceIdentifier, problemIdentifier, sha256],
+    })),
+  ];
+  openDatabaseClient().runInTransaction(statements);
+  logLocalChange(
+    TABLE_NAMES.problemAttachment,
+    problemAttachmentIdentifier(problemIdentifier, attachment.sha256),
+    'insert',
+  );
+  for (const sha256 of replacedHashes) {
+    logLocalChange(
+      TABLE_NAMES.problemAttachment,
+      problemAttachmentIdentifier(problemIdentifier, sha256),
+      'delete',
+    );
+  }
+}
+
+/** 删除本题的空白题图（写墓碑），原图不受影响。返回删除的张数。 */
+export function removeHandwritingRemovedAttachments(problemIdentifier: string): number {
+  const hashes = listActiveHandwritingRemovedHashes(problemIdentifier);
+  if (hashes.length === 0) {
+    return 0;
+  }
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  openDatabaseClient().runInTransaction(
+    hashes.map(sha256 => ({
+      statement: `UPDATE ${TABLE_NAMES.problemAttachment}
+        SET deleted_at = ?, updated_at = ?, modified_by_device_id = ?, version = version + 1
+        WHERE problem_id = ? AND sha256 = ?`,
+      parameters: [now, now, deviceIdentifier, problemIdentifier, sha256],
+    })),
+  );
+  for (const sha256 of hashes) {
+    logLocalChange(
+      TABLE_NAMES.problemAttachment,
+      problemAttachmentIdentifier(problemIdentifier, sha256),
+      'delete',
+    );
+  }
+  return hashes.length;
 }
 
 function nullableIdentifier(value: unknown): string | null {
@@ -624,6 +790,7 @@ export interface EditableProblemFields {
   masteryLevel: number;
   subjectId: string | null;
   studentId: string | null;
+  errorCauseCategory: ErrorCauseCategory | null;
 }
 
 /** 人工校对：一次事务内写 problem 与 ai_result，两个实体都登记同步日志。 */
@@ -639,7 +806,7 @@ export function updateProblemEditableFields(
       statement: `UPDATE ${TABLE_NAMES.problem} SET
         stem_text = ?, stem_latex = ?, answer = ?, analysis = ?,
         difficulty = ?, mastery_level = ?, knowledge_point_ids = ?,
-        subject_id = ?, student_id = ?,
+        subject_id = ?, student_id = ?, error_cause_category = ?,
         updated_at = ?, modified_by_device_id = ?, version = version + 1
        WHERE id = ?`,
       parameters: [
@@ -652,6 +819,7 @@ export function updateProblemEditableFields(
         knowledgePointsJson,
         fields.subjectId,
         fields.studentId,
+        fields.errorCauseCategory,
         now,
         deviceIdentifier,
         identifier,
@@ -700,13 +868,18 @@ export function updateProblemStepByStepSolution(
   logLocalChange(TABLE_NAMES.artificialIntelligenceResult, identifier);
 }
 
+/**
+ * 云端诊断写回错因文本；题目尚未归类时顺带按文本自动归类。已有分类
+ * （包括用户手动选的）不覆盖，返回最终生效的分类。
+ */
 export function updateProblemErrorCause(
   identifier: string,
   errorCause: string,
-): void {
+): ErrorCauseCategory | null {
+  const database = openDatabaseClient();
   const now = Date.now();
   const deviceIdentifier = getDeviceIdentifier();
-  openDatabaseClient().execute(
+  database.execute(
     `UPDATE ${TABLE_NAMES.artificialIntelligenceResult} SET
        error_cause = ?, updated_at = ?, modified_by_device_id = ?,
        version = version + 1
@@ -714,6 +887,87 @@ export function updateProblemErrorCause(
     [errorCause, now, deviceIdentifier, identifier],
   );
   logLocalChange(TABLE_NAMES.artificialIntelligenceResult, identifier);
+
+  const rows = database.query<DatabaseRow>(
+    `SELECT error_cause_category FROM ${TABLE_NAMES.problem} WHERE id = ?`,
+    [identifier],
+  );
+  const existing = parseErrorCauseCategory(rows[0]?.error_cause_category);
+  if (existing !== null) {
+    return existing;
+  }
+  const classified = classifyErrorCause(errorCause);
+  if (classified === null) {
+    return null;
+  }
+  database.execute(
+    `UPDATE ${TABLE_NAMES.problem} SET
+       error_cause_category = ?, updated_at = ?, modified_by_device_id = ?,
+       version = version + 1
+     WHERE id = ?`,
+    [classified, now, deviceIdentifier, identifier],
+  );
+  logLocalChange(TABLE_NAMES.problem, identifier);
+  return classified;
+}
+
+/**
+ * 升级到 schema 6 时的一次性回填：按 ai_result 的错因文本给未归类题目归类。
+ * 不改 updated_at / version、不登记同步日志——两端升级后各自用同一套确定性
+ * 规则回填，结果一致，不需要为此产生一轮同步流量。
+ */
+export function backfillErrorCauseCategories(): number {
+  const database = openDatabaseClient();
+  const rows = database.query<DatabaseRow>(
+    `SELECT p.id, r.error_cause
+     FROM ${TABLE_NAMES.problem} p
+     JOIN ${TABLE_NAMES.artificialIntelligenceResult} r ON r.problem_id = p.id
+     WHERE p.error_cause_category IS NULL AND p.deleted_at IS NULL
+       AND r.error_cause IS NOT NULL AND r.error_cause <> ''`,
+  );
+  const statements: DatabaseStatement[] = [];
+  for (const row of rows) {
+    const category = classifyErrorCause(String(row.error_cause ?? ''));
+    if (category !== null) {
+      statements.push({
+        statement: `UPDATE ${TABLE_NAMES.problem} SET error_cause_category = ? WHERE id = ?`,
+        parameters: [category, String(row.id)],
+      });
+    }
+  }
+  if (statements.length > 0) {
+    database.runInTransaction(statements);
+  }
+  return statements.length;
+}
+
+export interface ErrorCauseCountRow {
+  category: ErrorCauseCategory | null;
+  count: number;
+}
+
+/** 错因分布：只统计可独立判分的小题，口径与错题总数一致。 */
+export function countProblemsByErrorCause(
+  selection?: DimensionSelection,
+): ErrorCauseCountRow[] {
+  const dimension = buildDimensionConditions(selection, 'p');
+  const conditions = [
+    'p.deleted_at IS NULL',
+    'p.is_group = 0',
+    ...dimension.conditions,
+  ];
+  return openDatabaseClient()
+    .query<DatabaseRow>(
+      `SELECT p.error_cause_category AS category, COUNT(*) AS count
+       FROM ${TABLE_NAMES.problem} p
+       WHERE ${conditions.join(' AND ')}
+       GROUP BY p.error_cause_category`,
+      dimension.parameters,
+    )
+    .map(row => ({
+      category: parseErrorCauseCategory(row.category),
+      count: Number(row.count ?? 0),
+    }));
 }
 
 /** 软删除保留墓碑，保证两端同步后删除动作也能传播。 */
@@ -749,9 +1003,141 @@ export function softDeleteProblem(identifier: string): void {
   }
 }
 
+/** 批量删除：每道题按单题删除的同一口径写墓碑，整批一个事务。 */
+export function softDeleteProblems(identifiers: readonly string[]): number {
+  const unique = Array.from(new Set(identifiers));
+  if (unique.length === 0) {
+    return 0;
+  }
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  const statements: DatabaseStatement[] = [];
+  for (const identifier of unique) {
+    statements.push(
+      {
+        statement: `UPDATE ${TABLE_NAMES.problem} SET deleted_at = ?,
+          updated_at = ?, modified_by_device_id = ?, version = version + 1
+         WHERE id = ? AND deleted_at IS NULL`,
+        parameters: [now, now, deviceIdentifier, identifier],
+      },
+      {
+        statement: `UPDATE ${TABLE_NAMES.artificialIntelligenceResult} SET deleted_at = ?,
+          updated_at = ?, modified_by_device_id = ?, version = version + 1
+         WHERE problem_id = ? AND deleted_at IS NULL`,
+        parameters: [now, now, deviceIdentifier, identifier],
+      },
+      {
+        statement: `UPDATE ${TABLE_NAMES.reviewSchedule} SET deleted_at = ?,
+          updated_at = ?, modified_by_device_id = ?, version = version + 1
+         WHERE problem_id = ? AND deleted_at IS NULL`,
+        parameters: [now, now, deviceIdentifier, identifier],
+      },
+    );
+  }
+  openDatabaseClient().runInTransaction(statements);
+  for (const identifier of unique) {
+    for (const entityName of [
+      TABLE_NAMES.problem,
+      TABLE_NAMES.artificialIntelligenceResult,
+      TABLE_NAMES.reviewSchedule,
+    ]) {
+      logLocalChange(entityName, identifier, 'delete');
+    }
+  }
+  return unique.length;
+}
+
+/**
+ * 批量改归属：只改传入的字段（undefined 表示不动，null 表示改成未分类 / 未分配）。
+ * 大题分组一并改，子题与大题保持同一归属由调用方的选择决定。
+ */
+export function updateProblemsAssignment(
+  identifiers: readonly string[],
+  assignment: {
+    subjectId?: string | null;
+    studentId?: string | null;
+    errorCauseCategory?: ErrorCauseCategory | null;
+  },
+): number {
+  const unique = Array.from(new Set(identifiers));
+  const assignments: string[] = [];
+  const values: SqlParameter[] = [];
+  if (assignment.subjectId !== undefined) {
+    assignments.push('subject_id = ?');
+    values.push(assignment.subjectId);
+  }
+  if (assignment.studentId !== undefined) {
+    assignments.push('student_id = ?');
+    values.push(assignment.studentId);
+  }
+  if (assignment.errorCauseCategory !== undefined) {
+    assignments.push('error_cause_category = ?');
+    values.push(assignment.errorCauseCategory);
+  }
+  if (unique.length === 0 || assignments.length === 0) {
+    return 0;
+  }
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  openDatabaseClient().runInTransaction(
+    unique.map(identifier => ({
+      statement: `UPDATE ${TABLE_NAMES.problem} SET ${assignments.join(', ')},
+        updated_at = ?, modified_by_device_id = ?, version = version + 1
+       WHERE id = ? AND deleted_at IS NULL`,
+      parameters: [...values, now, deviceIdentifier, identifier],
+    })),
+  );
+  for (const identifier of unique) {
+    logLocalChange(TABLE_NAMES.problem, identifier);
+  }
+  return unique.length;
+}
+
+/** 组卷打印用：按传入顺序返回题目详情，已删除或不存在的题跳过。 */
+export function getProblemsByIdentifiers(
+  identifiers: readonly string[],
+): ProblemDetail[] {
+  const unique = Array.from(new Set(identifiers));
+  if (unique.length === 0) {
+    return [];
+  }
+  const activeRows = openDatabaseClient().query<DatabaseRow>(
+    `SELECT id FROM ${TABLE_NAMES.problem}
+     WHERE deleted_at IS NULL AND id IN (${unique.map(() => '?').join(', ')})`,
+    unique,
+  );
+  const active = new Set(activeRows.map(row => String(row.id)));
+  const details: ProblemDetail[] = [];
+  for (const identifier of unique) {
+    if (!active.has(identifier)) {
+      continue;
+    }
+    const detail = getProblemById(identifier);
+    if (detail !== null) {
+      details.push(detail);
+    }
+  }
+  return details;
+}
+
+/** 复习提醒快照：全部学生、全部学科下仍有效的小题到期时间。 */
+export function listActiveDueTimestamps(): number[] {
+  return openDatabaseClient()
+    .query<DatabaseRow>(
+      `SELECT r.due_at FROM ${TABLE_NAMES.reviewSchedule} r
+       JOIN ${TABLE_NAMES.problem} p ON p.id = r.problem_id
+       WHERE r.deleted_at IS NULL AND p.deleted_at IS NULL AND p.is_group = 0
+       ORDER BY r.due_at ASC`,
+    )
+    .map(row => Number(row.due_at))
+    .filter(value => Number.isFinite(value));
+}
+
 export interface ReviewAnswerInput {
   problemIdentifier: string;
-  isCorrect: boolean;
+  /** 二档口径；同时给了 recallGrade 时以三档为准。 */
+  isCorrect?: boolean;
+  recallGrade?: RecallGrade;
   answeredAt?: number;
 }
 
@@ -779,21 +1165,17 @@ export function recordReviewAnswer(input: ReviewAnswerInput): void {
         ? null
         : Number(schedule.last_reviewed_at),
   };
-  const next = scheduleNextReview(state, {
-    problemIdentifier: input.problemIdentifier,
-    isCorrect: input.isCorrect,
-    answeredAt: now,
-  });
+  const grade: RecallGrade =
+    input.recallGrade ?? (input.isCorrect === true ? 'recalled' : 'forgot');
+  const gradeDefinition = getRecallGradeDefinition(grade);
+  const next = scheduleNextReviewByGrade(state, grade, now);
 
   const problemRows = database.query<DatabaseRow>(
     `SELECT mastery_level FROM ${TABLE_NAMES.problem} WHERE id = ?`,
     [input.problemIdentifier],
   );
   const currentMastery = Number(problemRows[0]?.mastery_level ?? 0);
-  const nextMastery = Math.max(
-    0,
-    Math.min(5, currentMastery + (input.isCorrect ? 1 : -1)),
-  );
+  const nextMastery = applyMasteryDelta(currentMastery, grade);
   const attemptIdentifier = generateIdentifier();
 
   database.runInTransaction([
@@ -815,15 +1197,16 @@ export function recordReviewAnswer(input: ReviewAnswerInput): void {
     },
     {
       statement: `INSERT INTO ${TABLE_NAMES.reviewAttempt}
-        (id, problem_id, is_correct, answered_at, device_id,
+        (id, problem_id, is_correct, answered_at, device_id, recall_grade,
          updated_at, modified_by_device_id, version, deleted_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
       parameters: [
         attemptIdentifier,
         input.problemIdentifier,
-        input.isCorrect ? 1 : 0,
+        gradeDefinition.isCorrect ? 1 : 0,
         now,
         deviceIdentifier,
+        RECALL_GRADE_VALUES[grade],
         now,
         deviceIdentifier,
       ],

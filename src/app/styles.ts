@@ -334,4 +334,109 @@ export const applicationStyles = StyleSheet.create({
     overflow: 'hidden',
   },
   accuracyBarFill: { height: 8, borderRadius: RADIUS.pill },
+
+  // 详情页原图右下角的「点击放大」角标。
+  imageZoomHint: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(15, 23, 42, 0.62)',
+  },
+  imageZoomHintText: { color: '#FFFFFF', fontSize: FONT_SIZE.caption, fontWeight: '700' },
+
+  // 全屏原图查看器：固定深色底，与主题无关，便于看清照片。
+  imageViewerRoot: { flex: 1, backgroundColor: '#05070D' },
+  imageViewerToolbar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.small,
+    paddingHorizontal: SPACING.medium,
+    paddingVertical: SPACING.small,
+  },
+  imageViewerToolbarButton: { paddingVertical: 6, paddingRight: SPACING.small },
+  imageViewerToolbarText: { color: '#F8FAFC', fontSize: FONT_SIZE.body, fontWeight: '600' },
+  imageViewerTitle: {
+    flex: 1,
+    color: '#CBD5E1',
+    fontSize: FONT_SIZE.body,
+    textAlign: 'center',
+  },
+  imageViewerScale: {
+    minWidth: 48,
+    color: '#94A3B8',
+    fontSize: FONT_SIZE.note,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  imageViewerStage: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  imageViewerImage: { width: '100%', height: '100%' },
+  imageViewerFooter: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: SPACING.small,
+    paddingHorizontal: SPACING.medium,
+    paddingTop: SPACING.small,
+  },
+  imageViewerFooterButton: {
+    paddingHorizontal: SPACING.medium,
+    paddingVertical: 8,
+    borderRadius: RADIUS.pill,
+    backgroundColor: 'rgba(148, 163, 184, 0.18)',
+  },
+  imageViewerHint: {
+    color: '#64748B',
+    fontSize: FONT_SIZE.caption,
+    textAlign: 'center',
+    paddingVertical: SPACING.small,
+  },
+
+  // 题目缩略图：外层按题界裁切，内层把整张原图放大平移，使题界落在可视区域。
+  stackTight: { gap: 6 },
+  stackCompact: { gap: 4 },
+  thumbnailImage: { position: 'absolute' },
+  thumbnailFrame: {
+    width: 72,
+    height: 72,
+    borderRadius: RADIUS.small,
+    overflow: 'hidden',
+  },
+  thumbnailPlaceholder: {
+    width: 72,
+    height: 72,
+    borderRadius: RADIUS.small,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbnailPlaceholderText: { fontSize: 22 },
+
+  // 错题库列表卡片：左侧缩略图 + 右侧文字。
+  problemCardRow: { flexDirection: 'row', gap: SPACING.medium },
+  problemCardBody: { flex: 1, gap: 6 },
+  selectionMark: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectionMarkText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
+  selectionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.small,
+    paddingHorizontal: SPACING.large,
+    paddingVertical: SPACING.small,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  selectionBarLabel: { flex: 1, fontSize: FONT_SIZE.body, fontWeight: '700' },
+  listFooter: { paddingVertical: SPACING.large, alignItems: 'center' },
 });

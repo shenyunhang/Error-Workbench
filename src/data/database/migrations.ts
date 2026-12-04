@@ -1,12 +1,16 @@
 import { ensureDefaultDimensions } from '../../feature/dimensions/dimensionDefaults';
 import { openDatabaseClient } from './client';
-import { getDeviceIdentifier } from './repository';
+import {
+  backfillErrorCauseCategories,
+  getDeviceIdentifier,
+} from './repository';
 import { SCHEMA_VERSION } from './schema';
 
 export interface DatabaseInitializationResult {
   schemaVersion: number;
   appliedNewSchema: boolean;
   reassignedLegacyProblemCount: number;
+  backfilledErrorCauseCount: number;
 }
 
 interface SchemaVersionRow extends Record<string, unknown> {
@@ -19,6 +23,9 @@ interface SchemaVersionRow extends Record<string, unknown> {
  * 从 schema 4 升到 5 时 appliedNewSchema 为 true，但 assignLegacyProblems 为 false。
  */
 const DIMENSION_SCHEMA_VERSION = 4;
+
+/** 引入结构化错因的 schema 版本；从更低版本升级时按已有错因文本回填一次。 */
+const ERROR_CAUSE_SCHEMA_VERSION = 6;
 
 export function initializeDatabase(): DatabaseInitializationResult {
   // openDatabaseClient() 在首次打开时已经建好全部表，这里只登记 schema 版本。
@@ -44,9 +51,15 @@ export function initializeDatabase(): DatabaseInitializationResult {
       appliedVersion > 0 && appliedVersion < DIMENSION_SCHEMA_VERSION,
   });
 
+  const backfilledErrorCauseCount =
+    appliedVersion > 0 && appliedVersion < ERROR_CAUSE_SCHEMA_VERSION
+      ? backfillErrorCauseCategories()
+      : 0;
+
   return {
     schemaVersion: SCHEMA_VERSION,
     appliedNewSchema: appliedVersion < SCHEMA_VERSION,
     reassignedLegacyProblemCount: initialization.reassignedProblemCount,
+    backfilledErrorCauseCount,
   };
 }

@@ -23,7 +23,35 @@ import {
   startHostSession,
   type SynchronizationHostSession,
 } from '../feature/synchronization/synchronizationServer';
-import { synchronizeWithHost } from '../feature/synchronization/synchronizationClient';
+import {
+  probeManualHost,
+  synchronizeWithHost,
+} from '../feature/synchronization/synchronizationClient';
+import { parseManualHostAddress } from '../feature/synchronization/manualHost';
+import { takeSynchronizationSnapshot } from '../feature/backup/synchronizationSnapshot';
+
+const MANUAL_PROBE_TIMEOUT_MILLISECONDS = 5000;
+
+/** 写入对端数据前先拍快照；返回 Promise 供同步流程等待，失败时中止同步。 */
+async function snapshotBeforeSynchronization(peerDisplayName: string): Promise<void> {
+  await takeSynchronizationSnapshot(peerDisplayName);
+}
+
+/** mDNS 结果与手动连接的设备合并，同一设备以扫描结果为准（地址更新更及时）。 */
+function mergeServices(
+  discovered: readonly DiscoveredSynchronizationService[],
+  manual: readonly DiscoveredSynchronizationService[],
+): DiscoveredSynchronizationService[] {
+  const seen = new Set(
+    discovered.map(service => service.announcement.deviceIdentifier),
+  );
+  return [
+    ...discovered,
+    ...manual.filter(
+      service => !seen.has(service.announcement.deviceIdentifier),
+    ),
+  ];
+}
 
 const MAXIMUM_EVENT_LINES = 40;
 
@@ -46,6 +74,8 @@ export interface RealtimeSynchronizationState {
     service: DiscoveredSynchronizationService,
     pairingCode?: string,
   ) => Promise<boolean>;
+  /** 按「IP:端口」探测对端，成功后加入设备列表并参与自动同步；返回错误信息或 null。 */
+  connectManually: (input: string) => Promise<string | null>;
 }
 
 export interface UseRealtimeSynchronizationOptions {
@@ -83,6 +113,8 @@ export function useRealtimeSynchronization({
   const [pairingVersion, setPairingVersion] = useState(0);
 
   const servicesRef = useRef<DiscoveredSynchronizationService[]>([]);
+  const discoveredRef = useRef<DiscoveredSynchronizationService[]>([]);
+  const manualServicesRef = useRef<DiscoveredSynchronizationService[]>([]);
   const busyRef = useRef(false);
   const hostRef = useRef<SynchronizationHostSession | null>(null);
   const scannerRef = useRef<SynchronizationDiscoveryHandle | null>(null);
@@ -142,6 +174,7 @@ export function useRealtimeSynchronization({
           displayName,
           onEvent: appendEvent,
           signal: controller.signal,
+          beforeApplyingRemoteRecords: snapshotBeforeSynchronization,
         });
         setLastSyncedAt(Date.now());
         setLastError(null);
@@ -203,6 +236,7 @@ export function useRealtimeSynchronization({
     startHostSession({
       displayName: getLocalDeviceDisplayName(),
       onEvent: appendEvent,
+      beforeApplyingRemoteRecords: snapshotBeforeSynchronization,
     })
       .then(started => {
         if (cancelled) {
@@ -240,8 +274,9 @@ export function useRealtimeSynchronization({
     if (!enabled || !isActive) {
       return undefined;
     }
-    servicesRef.current = [];
-    setServices([]);
+    discoveredRef.current = [];
+    servicesRef.current = [...manualServicesRef.current];
+    setServices(servicesRef.current);
     const localDeviceIdentifier = getDeviceIdentifier();
     const scanner = createSynchronizationScanner({
       durationMilliseconds: REALTIME_DISCOVERY_DURATION_MILLISECONDS,
@@ -250,8 +285,9 @@ export function useRealtimeSynchronization({
           service =>
             service.announcement.deviceIdentifier !== localDeviceIdentifier,
         );
-        servicesRef.current = remoteOnly;
-        setServices(remoteOnly);
+        discoveredRef.current = remoteOnly;
+        servicesRef.current = mergeServices(remoteOnly, manualServicesRef.current);
+        setServices(servicesRef.current);
       },
       onError: error => appendEvent(`发现服务出错：${error.message}`),
     });
@@ -292,8 +328,52 @@ export function useRealtimeSynchronization({
       scannerRef.current = null;
       abortRef.current?.abort();
       servicesRef.current = [];
+      discoveredRef.current = [];
     };
   }, [appendEvent, enabled, isActive, runSynchronization]);
+
+  const connectManually = useCallback(
+    async (input: string): Promise<string | null> => {
+      const address = parseManualHostAddress(input);
+      if (address === null) {
+        return '地址格式不对，请输入对端同步页显示的「IP:端口」，例如 192.168.1.23:38517';
+      }
+      const controller = new AbortController();
+      const timer = setTimeout(
+        () => controller.abort(),
+        MANUAL_PROBE_TIMEOUT_MILLISECONDS,
+      );
+      try {
+        appendEvent(`正在连接 ${address.host}:${address.port}…`);
+        const service = await probeManualHost(address, fetch, controller.signal);
+        const deviceIdentifier = service.announcement.deviceIdentifier;
+        manualServicesRef.current = [
+          service,
+          ...manualServicesRef.current.filter(
+            existing => existing.announcement.deviceIdentifier !== deviceIdentifier,
+          ),
+        ];
+        servicesRef.current = mergeServices(
+          discoveredRef.current,
+          manualServicesRef.current,
+        );
+        setServices(servicesRef.current);
+        appendEvent(`已找到 ${service.announcement.displayName || service.host}`);
+        return null;
+      } catch (error) {
+        const message = controller.signal.aborted
+          ? '连接超时：确认两台设备在同一 WiFi，且对端停留在同步页'
+          : error instanceof Error
+            ? error.message
+            : '连接失败';
+        appendEvent(`手动连接失败：${message}`);
+        return message;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    [appendEvent],
+  );
 
   return {
     isHosting,
@@ -311,5 +391,6 @@ export function useRealtimeSynchronization({
     restartHost,
     clearPairings,
     synchronizeNow: runSynchronization,
+    connectManually,
   };
 }

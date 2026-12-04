@@ -12,6 +12,13 @@ import {
   type TabKey,
 } from './navigationStructure';
 
+/** 全屏原图查看器的入参；boundingBox 为 problem_attachment 里的 JSON 原文。 */
+export interface ImageViewerTarget {
+  relativePath: string;
+  boundingBox: string | null;
+  title: string;
+}
+
 /** 二级页与覆盖层路由；主 tab 不进栈，只作为底座。 */
 export type NavigationRoute =
   | { kind: 'synchronization' }
@@ -23,7 +30,10 @@ export type NavigationRoute =
       problemIdentifier: string;
       conversationIdentifier: string | null;
     }
-  | { kind: 'dimension-drawer' };
+  | { kind: 'dimension-drawer' }
+  | { kind: 'image-viewer'; target: ImageViewerTarget }
+  | { kind: 'print-composer'; problemIdentifiers: readonly string[] }
+  | { kind: 'onboarding' };
 
 export interface NavigationState {
   tab: TabKey;
@@ -39,11 +49,14 @@ export const INITIAL_NAVIGATION_STATE: NavigationState = {
 export const EXIT_CONFIRMATION_WINDOW_MS = 2000;
 export const EXIT_CONFIRMATION_MESSAGE = '再按一次返回键退出';
 
-/** 这三类页面会盖住底部导航与摘要条；抽屉只是覆盖层，不影响底下的布局。 */
+/** 这些页面会盖住底部导航与摘要条；抽屉只是覆盖层，不影响底下的布局。 */
 const OVERLAY_ROUTE_KINDS: readonly NavigationRoute['kind'][] = [
   'capture-review',
   'problem-detail',
   'ai-chat',
+  'image-viewer',
+  'print-composer',
+  'onboarding',
 ];
 
 export function topRoute(state: NavigationState): NavigationRoute | null {
@@ -150,6 +163,12 @@ function describeRouteLabel(route: NavigationRoute): string {
       return '局域网同步';
     case 'dimension-drawer':
       return '侧滑抽屉';
+    case 'image-viewer':
+      return '原图';
+    case 'print-composer':
+      return '组卷打印';
+    case 'onboarding':
+      return '新手引导';
   }
 }
 

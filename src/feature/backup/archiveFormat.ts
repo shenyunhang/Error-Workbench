@@ -118,13 +118,14 @@ const SUBJECT_APPEARANCE_COLUMNS: readonly string[] = [
  * schema 1/2 缺 v3 的大题两列；schema 1/2/3 都缺 v4 的学科与学生两列，旧题目
  * 统一归到默认学生、学科留空（未分类），与本机升级时的回填口径一致。
  * schema 1/2/3/4 都缺 v5 的档案外观列，补齐为 null 后由展示层按名称映射兜底；
- * 已经有值的字段不覆盖。
+ * schema 1–5 都缺 v6 的结构化错因、三档自评与附件角色列，补齐为 null，分别
+ * 解释为「未归类」「二档作答」「原图」。已经有值的字段不覆盖。
  */
 export function normalizeLegacyBackupRecords(
   records: readonly SynchronizedRecord[],
   schemaVersion: number,
 ): SynchronizedRecord[] {
-  if (schemaVersion >= 5) {
+  if (schemaVersion >= SCHEMA_VERSION) {
     return [...records];
   }
   return records.map(record => {
@@ -138,6 +139,9 @@ export function normalizeLegacyBackupRecords(
           ['subject_id', null],
           ['student_id', DEFAULT_STUDENT_ID],
         );
+      }
+      if (schemaVersion < 6) {
+        defaults.push(['error_cause_category', null]);
       }
     } else if (
       schemaVersion < 5 &&
@@ -153,6 +157,16 @@ export function normalizeLegacyBackupRecords(
       for (const column of SUBJECT_APPEARANCE_COLUMNS) {
         defaults.push([column, null]);
       }
+    } else if (
+      schemaVersion < 6 &&
+      record.entityName === TABLE_NAMES.reviewAttempt
+    ) {
+      defaults.push(['recall_grade', null]);
+    } else if (
+      schemaVersion < 6 &&
+      record.entityName === TABLE_NAMES.problemAttachment
+    ) {
+      defaults.push(['role', null]);
     }
 
     const missing = defaults.filter(

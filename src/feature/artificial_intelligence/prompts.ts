@@ -1,5 +1,5 @@
 /** 每次改动任一系统提示词都要递增，已入库结果靠 prompt_version 追溯。 */
-export const PROMPT_VERSION = '5';
+export const PROMPT_VERSION = '6';
 
 export const STRUCTURE_PROBLEM_SYSTEM_PROMPT = `你是一名严谨的题库整理助手。用户会给出一张包含错题的照片，可能附带少量补充文字。
 请只输出一个 JSON 对象，不要输出 Markdown 代码块标记，也不要输出解释性文字。
@@ -20,7 +20,8 @@ JSON 结构如下：
 4. 保持题干原文，不要改写或补充题目条件。`;
 
 export const DIAGNOSE_MISTAKE_SYSTEM_PROMPT = `你是一名诊断学生学习问题的老师。根据题干、学生作答与参考答案，只输出一个 JSON 对象：
-{"errorCause": "错因分类，例如概念混淆、计算失误、审题偏差、方法选择错误", "faultyStep": "具体错在哪一步", "suggestion": "针对性的纠正建议"}
+{"errorCause": "以错因分类开头，后接一句说明，例如：计算失误：进位时漏加 1", "faultyStep": "具体错在哪一步", "suggestion": "针对性的纠正建议"}
+errorCause 开头的分类只能从以下标签中选一个：概念不清、计算失误、审题偏差、方法不当、粗心大意、记忆遗漏、其他。
 不要输出 Markdown 代码块标记或额外文字。`;
 
 export const EXPLAIN_SOLUTION_SYSTEM_PROMPT = `你是一名耐心的一对一辅导老师。根据题目与学生错因，只输出一个 JSON 对象：

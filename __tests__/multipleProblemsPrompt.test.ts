@@ -4,9 +4,9 @@ import {
   buildMultipleProblemsUserPrompt,
 } from '../src/feature/artificial_intelligence/prompts';
 
-describe('第五版整页多题识别提示词', () => {
-  it('版本号升到 5，已入库结果可据此追溯', () => {
-    expect(PROMPT_VERSION).toBe('5');
+describe('整页多题识别提示词', () => {
+  it('版本号为 6（第六版限定诊断错因标签），已入库结果可据此追溯', () => {
+    expect(PROMPT_VERSION).toBe('6');
   });
 
   it('系统提示明确最小判分单位、逐格题界与禁止合并', () => {
