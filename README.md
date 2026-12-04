@@ -49,7 +49,7 @@ npm run android
 | 识别范围口径 | 拍照前选择「只收错题」或「整页全部」；第五版提示词以可独立判分的最小单位拆题，表格/田字格/填空按格拆，一个候选题只含一个待答项目 |
 | 合并结果自动拆分 | 云端仍把多个词语用分号或编号合进一道题时，解析层自动拆成独立候选并给出估算题界；校对页还能手动「拆分此候选」（允许按顿号切）、设为大题、指定所属大题 |
 | 大题/小题两级结构 | schema 3 给 `problem` 增加 `parent_problem_id` / `is_group`；云端给出整页标题且有多道小题时自动建立大题，大题不进入复习排程、不计入错题总数与掌握度分布，错题库可切换显示分组，详情页显示所属大题与子题列表 |
-| 学科与学生档案 | schema 4 新增 `student` 档案表并启用既有 `subject` 档案表，`problem` 增加 `subject_id` / `student_id`；设置页「学科与学生」可增删改档案（软删除保留题目归属；默认学生只可改名、不可删除），冷启动幂等写入一个默认学生与九门内置学科 |
+| 学科与学生档案 | schema 4 新增 `student` 档案表并启用既有 `subject` 档案表，`problem` 增加 `subject_id` / `student_id`；schema 5 给两张档案表加 `avatar_emoji` / `avatar_color` / `photo_sha256`（预留照片）与 `icon_emoji` / `icon_color`，可自选 emoji 与配色并随局域网同步；设置页「学科与学生」可增删改档案（软删除保留题目归属；默认学生只可改名、不可删除），冷启动幂等写入一个默认学生与九门内置学科 |
 | 维度筛选与录入归属 | 首页 / 错题库 / 复习 / 统计顶部筛选条可切换当前学生与当前学科（全部 / 具体档案 / 未分配）；录入批次继承当前划分，校对页可整批改归属，详情页可逐题改；当前选择只存本机，档案本体参与局域网同步 |
 | 产品级界面与品牌 | 统一设计令牌与深浅色板、语义状态卡、首页与统计页双套四格指标、知识点/难度/日期正确率进度条、主录入 CTA、五项底部导航、中文应用名与自适应启动图标 |
 | 大模型配置交换 | 设置页 API Key 明文显示并从钥匙串回填；「复制配置到剪贴板」导出含 Key 明文的 JSON，「从剪贴板导入配置」校验格式 / 版本 / HTTPS / 温度后落库 |
@@ -57,15 +57,23 @@ npm run android
 
 ## 学科与学生划分
 
-数据模型在 schema 4：`student` 表（id、name、grade、note）与既有 `subject` 表（id、name、grade、sort_order）都带同步元数据与墓碑，`problem` 增加 `subject_id TEXT` / `student_id TEXT`，两列可空。两张表都登记进 `SYNCHRONIZED_TABLE_NAMES` 与 `entityDefinitions.ts`，`problem` 同步字段加入这两列；`student` 是新增的同步实体。
+数据模型在 schema 5：`student` 表（id、name、grade、note、avatar_emoji、avatar_color、photo_sha256）与 `subject` 表（id、name、grade、sort_order、icon_emoji、icon_color）都带同步元数据与墓碑，`problem` 有可空的 `subject_id TEXT` / `student_id TEXT`。两张表都登记进 `SYNCHRONIZED_TABLE_NAMES` 与 `entityDefinitions.ts`，档案外观列也全部纳入 `fieldColumns`；schema 5 只加列，不改变题目归属，也不触发 `assignLegacyProblems`。
 
-冷启动 `ensureDefaultDimensions()` 幂等写入固定标识：默认学生 `default-student`（显示名「默认学生」），内置九门学科 `default-subject-chinese / mathematics / english / physics / chemistry / biology / history / geography / politics`。固定 id 保证两台设备各自首次启动后同步不会产生重复档案。默认学生是新录入归属的兜底目标，档案管理页隐藏其删除入口，冷启动时若发现它被旧版本软删除也会以更高的 LWW 版本复活；内置学科仍允许删除。仅当从 schema 3 及更早版本升级（`appliedVersion > 0 && appliedVersion < 4`）时，把 `student_id IS NULL` 的旧题一次性归入默认学生，并更新 `updated_at` / `modified_by_device_id` / `version` 且逐题登记变更日志，让这次归属能同步到另一台设备；全新安装不执行回填，学科一律留空由用户指定。
+冷启动 `ensureDefaultDimensions()` 幂等写入固定标识：默认学生 `default-student`（显示名「默认学生」），内置九门学科 `default-subject-chinese / mathematics / english / physics / chemistry / biology / history / geography / politics`。九门学科种子带固定 `iconEmoji` / `iconColor`，默认学生带固定头像 emoji 与配色；升级后已有的档案行外观列保持 `NULL`，由展示层按名称映射兜底，不会在升级瞬间改写用户档案。固定 id 保证两台设备各自首次启动后同步不会产生重复档案。默认学生是新录入归属的兜底目标，档案管理页隐藏其删除入口，冷启动时若发现它被旧版本软删除也会以更高的 LWW 版本复活；内置学科仍允许删除。仅当从 schema 3 及更早版本升级（`appliedVersion > 0 && appliedVersion < 4`）时，把 `student_id IS NULL` 的旧题一次性归入默认学生，并更新 `updated_at` / `modified_by_device_id` / `version` 且逐题登记变更日志，让这次归属能同步到另一台设备；全新安装不执行回填，学科一律留空由用户指定。
 
 筛选口径由 `dimensionFilter.ts` 统一生成：`__all__` 不加条件、具体档案 id 走等值匹配、`__unclassified__` 走 `IS NULL`。`countProblems()`、`countDueReviews()`、`getWorkbenchStatistics()`、`searchProblems()`、`listDueReviewProblems()` 都接受 `DimensionSelection`；涉及 `review_schedule` / `review_attempt` 的查询 `JOIN problem p` 才能按 `p.student_id` / `p.subject_id` 过滤。统计 Dashboard 的 `bySubject` / `byStudent` 来自 `listReviewAttemptDetails()` 的 `LEFT JOIN subject / student`，纯 JS 侧再按当前划分过滤。
 
 当前学生 / 当前学科存 `app_setting` 的 `local_active_student_id` / `local_active_subject_id`，`local_` 前缀由 `isLocalOnlySetting()` 排除，不参与局域网同步：每台设备可以有自己的查看口径，档案本身仍然同步。顶部选择「全部」时新录入不会写入 `__all__`，而是落到 `default-student`，学科留空；校对页整批归属与详情页逐题归属可覆盖。档案被软删除或同步移除后，当前选择自动回落到「全部」。
 
-旧 `.ewbbackup` 兼容：`normalizeLegacyBackupRecords()` 对 schema < 4 的 `problem` 记录补 `subject_id = null` / `student_id = DEFAULT_STUDENT_ID`（schema 1 / 2 同时补 `parent_problem_id = null` / `is_group = 0`），schema 4 原样返回，已带字段不覆盖；校验和仍按归档内记录的 `schemaVersion` 计算。同步协议要求两端 `schemaVersion` 一致，混用 v0.4.2 与 v0.5.0 会被拒绝同步。
+旧 `.ewbbackup` 兼容：`normalizeLegacyBackupRecords()` 对 schema < 4 的 `problem` 记录补 `subject_id = null` / `student_id = DEFAULT_STUDENT_ID`（schema 1 / 2 同时补 `parent_problem_id = null` / `is_group = 0`），对 schema < 5 的 `student` 记录补三个外观列为 `null`、`subject` 记录补两个外观列为 `null`，schema >= 5 原样返回，已带字段不覆盖；校验和仍按归档内记录的 `schemaVersion` 计算。补齐外观列是必需的：`recordStore.writeRecord()` 遇到 `fieldColumns` 缺字段会直接抛错并拒绝该条记录。同步协议要求两端 `schemaVersion` 一致，混用 v0.6.2（schema 4）与 v0.7.0（schema 5）会被能力协商拒绝，两端需一起升级。
+
+## 档案图标与配色
+
+`student.avatar_emoji` / `avatar_color` 与 `subject.icon_emoji` / `icon_color` 是可编辑的业务数据：设置页「学科与学生」的每张卡片显示当前图标与配色，表单里可以填一个 emoji 或单个字符、点选预设 emoji、从固定六色色板挑配色，也能选「自动」把字段清空。九门内置学科首次写入就带固定图标与配色；同一份档案改了名字、出现同名学生，图标都不再跟着变。`photo_sha256` 是同步字段里预留的照片摘要列，当前没有 UI、没有附件读写，也不参与展示；将来启用照片时不必再改一次同步协议。
+
+写入前由 `src/feature/dimensions/dimensionAppearance.ts` 归一化：emoji 去掉首尾空白、最多 8 个 Unicode 码点、拒绝控制字符；颜色只接受 `DIMENSION_COLOR_CHOICES` 里的六个加深语义色（白色前景均满足 WCAG AA 4.5:1），非法值按 `null` 处理。展示层 `resolveStudentAvatar()` / `resolveSubjectIcon()` 优先用字段值，字段为空或同步过来非法值时回退到 `dimensionPresentation.ts` 的按名称映射：学生取首字并按稳定哈希取底色，学科按名称关键词匹配 emoji、其余按哈希取兜底图标；同名档案在两台设备上仍然得到相同的视觉结果。
+
+新列同时进入 `COLUMN_MIGRATIONS`（旧库冷启动 `PRAGMA table_info` + `ALTER TABLE`）与 `entityDefinitions.ts` 的 `fieldColumns`，所以自定义图标会随局域网同步传播；`normalizeLegacyBackupRecords()` 保证旧归档可导入。回归约束见 `__tests__/dimensionAppearance.test.ts`、`__tests__/synchronizationInvariants.test.ts`、`__tests__/archiveFormat.test.ts`。
 
 ## 大模型配置与凭据交换
 
@@ -93,7 +101,7 @@ npm run android
 
 界面令牌集中在 `src/app/theme.ts`（主色 `#6C4CF1`、浅底 `#F1ECFF`；图形填充色成功 `#10B981`、警示 `#EF5350`、暖橙 `#F59E0B`、信息 `#3B82F6`；浅底上的语义文字色是加深版 `#0A7353` / `#C93B3B` / `#A1600A` / `#2159C7`，间距 4/8/12/16/20/28，圆角 8/12/16/20/pill，卡片与浮层两级阴影），`src/app/styles.ts` 保留原有 `applicationStyles` 属性名并 re-export 令牌，`src/app/components.tsx` 提供品牌 Logo、页头、统计卡、语义 pill、提示条、进度条、空状态与快捷入口等组件。
 
-首页为品牌头 + 拍照主 CTA + 四格统计 + 识别范围 + 快捷录入，不再重复展示权限、云端配置、版本更新与本机信息；统计页用四格指标卡（累计作答、累计答对、总正确率、涉及题目）+ 语义色 pill 与进度条展示知识点、难度、学科、学生与最近 14 天的正确率，导出与薄弱点总结保留在同一页。首页 / 错题库 / 复习 / 统计四个主 tab 顶部共用 `DimensionFilterBar`（学生、学科两行横向 chip），录入校对、题目详情、同步、档案管理等 overlay 页不显示；设置页的「学科与学生」入口进入 `DimensionManagementScreen`，该页底部仍高亮「设置」。底部导航五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步入口收进设置页；设置页承载明文 API Key、剪贴板配置交换、GitHub 自更新与权限中心（只列「已开启 / 需要开启」）。`docs/ui-preview.html` 是七屏静态预览（首页、错题库、统计、校对、学科与学生档案、设置与更新、局域网同步）与色板，直接用浏览器打开即可查看，不需要编译 App。
+首页为品牌头 + 拍照主 CTA + 四格统计 + 识别范围 + 快捷录入，不再重复展示权限、云端配置、版本更新与本机信息；统计页用四格指标卡（累计作答、累计答对、总正确率、涉及题目）+ 语义色 pill 与进度条展示知识点、难度、学科、学生与最近 14 天的正确率，导出与薄弱点总结保留在同一页。首页 / 错题库 / 复习 / 统计四个主 tab 顶部共用 `DimensionFilterBar`（学生、学科两行横向 chip，标题左侧的 ☰ 打开学科与学生抽屉），录入校对、题目详情、同步、档案管理等 overlay 页不显示；设置页的「学科与学生」入口进入 `DimensionManagementScreen`，该页底部仍高亮「设置」。底部导航五项（首页 / 错题库 / 复习 / 统计 / 设置），局域网同步入口收进设置页；设置页承载明文 API Key、剪贴板配置交换、GitHub 自更新与权限中心（只列「已开启 / 需要开启」）。`docs/ui-preview.html` 是九屏静态预览（首页、错题库、统计、校对、学科与学生档案、设置与更新、局域网同步、学科与学生抽屉、档案图标与配色）与色板，直接用浏览器打开即可查看，不需要编译 App。
 
 Android 15+ 强制 edge-to-edge，内容默认画到状态栏下面。根布局用 `react-native-safe-area-context` 的 `SafeAreaProvider` + `SafeAreaView` 处理上下左右 inset（顶部避开状态栏、底部避开系统手势条），`StatusBar` 的图标配色跟随系统深浅色；诊断页不依赖这个原生组件，用 `react-native` 自带的 `StatusBar.currentHeight` 做纯 JS 顶部留白。`react-native` 内置的 `SafeAreaView` 在 Android 上只是普通 `View`，不能替代。
 
@@ -108,6 +116,14 @@ Android 15+ 强制 edge-to-edge，内容默认画到状态栏下面。根布局�
 | 应用名与主题色 | `android/app/src/main/res/values/strings.xml`（错题工作台）、`colors.xml`、`styles.xml` |
 
 App 内的 `BrandLogo` 用纯 View 按尺寸绘制，不引用图片资源。品牌形状在生成脚本/SVG、adaptive icon 的 vector path、`BrandLogo` 三处手工维护，改形状时三处需同步。
+
+## 学科与学生抽屉
+
+四个主 tab 的筛选条左侧有 ☰ 按钮，打开 `src/app/DimensionDrawer.tsx` 的侧滑抽屉：遮罩压暗后面的页面，抽屉是固定深蓝品牌面（`DRAWER_COLORS`，不随明暗主题变化），点遮罩、右上角 ✕ 或 Android 返回键关闭。上半部是「家庭成员切换」，每个学生一行圆形头像 + `姓名 · 年级`，当前学生整行浅紫底 + 紫色描边 + 右侧勾选；下半部是学科列表，每行一个带配色的 emoji 图标，当前学科整行紫色圆角高亮，末尾 `＋ 新增科目` 跳到已有的「档案划分」页，不在抽屉里再做一套增删改。
+
+头像与学科图标优先读 `student` / `subject` 上的 emoji 与配色字段，字段为空或值非法时才由 `src/feature/dimensions/dimensionPresentation.ts` 按名称推导：学生取名称首字并按稳定哈希从六色色板取底色，九门内置学科与科学、音乐、美术、体育、信息技术等常见名称有固定 emoji，改名后含关键词仍沿用原图标，其余自定义学科按哈希取兜底图标。字段优先的解析在 `dimensionAppearance.ts`，会随局域网同步与备份一起走；白色首字与所有头像底色都通过 WCAG AA 4.5:1 对比度回归。
+
+抽屉只列真实档案做快速切换，点一行即切换当前学生 / 学科并收起抽屉。「全部学生 / 全部学科 / 未分类 / 未分配」仍由主 tab 筛选条负责：当前值是这些特殊项时抽屉不会有行高亮，而是显示一行「当前：…」提示，避免两处各维护一套筛选状态。底部状态按配对与最近同步时间显示 `已同步` / `待首次同步` / `仅本机` 加 `共 N 道错题`，没有配对设备时不会谎报已同步。
 
 ## 拍照录入与云端模型配置
 
@@ -161,7 +177,7 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 - 发版 tag 必须打在 main 的最新提交上；品牌形状改动后先跑 `python scripts/generate_brand_assets.py` 重新生成全部图标，再提交、打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，`/releases/latest` 只认非 draft / 非 prerelease 的 Release，发布途中查询可能读到旧结果，等资产上传完成再验。
 - Android 15+ / `targetSdk 36` 强制 edge-to-edge，`android:statusBarColor` 与 `setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留状态栏空间；状态栏区域背景由根容器绘制，图标颜色由 `StatusBar barStyle` 设置。安全区失效时表现为品牌头被状态栏图标压住，回归约束见 `__tests__/safeAreaLayout.test.ts`。
 - `react-native-quick-crypto` 的 base64 依赖由 `src/platform/base64.ts` 纯 JS 实现替代（Metro 与 Jest 同步重定向），加密仍走 Nitro 原生模块；大附件 base64 转换会比 C++ 实现慢。
-- 数据库当前是 schema 4。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，`index_problem_parent` / `index_problem_subject` / `index_problem_student` 三个依赖新列的索引在迁移之后才创建；升级安装不需要导数据，旧题一次性归入默认学生。同步协议要求两端 `schemaVersion` 与 `protocolVersion` 一致（当前协议 v2），混用不同版本 App 会被拒绝同步，请把两端都升级。schema 1 / 2 / 3 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前给旧 `problem` 记录补上 v3 / v4 四列默认值。
+- 数据库当前是 schema 5。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列；schema 5 给 `student` 增加 `avatar_emoji` / `avatar_color` / `photo_sha256`、给 `subject` 增加 `icon_emoji` / `icon_color`。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，`index_problem_parent` / `index_problem_subject` / `index_problem_student` 三个依赖新列的索引在迁移之后才创建；升级安装不需要导数据，仅从 schema 3 及更早版本升级时把旧题一次性归入默认学生，schema 4 → 5 不回填题目。同步协议要求两端 `schemaVersion` 与 `protocolVersion` 一致（当前协议 v2），混用 v0.6.2 与 v0.7.0 会被拒绝同步，请把两端都升级。schema 1 / 2 / 3 / 4 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前给旧 `problem` 记录补 v3 / v4 列、给旧 `student` / `subject` 记录补 v5 外观列。
 
 - 云端题界与自动拆分的等分题界都是估算值，不是版面还原；倾斜拍摄时偏差更明显，需在校对页用「重画题界」拖一次，或按 0.01 步长微调。整页格子的真实位置仍需真机实拍校准。
 - AI 流式对话依赖 RN 的 `XMLHttpRequest` 增量事件。若服务既不返回 SSE 也不返回 OpenAI 兼容 JSON，会报「云端返回内容为空」；停止生成时已生成的部分会作为一条助手消息写入历史。

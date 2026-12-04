@@ -2,11 +2,13 @@
  * v2 新增 variation_attempt / ai_conversation / ai_conversation_message。
  * v3 给 problem 增加 parent_problem_id / is_group，支持「大题 → 小题」两级结构。
  * v4 新增 student 档案表，并给 problem 增加 subject_id / student_id，支持学科与学生划分。
+ * v5 给 student 增加 avatar_emoji / avatar_color 与预留的 photo_sha256，给 subject
+ *    增加 icon_emoji / icon_color，让头像与学科图标成为可编辑、可同步的业务数据。
  *
  * 新建表靠 CREATE TABLE IF NOT EXISTS；给已存在的表加列必须走 ALTER，
  * 由 openDatabaseClient() 在每次冷启动时按 PRAGMA table_info 判断后执行。
  */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const TABLE_NAMES = {
   student: 'student',
@@ -54,7 +56,7 @@ export interface ColumnMigration {
   addColumnStatement: string;
 }
 
-/** v3、v4 起的新列；旧库靠这组语句补齐，新库已由 CREATE TABLE 直接带上。 */
+/** v3、v4、v5 起的新列；旧库靠这组语句补齐，新库已由 CREATE TABLE 直接带上。 */
 export const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
   {
     tableName: TABLE_NAMES.problem,
@@ -77,6 +79,31 @@ export const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
     columnName: 'student_id',
     addColumnStatement: 'ALTER TABLE problem ADD COLUMN student_id TEXT',
   },
+  {
+    tableName: TABLE_NAMES.student,
+    columnName: 'avatar_emoji',
+    addColumnStatement: 'ALTER TABLE student ADD COLUMN avatar_emoji TEXT',
+  },
+  {
+    tableName: TABLE_NAMES.student,
+    columnName: 'avatar_color',
+    addColumnStatement: 'ALTER TABLE student ADD COLUMN avatar_color TEXT',
+  },
+  {
+    tableName: TABLE_NAMES.student,
+    columnName: 'photo_sha256',
+    addColumnStatement: 'ALTER TABLE student ADD COLUMN photo_sha256 TEXT',
+  },
+  {
+    tableName: TABLE_NAMES.subject,
+    columnName: 'icon_emoji',
+    addColumnStatement: 'ALTER TABLE subject ADD COLUMN icon_emoji TEXT',
+  },
+  {
+    tableName: TABLE_NAMES.subject,
+    columnName: 'icon_color',
+    addColumnStatement: 'ALTER TABLE subject ADD COLUMN icon_color TEXT',
+  },
 ];
 
 /**
@@ -95,6 +122,9 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
     name TEXT NOT NULL,
     grade TEXT,
     note TEXT,
+    avatar_emoji TEXT,
+    avatar_color TEXT,
+    photo_sha256 TEXT,
     updated_at INTEGER NOT NULL,
     modified_by_device_id TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,
@@ -105,6 +135,8 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
     name TEXT NOT NULL,
     grade TEXT,
     sort_order INTEGER NOT NULL DEFAULT 0,
+    icon_emoji TEXT,
+    icon_color TEXT,
     updated_at INTEGER NOT NULL,
     modified_by_device_id TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,

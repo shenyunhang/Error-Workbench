@@ -1,5 +1,6 @@
+/* eslint-disable react-native/no-inline-styles -- 筛选条与菜单按钮随主题色动态着色。 */
 import React from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import {
   ALL_DIMENSIONS_SELECTION,
   UNCLASSIFIED_DIMENSION_SELECTION,
@@ -9,7 +10,7 @@ import {
 import { Card, ChoiceChip, usePalette } from './components';
 import { useDimensions } from './DimensionContext';
 import { applicationStyles } from './styles';
-import { FONT_SIZE, SPACING } from './theme';
+import { FONT_SIZE, RADIUS, SPACING } from './theme';
 
 interface DimensionChoice {
   identifier: string;
@@ -56,11 +57,14 @@ function DimensionChipRow({
 /**
  * 主 tab 顶部的统一筛选条：切换当前学生与当前学科。学生决定数据隔离范围，
  * 学科决定筛选范围；两者都支持「全部」和「未分类 / 未分配」。
+ * 左侧菜单按钮打开侧滑抽屉，抽屉只列真实档案做快速切换，特殊筛选值仍留在本条里。
  */
 export function DimensionFilterBar({
   isDarkMode,
+  onOpenDimensionDrawer,
 }: {
   isDarkMode: boolean;
+  onOpenDimensionDrawer: () => void;
 }): React.ReactElement {
   const {
     students,
@@ -102,13 +106,34 @@ export function DimensionFilterBar({
         marginBottom: SPACING.medium,
       }}>
       <Card isDarkMode={isDarkMode} compact>
-        <Text
-          style={[
-            applicationStyles.sectionTitle,
-            { color: palette.text, fontSize: FONT_SIZE.label },
-          ]}>
-          当前划分
-        </Text>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: SPACING.small,
+          }}>
+          <TouchableOpacity
+            onPress={onOpenDimensionDrawer}
+            activeOpacity={0.8}
+            accessibilityLabel="打开学科与学生抽屉"
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: RADIUS.small,
+              backgroundColor: palette.primarySoft,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}>
+            <Text style={{ color: palette.primary, fontSize: 16 }}>☰</Text>
+          </TouchableOpacity>
+          <Text
+            style={[
+              applicationStyles.sectionTitle,
+              { color: palette.text, fontSize: FONT_SIZE.label, flex: 1 },
+            ]}>
+            当前划分
+          </Text>
+        </View>
         <DimensionChipRow
           title="学生"
           choices={studentChoices}

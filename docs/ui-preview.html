@@ -166,6 +166,58 @@
   .tab.on { color: var(--violet); }
   .tab.on .ti { background: var(--violet-soft); }
 
+  /* 08 / 学科与学生侧滑抽屉：固定深色品牌面，遮罩压暗后面的页面 */
+  .drawer-phone { position: relative; }
+  .drawer-backdrop { position: absolute; top: 30px; left: 0; right: 0; bottom: 0;
+    background: rgba(8,7,20,.55); }
+  .drawer-panel { position: absolute; top: 30px; bottom: 0; left: 0; width: 80%;
+    background: #1A1838; padding: 16px 14px 12px; display: flex; flex-direction: column;
+    box-shadow: 8px 0 24px rgba(8,7,20,.35); }
+  .drawer-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+  .drawer-mark { width: 38px; height: 38px; border-radius: 11px; background: var(--violet);
+    color: white; font-size: 18px; display: flex; align-items: center; justify-content: center; }
+  .drawer-head .t { font-size: 13px; font-weight: 800; color: #F5F3FF; }
+  .drawer-head .s { font-size: 10px; color: #AFA9D0; margin-top: 2px; }
+  .drawer-close { margin-left: auto; width: 28px; height: 28px; border-radius: 14px;
+    background: #26234B; color: #AFA9D0; font-size: 13px; display: flex;
+    align-items: center; justify-content: center; }
+  .drawer-scroll { flex: 1; overflow-y: auto; scrollbar-width: none; }
+  .drawer-scroll::-webkit-scrollbar { display: none; }
+  .drawer-label { font-size: 10px; font-weight: 700; color: #8B85AE; margin: 10px 0 6px 2px; }
+  .drawer-hint { font-size: 9px; color: #8B85AE; margin: 0 0 6px 2px; }
+  .drawer-student { display: flex; align-items: center; gap: 10px; min-height: 48px;
+    border-radius: 12px; padding: 7px 10px; margin-bottom: 4px; }
+  .drawer-student.on { background: #322C63; border: 1px solid #8B6DFF; }
+  .drawer-avatar { width: 32px; height: 32px; border-radius: 16px; color: white;
+    font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+  .drawer-student .txt { flex: 1; font-size: 12px; font-weight: 600; color: #F5F3FF; }
+  .drawer-check { width: 18px; height: 18px; border-radius: 9px; background: #5B48D6;
+    color: white; font-size: 10px; display: flex; align-items: center; justify-content: center; }
+  .drawer-subject { display: flex; align-items: center; gap: 10px; min-height: 40px;
+    border-radius: 12px; padding: 0 10px; margin-bottom: 2px; font-size: 12px; color: #AFA9D0; }
+  .drawer-subject.on { background: #5B48D6; color: #FFFFFF; font-weight: 700; }
+  .drawer-subject .ico { width: 24px; height: 24px; border-radius: 8px; flex: 0 0 auto;
+    text-align: center; line-height: 24px; font-size: 14px; background: #322C63; }
+  .drawer-add { display: flex; align-items: center; gap: 10px; min-height: 40px;
+    padding: 0 10px; font-size: 12px; color: #AFA9D0; }
+  .drawer-add .ico { width: 24px; text-align: center; font-size: 16px; }
+  .drawer-foot { border-top: 1px solid #3A3563; padding-top: 10px; margin-top: 8px; }
+  .drawer-foot .dot { width: 7px; height: 7px; border-radius: 4px; background: #4ADE9F;
+    display: inline-block; margin-right: 7px; }
+  .drawer-foot .l1 { font-size: 10px; color: #AFA9D0; }
+  .drawer-foot .l2 { font-size: 10px; color: #8B85AE; margin-top: 3px; }
+
+  .appearance-badge { width: 32px; height: 32px; border-radius: 16px; color: #FFFFFF;
+    font-size: 16px; font-weight: 700; display: flex; flex: 0 0 auto;
+    align-items: center; justify-content: center; }
+  .appearance-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+  .appearance-row .muted { margin: 0; }
+  .color-dot { width: 26px; height: 26px; border-radius: 13px; flex: 0 0 auto;
+    display: flex; align-items: center; justify-content: center;
+    color: #FFFFFF; font-size: 11px; font-weight: 700; }
+  .color-dot.on { outline: 2px solid #6C4CF1; outline-offset: 2px; }
+  .chip.tiny { padding: 4px 9px; font-size: 13px; }
+
   .form-label { font-size: 10px; color: var(--slate); font-weight: 600; margin: 10px 0 5px; }
   .form-input { border: 1px solid var(--border); background: #FAFAFE; border-radius: 11px;
     padding: 10px; font-size: 11px; color: var(--ink); }
@@ -536,10 +588,10 @@
           <div class="banner">导出内容是包含 API Key 明文的 JSON；剪贴板由所有应用共享，用完建议复制其它内容覆盖。</div>
           <div class="section"><span class="bar"></span>GitHub 自更新</div>
           <div class="card">
-            <div class="row"><span class="muted">发现 0.6.2（v0.6.2）</span><span class="pill mint">有新版</span></div>
+            <div class="row"><span class="muted">发现 0.7.0（v0.7.0）</span><span class="pill mint">有新版</span></div>
             <div class="row"><span class="muted">下载方式</span><span class="muted">系统下载器 · 后台继续</span></div>
             <div class="btn outline">立即检查 GitHub 最新版本</div>
-            <div class="btn primary" style="margin-top:8px">后台下载并安装 0.6.2</div>
+            <div class="btn primary" style="margin-top:8px">后台下载并安装 0.7.0</div>
             <div class="btn outline" style="margin-top:8px">跳过此版本</div>
           </div>
           <div class="card note">◇ 下载交给系统下载器，退出 App 或锁屏也会继续；回来自动校验 SHA-256 并唤起安装器，不需要后台常驻服务或额外权限。</div>
@@ -594,10 +646,133 @@
         </div>
       </div>
     </div>
+    <!-- 学科与学生侧滑抽屉 -->
+    <div class="phone-wrap">
+      <p class="phone-label">08 / 学科与学生抽屉</p>
+      <div class="phone drawer-phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="page-header"><span class="bar"></span><span class="name">首页工作台</span></div>
+          <div class="card" style="padding:10px">
+            <div class="strong">当前划分</div>
+            <div class="muted">☰ 菜单按钮打开抽屉；筛选条仍负责「全部 / 未分类」</div>
+          </div>
+          <div class="stats">
+            <div class="stat violet"><div class="top"><span class="ico">▤</span>累计错题</div><div class="value">26</div></div>
+            <div class="stat coral"><div class="top"><span class="ico">◎</span>今日待练</div><div class="value">8</div></div>
+          </div>
+        </div>
+        <div class="tabbar">
+          <div class="tab on"><div class="ti">⌂</div>首页</div>
+          <div class="tab"><div class="ti">▤</div>错题库</div>
+          <div class="tab"><div class="ti">↻</div>复习</div>
+          <div class="tab"><div class="ti">▥</div>统计</div>
+          <div class="tab"><div class="ti">⚙</div>设置</div>
+        </div>
+        <div class="drawer-backdrop"></div>
+        <div class="drawer-panel">
+          <div class="drawer-head">
+            <div class="drawer-mark">▤</div>
+            <div><div class="t">错题工作台</div><div class="s">我的学习</div></div>
+            <div class="drawer-close">✕</div>
+          </div>
+          <div class="drawer-scroll">
+            <div class="drawer-label">家庭成员切换</div>
+            <div class="drawer-student on">
+              <div class="drawer-avatar" style="background:#5533D8">小</div>
+              <div class="txt">小满 · 五年级</div>
+              <div class="drawer-check">✓</div>
+            </div>
+            <div class="drawer-student">
+              <div class="drawer-avatar" style="background:#C93B3B">🐱</div>
+              <div class="txt">小禾 · 二年级</div>
+            </div>
+            <div class="drawer-label">学科</div>
+            <div class="drawer-subject on"><span class="ico" style="background:#5533D8">📖</span>语文</div>
+            <div class="drawer-subject"><span class="ico" style="background:#2159C7">📐</span>数学</div>
+            <div class="drawer-subject"><span class="ico" style="background:#0A7353">🔤</span>英语</div>
+            <div class="drawer-subject"><span class="ico" style="background:#6B6885">🧬</span>生物</div>
+            <div class="drawer-subject"><span class="ico" style="background:#2159C7">📍</span>地理</div>
+            <div class="drawer-subject"><span class="ico" style="background:#A1600A">🧲</span>物理</div>
+            <div class="drawer-subject"><span class="ico" style="background:#0A7353">✒️</span>政治</div>
+            <div class="drawer-subject"><span class="ico" style="background:#5533D8">📜</span>历史</div>
+            <div class="drawer-subject"><span class="ico" style="background:#C93B3B">⚗️</span>化学</div>
+            <div class="drawer-add"><span class="ico">＋</span>新增科目</div>
+          </div>
+          <div class="drawer-foot">
+            <div class="l1"><span class="dot"></span>已同步</div>
+            <div class="l2">共 26 道错题</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 档案图标与配色 -->
+    <div class="phone-wrap">
+      <p class="phone-label">09 / 档案图标与配色</p>
+      <div class="phone">
+        <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
+        <div class="screen">
+          <div class="btn outline">返回设置</div>
+          <div class="page-header"><span class="bar"></span><span class="name">档案划分</span></div>
+          <div class="tag muted" style="display:block;margin:-10px 0 12px">学生档案 · 学科档案</div>
+          <div class="section"><span class="bar"></span>学生档案</div>
+          <div class="card" style="padding:10px">
+            <div class="appearance-row">
+              <div class="appearance-badge" style="background:#5533D8">小</div>
+              <div class="strong" style="margin:0">小满</div>
+            </div>
+            <div class="row"><span class="muted">头像 / 配色</span><span class="muted">按名称自动</span></div>
+            <div class="row"><span class="muted">题目数</span><span class="muted">26</span></div>
+            <div class="chips" style="margin-top:6px"><span class="chip">编辑</span><span class="chip">删除</span></div>
+          </div>
+          <div class="card" style="padding:10px">
+            <div class="appearance-row">
+              <div class="appearance-badge" style="background:#C93B3B">🐱</div>
+              <div class="strong" style="margin:0">小禾</div>
+            </div>
+            <div class="row"><span class="muted">头像 / 配色</span><span class="muted">🐱 · #C93B3B</span></div>
+            <div class="chips" style="margin-top:6px"><span class="chip active">编辑</span><span class="chip">删除</span></div>
+          </div>
+          <div class="card" style="padding:10px">
+            <div class="form-label">修改名称</div>
+            <div class="search" style="margin:0">小禾</div>
+            <div class="appearance-row">
+              <div class="appearance-badge" style="background:#C93B3B">🐱</div>
+              <span class="muted">当前预览</span>
+            </div>
+            <div class="form-label">头像（emoji 或单个字符，留空按名称自动）</div>
+            <div class="search" style="margin:0">🐱</div>
+            <div class="chips" style="margin-top:8px">
+              <span class="chip">自动</span><span class="chip">📖</span><span class="chip">📐</span>
+              <span class="chip">🎒</span><span class="chip active">🐱</span><span class="chip">⭐</span>
+            </div>
+            <div class="form-label">配色</div>
+            <div class="chips" style="align-items:center">
+              <span class="chip">自动</span>
+              <span class="color-dot" style="background:#5533D8"></span>
+              <span class="color-dot" style="background:#0A7353"></span>
+              <span class="color-dot" style="background:#A1600A"></span>
+              <span class="color-dot" style="background:#2159C7"></span>
+              <span class="color-dot on" style="background:#C93B3B">✓</span>
+              <span class="color-dot" style="background:#6B6885"></span>
+            </div>
+            <div class="btn primary" style="margin-top:12px">保存修改</div>
+          </div>
+        </div>
+        <div class="tabbar">
+          <div class="tab"><div class="ti">⌂</div>首页</div>
+          <div class="tab"><div class="ti">▤</div>错题库</div>
+          <div class="tab"><div class="ti">↻</div>复习</div>
+          <div class="tab"><div class="ti">▥</div>统计</div>
+          <div class="tab on"><div class="ti">⚙</div>设置</div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <p class="footer">
-    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。
+    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。第八屏是侧滑抽屉：固定深色品牌面，学生头像与学科图标优先读数据库字段、为空时按名称推导；抽屉只列真实档案做快速切换，「全部 / 未分类 / 未分配」仍由主 tab 筛选条负责，底部状态按配对与最近同步时间显示「已同步 / 待首次同步 / 仅本机」。第九屏是档案页的图标与配色选择：可填 emoji 或单个字符、点选预设、从固定六色色板挑配色，选「自动」清空字段回到按名称映射；这些字段随局域网同步与备份一起走。
   </p>
 </div>
 </body>

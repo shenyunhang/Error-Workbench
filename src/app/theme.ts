@@ -134,6 +134,27 @@ export function resolvePalette(isDarkMode: boolean): ApplicationPalette {
   return isDarkMode ? DARK_PALETTE : LIGHT_PALETTE;
 }
 
+/**
+ * 侧滑抽屉是固定的深色品牌面，不跟随明暗主题切换：家庭成员切换与学科抽屉
+ * 在两套主题下都保持同一套深蓝底 + 紫色选中态，遮罩压暗后面的页面。
+ * 文字色与底色的对比度由 __tests__/designSystem.test.ts 锁住。
+ */
+export const DRAWER_COLORS = {
+  background: '#1A1838',
+  backgroundElevated: '#26234B',
+  selectedStudent: '#322C63',
+  selectedStudentBorder: '#8B6DFF',
+  selectedSubject: '#5B48D6',
+  text: '#F5F3FF',
+  textSubtle: '#AFA9D0',
+  muted: '#8B85AE',
+  border: '#3A3563',
+  accent: '#4ADE9F',
+  caution: '#FBC66A',
+  backdrop: 'rgba(8, 7, 20, 0.55)',
+  white: '#FFFFFF',
+} as const;
+
 /** 卡片与浮层的通用阴影；Android 主要依赖 elevation。 */
 export const CARD_SHADOW = {
   shadowColor: '#2B2352',

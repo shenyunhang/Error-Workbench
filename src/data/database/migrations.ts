@@ -13,7 +13,11 @@ interface SchemaVersionRow extends Record<string, unknown> {
   version: number | null;
 }
 
-/** 引入学生维度的 schema 版本；从更低版本升级时把旧题目归到默认学生。 */
+/**
+ * 引入学生维度的 schema 版本；从更低版本升级时把旧题目归到默认学生。
+ * schema 5 只给 student / subject 加外观列，不涉及题目归属，因此阈值保持 4：
+ * 从 schema 4 升到 5 时 appliedNewSchema 为 true，但 assignLegacyProblems 为 false。
+ */
 const DIMENSION_SCHEMA_VERSION = 4;
 
 export function initializeDatabase(): DatabaseInitializationResult {

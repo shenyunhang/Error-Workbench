@@ -1,7 +1,10 @@
 import { createHash } from 'react-native-quick-crypto';
 import { SCHEMA_VERSION, TABLE_NAMES } from '../../data/database/schema';
 import { DEFAULT_STUDENT_ID } from '../dimensions/dimensionConstants';
-import type { SynchronizedRecord } from '../synchronization/protocol';
+import type {
+  SynchronizedFieldValue,
+  SynchronizedRecord,
+} from '../synchronization/protocol';
 
 export const BACKUP_FORMAT_NAME = 'error-workbench-backup';
 export const BACKUP_FORMAT_VERSION = 1;
@@ -97,39 +100,70 @@ export function parseBackupArchive(raw: string): BackupArchive | null {
   return { ...body, checksum: candidate.checksum };
 }
 
+const STUDENT_APPEARANCE_COLUMNS: readonly string[] = [
+  'avatar_emoji',
+  'avatar_color',
+  'photo_sha256',
+];
+const SUBJECT_APPEARANCE_COLUMNS: readonly string[] = [
+  'icon_emoji',
+  'icon_color',
+];
+
 /**
- * 旧归档的 problem 记录缺少后加的列，直接交给 applyIncomingRecords() 会因字段
- * 缺失被拒绝。这里在校验和通过之后补齐默认值；返回的记录副本不写回归档，
- * 原始 checksum 仍然有效。
+ * 旧归档缺少后加的列，直接交给 applyIncomingRecords() 会因 writeRecord() 报
+ * 「缺少字段」被拒绝。这里在校验和通过之后补齐默认值；返回的记录副本不写回
+ * 归档，原始 checksum 仍然有效。未涉及的实体保持原对象不变。
  *
- * schema 1/2 缺 v3 的大题两列；schema 1/2/3 都缺 v4 的学科与学生两列。
- * 旧题目统一归到默认学生、学科留空（未分类），与本机升级时的回填口径一致。
+ * schema 1/2 缺 v3 的大题两列；schema 1/2/3 都缺 v4 的学科与学生两列，旧题目
+ * 统一归到默认学生、学科留空（未分类），与本机升级时的回填口径一致。
+ * schema 1/2/3/4 都缺 v5 的档案外观列，补齐为 null 后由展示层按名称映射兜底；
+ * 已经有值的字段不覆盖。
  */
 export function normalizeLegacyBackupRecords(
   records: readonly SynchronizedRecord[],
   schemaVersion: number,
 ): SynchronizedRecord[] {
-  if (schemaVersion >= 4) {
+  if (schemaVersion >= 5) {
     return [...records];
   }
   return records.map(record => {
-    if (record.entityName !== TABLE_NAMES.problem) {
+    const defaults: Array<[string, SynchronizedFieldValue]> = [];
+    if (record.entityName === TABLE_NAMES.problem) {
+      if (schemaVersion < 3) {
+        defaults.push(['parent_problem_id', null], ['is_group', 0]);
+      }
+      if (schemaVersion < 4) {
+        defaults.push(
+          ['subject_id', null],
+          ['student_id', DEFAULT_STUDENT_ID],
+        );
+      }
+    } else if (
+      schemaVersion < 5 &&
+      record.entityName === TABLE_NAMES.student
+    ) {
+      for (const column of STUDENT_APPEARANCE_COLUMNS) {
+        defaults.push([column, null]);
+      }
+    } else if (
+      schemaVersion < 5 &&
+      record.entityName === TABLE_NAMES.subject
+    ) {
+      for (const column of SUBJECT_APPEARANCE_COLUMNS) {
+        defaults.push([column, null]);
+      }
+    }
+
+    const missing = defaults.filter(
+      ([column]) => record.fields[column] === undefined,
+    );
+    if (missing.length === 0) {
       return record;
     }
     const fields = { ...record.fields };
-    if (schemaVersion < 3) {
-      if (fields.parent_problem_id === undefined) {
-        fields.parent_problem_id = null;
-      }
-      if (fields.is_group === undefined) {
-        fields.is_group = 0;
-      }
-    }
-    if (fields.subject_id === undefined) {
-      fields.subject_id = null;
-    }
-    if (fields.student_id === undefined) {
-      fields.student_id = DEFAULT_STUDENT_ID;
+    for (const [column, value] of missing) {
+      fields[column] = value;
     }
     return { ...record, fields };
   });

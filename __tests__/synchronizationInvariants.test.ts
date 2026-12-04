@@ -124,23 +124,70 @@ describe('同步实体定义', () => {
       'name',
       'grade',
       'note',
+      'avatar_emoji',
+      'avatar_color',
+      'photo_sha256',
     ]);
     expect(isAppendOnly('student')).toBe(false);
   });
+
+  test('schema 5 的档案外观列全部纳入同步字段', () => {
+    const student = getEntityDefinition('student');
+    const subject = getEntityDefinition('subject');
+    for (const column of ['avatar_emoji', 'avatar_color', 'photo_sha256']) {
+      expect(student.fieldColumns).toContain(column);
+    }
+    for (const column of ['icon_emoji', 'icon_color']) {
+      expect(subject.fieldColumns).toContain(column);
+    }
+    expect(subject.fieldColumns).toEqual([
+      'id',
+      'name',
+      'grade',
+      'sort_order',
+      'icon_emoji',
+      'icon_color',
+    ]);
+  });
 });
 
-describe('schema 4 列迁移', () => {
-  test('版本号为 4，v3 与 v4 新列都有对应的 ALTER 语句', () => {
-    expect(SCHEMA_VERSION).toBe(4);
+describe('schema 5 列迁移', () => {
+  test('版本号为 5，v3/v4/v5 新列都有对应的 ALTER 语句', () => {
+    expect(SCHEMA_VERSION).toBe(5);
     expect(COLUMN_MIGRATIONS.map(migration => migration.columnName)).toEqual([
       'parent_problem_id',
       'is_group',
       'subject_id',
       'student_id',
+      'avatar_emoji',
+      'avatar_color',
+      'photo_sha256',
+      'icon_emoji',
+      'icon_color',
     ]);
     for (const migration of COLUMN_MIGRATIONS) {
-      expect(migration.addColumnStatement).toContain(migration.columnName);
-      expect(migration.tableName).toBe('problem');
+      expect(migration.addColumnStatement).toBe(
+        `ALTER TABLE ${migration.tableName} ADD COLUMN ${migration.columnName}` +
+          (migration.columnName === 'is_group'
+            ? ' INTEGER NOT NULL DEFAULT 0'
+            : ' TEXT'),
+      );
+    }
+  });
+
+  test('schema 5 的档案外观列在新建表与旧库迁移里都存在', () => {
+    const schemaSql = CREATE_TABLE_STATEMENTS.join('\n');
+    for (const column of [
+      'avatar_emoji',
+      'avatar_color',
+      'photo_sha256',
+      'icon_emoji',
+      'icon_color',
+    ]) {
+      expect(schemaSql).toContain(column);
+      expect(
+        COLUMN_MIGRATIONS.some(migration => migration.columnName === column),
+      ).toBe(true);
     }
   });
 

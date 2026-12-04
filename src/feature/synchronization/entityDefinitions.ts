@@ -22,12 +22,29 @@ export const SYNCHRONIZED_ENTITY_DEFINITIONS: readonly SynchronizedEntityDefinit
     {
       entityName: TABLE_NAMES.student,
       identifierColumns: ['id'],
-      fieldColumns: ['id', 'name', 'grade', 'note'],
+      // photo_sha256 是 schema 5 预留列：当前没有 UI 与文件读写，但先纳入同步
+      // 字段，避免将来启用照片时再改一次协议与 schemaVersion。
+      fieldColumns: [
+        'id',
+        'name',
+        'grade',
+        'note',
+        'avatar_emoji',
+        'avatar_color',
+        'photo_sha256',
+      ],
     },
     {
       entityName: TABLE_NAMES.subject,
       identifierColumns: ['id'],
-      fieldColumns: ['id', 'name', 'grade', 'sort_order'],
+      fieldColumns: [
+        'id',
+        'name',
+        'grade',
+        'sort_order',
+        'icon_emoji',
+        'icon_color',
+      ],
     },
     {
       entityName: TABLE_NAMES.knowledgePoint,

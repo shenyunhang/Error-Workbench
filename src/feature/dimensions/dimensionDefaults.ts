@@ -2,6 +2,8 @@ import { logLocalChange } from '../../data/database/changeLog';
 import { openDatabaseClient } from '../../data/database/client';
 import { TABLE_NAMES } from '../../data/database/schema';
 import {
+  DEFAULT_STUDENT_AVATAR_COLOR,
+  DEFAULT_STUDENT_AVATAR_EMOJI,
   DEFAULT_STUDENT_ID,
   DEFAULT_STUDENT_NAME,
   DEFAULT_SUBJECT_SEEDS,
@@ -40,6 +42,10 @@ function recordExists(
  * assignLegacyProblems 只在「从 schema 3 及更早版本升级」时为 true：把旧题目
  * 一次性归到默认学生，让升级后默认视图仍能看到原有错题；同时更新同步元数据
  * 并登记变更日志，保证这次归属能传播到另一台设备。
+ *
+ * schema 5 的外观列不在这里回填：升级后已有的 student / subject 行保持 NULL，
+ * 由 dimensionAppearance.ts 按名称映射兜底；只有新装时写入的种子档案带固定
+ * emoji 与颜色。这样不会在升级瞬间改写用户的档案，也不产生一次假同步变更。
  */
 export function ensureDefaultDimensions(options: {
   deviceIdentifier: string;
@@ -55,9 +61,17 @@ export function ensureDefaultDimensions(options: {
   if (!recordExists(TABLE_NAMES.student, DEFAULT_STUDENT_ID)) {
     database.execute(
       `INSERT INTO ${TABLE_NAMES.student}
-        (id, name, grade, note, updated_at, modified_by_device_id, version, deleted_at)
-       VALUES (?, ?, NULL, NULL, ?, ?, 1, NULL)`,
-      [DEFAULT_STUDENT_ID, DEFAULT_STUDENT_NAME, now, options.deviceIdentifier],
+        (id, name, grade, note, avatar_emoji, avatar_color, photo_sha256,
+         updated_at, modified_by_device_id, version, deleted_at)
+       VALUES (?, ?, NULL, NULL, ?, ?, NULL, ?, ?, 1, NULL)`,
+      [
+        DEFAULT_STUDENT_ID,
+        DEFAULT_STUDENT_NAME,
+        DEFAULT_STUDENT_AVATAR_EMOJI,
+        DEFAULT_STUDENT_AVATAR_COLOR,
+        now,
+        options.deviceIdentifier,
+      ],
     );
     logLocalChange(TABLE_NAMES.student, DEFAULT_STUDENT_ID, 'insert');
     seededStudentCount = 1;
@@ -87,9 +101,18 @@ export function ensureDefaultDimensions(options: {
     }
     database.execute(
       `INSERT INTO ${TABLE_NAMES.subject}
-        (id, name, grade, sort_order, updated_at, modified_by_device_id, version, deleted_at)
-       VALUES (?, ?, NULL, ?, ?, ?, 1, NULL)`,
-      [seed.id, seed.name, seed.sortOrder, now, options.deviceIdentifier],
+        (id, name, grade, sort_order, icon_emoji, icon_color,
+         updated_at, modified_by_device_id, version, deleted_at)
+       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 1, NULL)`,
+      [
+        seed.id,
+        seed.name,
+        seed.sortOrder,
+        seed.iconEmoji,
+        seed.iconColor,
+        now,
+        options.deviceIdentifier,
+      ],
     );
     logLocalChange(TABLE_NAMES.subject, seed.id, 'insert');
     seededSubjectCount += 1;

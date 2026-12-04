@@ -170,8 +170,60 @@ describe('旧 schema 归档的字段补齐', () => {
     ).toBeUndefined();
   });
 
-  test('schema 4 及以上的归档原样返回', () => {
-    expect(normalizeLegacyBackupRecords([RECORD], 4)).toEqual([RECORD]);
+  test('schema 5 及以上的归档原样返回', () => {
+    expect(normalizeLegacyBackupRecords([RECORD], 5)).toEqual([RECORD]);
+    expect(normalizeLegacyBackupRecords([RECORD], 6)).toEqual([RECORD]);
+  });
+
+  test('schema 4 的 student 记录补齐三个外观列，subject 记录补齐两个', () => {
+    const student: SynchronizedRecord = {
+      ...RECORD,
+      entityName: 'student',
+      identifier: 'default-student',
+      fields: { id: 'default-student', name: '默认学生', grade: null, note: null },
+    };
+    const subject: SynchronizedRecord = {
+      ...RECORD,
+      entityName: 'subject',
+      identifier: 'default-subject-chinese',
+      fields: {
+        id: 'default-subject-chinese',
+        name: '语文',
+        grade: null,
+        sort_order: 1,
+      },
+    };
+    const [normalizedStudent, normalizedSubject] =
+      normalizeLegacyBackupRecords([student, subject], 4);
+    expect(normalizedStudent.fields.avatar_emoji).toBeNull();
+    expect(normalizedStudent.fields.avatar_color).toBeNull();
+    expect(normalizedStudent.fields.photo_sha256).toBeNull();
+    expect(normalizedSubject.fields.icon_emoji).toBeNull();
+    expect(normalizedSubject.fields.icon_color).toBeNull();
+    // 原对象不被改写，checksum 仍按归档内 schemaVersion 计算。
+    expect(student.fields.avatar_emoji).toBeUndefined();
+  });
+
+  test('schema 4 的 problem 记录不再被回填归属列', () => {
+    const [normalized] = normalizeLegacyBackupRecords([RECORD], 4);
+    expect(normalized).toBe(RECORD);
+    expect(normalized.fields.student_id).toBeUndefined();
+  });
+
+  test('schema 4 归档里已经带外观字段的记录不被覆盖', () => {
+    const student: SynchronizedRecord = {
+      ...RECORD,
+      entityName: 'student',
+      identifier: 'student-custom',
+      fields: {
+        id: 'student-custom',
+        name: '小明',
+        avatar_emoji: '🐱',
+        avatar_color: '#C93B3B',
+        photo_sha256: null,
+      },
+    };
+    expect(normalizeLegacyBackupRecords([student], 4)).toEqual([student]);
   });
 
   test('已经带新字段的旧归档不覆盖已有值', () => {

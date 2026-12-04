@@ -2,6 +2,7 @@ import {
   BRAND_COLORS,
   CARD_SHADOW,
   DARK_PALETTE,
+  DRAWER_COLORS,
   FONT_SIZE,
   LIGHT_PALETTE,
   RADIUS,
@@ -149,6 +150,23 @@ describe('设计系统令牌', () => {
       expect(
         contrastRatio(palette.onPrimary, palette.primary),
       ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('深色抽屉的正文、弱化文字、状态点与选中行文字都达到 WCAG AA 4.5:1', () => {
+    const onBackground: Array<[string, string]> = [
+      [DRAWER_COLORS.text, DRAWER_COLORS.background],
+      [DRAWER_COLORS.textSubtle, DRAWER_COLORS.background],
+      [DRAWER_COLORS.muted, DRAWER_COLORS.background],
+      [DRAWER_COLORS.accent, DRAWER_COLORS.background],
+      [DRAWER_COLORS.caution, DRAWER_COLORS.background],
+      [DRAWER_COLORS.selectedStudentBorder, DRAWER_COLORS.background],
+      [DRAWER_COLORS.white, DRAWER_COLORS.selectedSubject],
+      [DRAWER_COLORS.text, DRAWER_COLORS.selectedStudent],
+      [DRAWER_COLORS.textSubtle, DRAWER_COLORS.selectedStudent],
+    ];
+    for (const [foreground, background] of onBackground) {
+      expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

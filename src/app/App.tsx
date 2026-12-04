@@ -22,6 +22,7 @@ import { refreshInstalledVersionCode } from '../feature/update/updateFlow';
 import { useAutomaticUpdate } from './useAutomaticUpdate';
 import { useRealtimeSynchronization } from './useRealtimeSynchronization';
 import { useDimensions } from './DimensionContext';
+import { DimensionDrawer } from './DimensionDrawer';
 import { DimensionFilterBar } from './DimensionFilterBar';
 import { MessageText, usePalette } from './components';
 import { RADIUS, SPACING } from './styles';
@@ -79,6 +80,8 @@ export default function WorkbenchApp() {
   const [activeConversation, setActiveConversation] =
     useState<ActiveConversation | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
+  const [isDimensionDrawerVisible, setDimensionDrawerVisible] =
+    useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
   const [captureElapsedSeconds, setCaptureElapsedSeconds] = useState(0);
   const [canCancelCapture, setCanCancelCapture] = useState(false);
@@ -269,6 +272,20 @@ export default function WorkbenchApp() {
     setMessage(null);
   }, []);
 
+  const handleOpenDimensionDrawer = useCallback(() => {
+    setDimensionDrawerVisible(true);
+  }, []);
+
+  const handleCloseDimensionDrawer = useCallback(() => {
+    setDimensionDrawerVisible(false);
+  }, []);
+
+  /** 抽屉里的「＋ 新增科目」复用档案划分页，不在抽屉里再做一套表单。 */
+  const handleManageDimensionsFromDrawer = useCallback(() => {
+    setDimensionDrawerVisible(false);
+    handleOpenDimensionManagement();
+  }, [handleOpenDimensionManagement]);
+
   const renderActiveScreen = () => {
     if (activeConversation !== null) {
       return (
@@ -435,7 +452,10 @@ export default function WorkbenchApp() {
       ) : null}
 
       {!isOverlayVisible && DIMENSION_FILTER_TABS.includes(activeTab) ? (
-        <DimensionFilterBar isDarkMode={isDarkMode} />
+        <DimensionFilterBar
+          isDarkMode={isDarkMode}
+          onOpenDimensionDrawer={handleOpenDimensionDrawer}
+        />
       ) : null}
 
       <View style={applicationStyles.flexFill}>{renderActiveScreen()}</View>
@@ -493,6 +513,16 @@ export default function WorkbenchApp() {
             );
           })}
         </View>
+      ) : null}
+
+      {isDimensionDrawerVisible && !isOverlayVisible ? (
+        <DimensionDrawer
+          refreshVersion={refreshVersion}
+          hasPairedPeers={realtimeSynchronization.pairedPeers.length > 0}
+          lastSyncedAt={realtimeSynchronization.lastSyncedAt}
+          onClose={handleCloseDimensionDrawer}
+          onManageDimensions={handleManageDimensionsFromDrawer}
+        />
       ) : null}
     </SafeAreaView>
   );
