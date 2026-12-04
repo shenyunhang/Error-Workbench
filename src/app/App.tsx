@@ -618,6 +618,8 @@ export default function WorkbenchApp() {
       {!isOverlayVisible && shouldShowDimensionSummary(navigation) ? (
         <DimensionSummaryBar
           isDarkMode={isDarkMode}
+          hasPairedPeers={realtimeSynchronization.pairedPeers.length > 0}
+          lastSyncedAt={realtimeSynchronization.lastSyncedAt}
           onOpenDimensionDrawer={handleOpenDimensionDrawer}
         />
       ) : null}

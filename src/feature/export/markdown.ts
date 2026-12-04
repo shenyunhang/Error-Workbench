@@ -41,7 +41,7 @@ export interface MarkdownExportOptions {
   grouping?: MarkdownGrouping;
   includeImages?: boolean;
   includeAnswers?: boolean;
-  /** 导出范围跟随顶部「当前划分」，由导出器透传给 searchProblems。 */
+  /** 导出范围跟随顶栏当前的学生与学科，由导出器透传给 searchProblems。 */
   dimension?: DimensionSelection;
 }
 

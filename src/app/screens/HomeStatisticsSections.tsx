@@ -253,7 +253,7 @@ export default function HomeStatisticsSections({
           {describeDashboardOverview(dashboard)}
         </Text>
         <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
-          数据来自本机 review_attempt，不依赖云端服务；分组正确率与 Markdown 导出范围都跟随顶部「当前划分」。
+          数据来自本机 review_attempt，不依赖云端服务；分组正确率与 Markdown 导出范围都跟随顶栏当前的学生与学科。
         </Text>
       </Card>
 
@@ -490,7 +490,7 @@ export default function HomeStatisticsSections({
           isDarkMode={isDarkMode}
         />
         <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
-          导出范围跟随顶部「当前划分」，可选按知识点、难度、来源、学科或学生分组，含 LaTeX 公式块与题目原图引用。请自行把导出的 .md 与 attachments 目录一起复制到其它设备。
+          导出范围跟随顶栏当前的学生与学科，可选按知识点、难度、来源、学科或学生分组，含 LaTeX 公式块与题目原图引用。请自行把导出的 .md 与 attachments 目录一起复制到其它设备。
         </Text>
       </Card>
       <ActionButton

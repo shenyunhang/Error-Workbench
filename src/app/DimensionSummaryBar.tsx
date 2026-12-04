@@ -1,95 +1,159 @@
-/* eslint-disable react-native/no-inline-styles -- 摘要条按钮随主题色动态着色。 */
+/* eslint-disable react-native/no-inline-styles -- 顶栏按钮与同步圆点随主题和同步状态动态着色。 */
 import React from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import {
   buildStudentDrawerChoices,
   buildSubjectDrawerChoices,
-  describeActiveDimensionChoice,
+  type DrawerDimensionChoice,
 } from '../feature/dimensions/dimensionAppearance';
-import { Card, usePalette } from './components';
+import {
+  describeDrawerSynchronization,
+  type DrawerSynchronizationTone,
+} from '../feature/dimensions/dimensionPresentation';
+import { usePalette } from './components';
 import { useDimensions } from './DimensionContext';
-import { FONT_SIZE, RADIUS, SPACING } from './theme';
+import { BRAND_COLORS, SPACING, type ApplicationPalette } from './theme';
+
+const MENU_BUTTON_SIZE = 44;
+const SUBJECT_GLYPH_SIZE = 16;
+const SYNCHRONIZATION_DOT_SIZE = 7;
+
+function findActiveChoice(
+  choices: readonly DrawerDimensionChoice[],
+  identifier: string,
+): DrawerDimensionChoice | null {
+  return choices.find(choice => choice.identifier === identifier) ?? choices[0] ?? null;
+}
+
+function synchronizationDotColor(
+  tone: DrawerSynchronizationTone,
+  palette: ApplicationPalette,
+): string {
+  if (tone === 'success') {
+    return BRAND_COLORS.mint;
+  }
+  if (tone === 'warning') {
+    return palette.warning;
+  }
+  return palette.mutedText;
+}
+
+/** 两道横线、上长下短、左对齐的菜单图标。 */
+function MenuGlyph({ color }: { color: string }): React.ReactElement {
+  return (
+    <View style={{ width: 18, gap: 5 }}>
+      <View style={{ width: 18, height: 2.5, borderRadius: 2, backgroundColor: color }} />
+      <View style={{ width: 11, height: 2.5, borderRadius: 2, backgroundColor: color }} />
+    </View>
+  );
+}
 
 /**
- * 三个主 tab 顶部只显示「当前划分」的只读摘要，不再在这里选择学生与学科。
- * 切换统一交给侧滑抽屉；标签由抽屉的同一份选项列表生成，两处不会写出不同文案。
- * 整块可点：录入归属取决于当前划分，用户既要看得见也要能立刻改。
+ * 三个主 tab 的顶栏：左边是圆形菜单按钮，右边大字写当前学生，小字写当前学科与同步状态。
+ * 整行都能点，点了打开学科与学生侧滑抽屉；这里只读，不直接切换。
+ * 标签与图标来自抽屉的同一份选项列表，两处不会写出不同文案。
  */
 export function DimensionSummaryBar({
   isDarkMode,
+  hasPairedPeers,
+  lastSyncedAt,
   onOpenDimensionDrawer,
 }: {
   isDarkMode: boolean;
+  hasPairedPeers: boolean;
+  lastSyncedAt: number | null;
   onOpenDimensionDrawer: () => void;
 }): React.ReactElement {
-  const { students, subjects, activeStudentId, activeSubjectId } =
-    useDimensions();
+  const { students, subjects, activeStudentId, activeSubjectId } = useDimensions();
   const palette = usePalette(isDarkMode);
 
-  const studentLabel = describeActiveDimensionChoice(
-    buildStudentDrawerChoices(students),
-    activeStudentId,
-  );
-  const subjectLabel = describeActiveDimensionChoice(
-    buildSubjectDrawerChoices(subjects),
-    activeSubjectId,
-  );
+  const student = findActiveChoice(buildStudentDrawerChoices(students), activeStudentId);
+  const subject = findActiveChoice(buildSubjectDrawerChoices(subjects), activeSubjectId);
+  const synchronization = describeDrawerSynchronization(hasPairedPeers, lastSyncedAt);
+  const dotColor = synchronizationDotColor(synchronization.tone, palette);
+  const studentLabel = student?.label ?? '';
+  const subjectLabel = subject?.label ?? '';
 
   return (
-    <View
+    <TouchableOpacity
+      onPress={onOpenDimensionDrawer}
+      activeOpacity={0.75}
+      accessibilityRole="button"
+      accessibilityLabel={`打开学科与学生抽屉，当前${studentLabel}，${subjectLabel}，${synchronization.label}`}
       style={{
-        marginHorizontal: SPACING.large,
-        marginBottom: SPACING.medium,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: SPACING.medium,
+        paddingHorizontal: SPACING.large,
+        paddingTop: SPACING.small,
+        paddingBottom: SPACING.medium,
       }}>
-      <Card isDarkMode={isDarkMode} compact>
-        <TouchableOpacity
-          onPress={onOpenDimensionDrawer}
-          activeOpacity={0.8}
-          accessibilityLabel="打开学科与学生抽屉"
+      <View
+        style={{
+          width: MENU_BUTTON_SIZE,
+          height: MENU_BUTTON_SIZE,
+          borderRadius: MENU_BUTTON_SIZE / 2,
+          backgroundColor: palette.surface,
+          borderWidth: 1,
+          borderColor: palette.border,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}>
+        <MenuGlyph color={palette.text} />
+      </View>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text
+          numberOfLines={1}
+          style={{
+            color: palette.text,
+            fontSize: 19,
+            lineHeight: 25,
+            fontWeight: '800',
+          }}>
+          {studentLabel}
+        </Text>
+        <View
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            gap: SPACING.small,
+            gap: 6,
+            marginTop: 1,
           }}>
           <View
             style={{
-              width: 30,
-              height: 30,
-              borderRadius: RADIUS.small,
-              backgroundColor: palette.primarySoft,
+              width: SUBJECT_GLYPH_SIZE,
+              height: SUBJECT_GLYPH_SIZE,
               alignItems: 'center',
               justifyContent: 'center',
             }}>
-            <Text style={{ color: palette.primary, fontSize: 16 }}>☰</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text
-              style={{
-                color: palette.mutedText,
-                fontSize: FONT_SIZE.caption,
-              }}>
-              当前划分
+            <Text style={{ fontSize: 12, lineHeight: SUBJECT_GLYPH_SIZE, color: palette.mutedText }}>
+              {subject?.glyph ?? ''}
             </Text>
-            <Text
-              numberOfLines={1}
+            <View
               style={{
-                color: palette.text,
-                fontSize: FONT_SIZE.label,
-                fontWeight: '600',
-                marginTop: 2,
-              }}>
-              {studentLabel} · {subjectLabel}
-            </Text>
+                position: 'absolute',
+                right: -2,
+                top: -1,
+                width: SYNCHRONIZATION_DOT_SIZE,
+                height: SYNCHRONIZATION_DOT_SIZE,
+                borderRadius: SYNCHRONIZATION_DOT_SIZE / 2,
+                backgroundColor: dotColor,
+                borderWidth: 1.5,
+                borderColor: palette.background,
+              }}
+            />
           </View>
           <Text
-            style={{
-              color: palette.mutedText,
-              fontSize: FONT_SIZE.note,
-            }}>
-            切换 ›
+            numberOfLines={1}
+            style={{ flexShrink: 1, color: palette.mutedText, fontSize: 13, lineHeight: 18 }}>
+            {subjectLabel}
           </Text>
-        </TouchableOpacity>
-      </Card>
-    </View>
+          <View style={{ width: 1, height: 11, backgroundColor: palette.borderStrong }} />
+          <Text style={{ color: palette.mutedText, fontSize: 13, lineHeight: 18 }}>
+            {synchronization.label} ›
+          </Text>
+        </View>
+      </View>
+    </TouchableOpacity>
   );
 }

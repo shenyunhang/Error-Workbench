@@ -511,7 +511,7 @@ export default function DimensionManagementScreen({
 
       <ProfileSection
         title="学生档案"
-        description="首页、错题库、复习与首页统计区默认只显示当前学生的题目；学生与学科统一在顶部的「当前划分」摘要打开侧滑抽屉切换（含「全部」「未分配」）。默认学生作为新录入的兜底归属，可改名但不能删除。头像 emoji 与配色会随局域网同步，留空则按名称自动匹配。"
+        description="首页、错题库、复习与首页统计区默认只显示当前学生的题目；学生与学科统一点左上角的圆形菜单按钮，在侧滑抽屉里切换（含「全部」「未分配」）。默认学生作为新录入的兜底归属，可改名但不能删除。头像 emoji 与配色会随局域网同步，留空则按名称自动匹配。"
         dimensionKind="student"
         profiles={students}
         supportsNote

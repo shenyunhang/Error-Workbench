@@ -1,16 +1,25 @@
 #!/usr/bin/env python3
 """生成「错题工作台」品牌资源。
 
-唯一来源：本脚本。重新运行即可覆盖 SVG、品牌 PNG 与 Android 全部密度图标。
-依赖：Python 3 + Pillow。用法：python scripts/generate_brand_assets.py
+唯一来源：本脚本。重新运行即可覆盖 SVG、品牌 PNG、App 内 Logo、Android 启动器图标、
+自适应图标前景与通知栏小图标。依赖：Python 3 + Pillow。
+用法：python scripts/generate_brand_assets.py
 
-设计：紫色渐变圆角方底 + 打开的书（书页横线）+ 绿色对勾徽章 + 黄色星芒。
-与 src/app/components.tsx 的 BrandLogo 组件使用同一套形状与色值。
+设计「圈中的小纸片」：一张折了角的奶油色错题纸片，长着一张「哎呀」的小脸，
+被一道老师批改用的红笔圈环绕。红圈像行星环一样穿过纸片——上半圈在纸片后面，
+下半圈在纸片前面；笔触起笔、收笔都收尖，收笔略微越过起笔，是手画圈的样子。
+- 折角：学生给要回看的那页折个角，对应「收进错题本」。
+- 红笔圈：老师圈出错题，对应「拍照识别、圈定题界」。
+- 越过起笔的收尾：错题会再回来，对应「间隔复习」。
+
+所有图形先在 0～1 的单位坐标里算成多边形，再分别输出成 PNG、SVG 与 Android
+矢量图，几种格式的形状完全一致。
 """
 
 import base64
 import math
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -21,13 +30,17 @@ ANDROID_RESOURCE_DIRECTORY = ROOT / "android" / "app" / "src" / "main" / "res"
 
 SUPERSAMPLE = 4
 
-VIOLET_TOP = (124, 92, 250)
-VIOLET_BOTTOM = (85, 51, 216)
-VIOLET_PAGE_LINE = (201, 188, 255)
-VIOLET_SPINE = (228, 219, 255)
-MINT = (16, 185, 129)
-STAR_YELLOW = (255, 211, 110)
-WHITE = (255, 255, 255)
+BACKGROUND_TOP = "#7C5CFA"
+BACKGROUND_BOTTOM = "#3D22B8"
+SLIP_COLOR = "#FFF6E6"
+FOLD_COLOR = "#FFC48F"
+FACE_COLOR = "#2B1C6E"
+RING_COLOR = "#FF5A4A"
+SHADOW_COLOR = "#1E0E6B"
+SHADOW_ALPHA = 0.32
+
+# 在 App 内显示的 Logo：48dp 在 xxxhdpi 下是 192px。
+IN_APP_LOGO_PIXELS = 192
 
 LAUNCHER_DENSITIES = {
     "mdpi": 48,
@@ -37,196 +50,373 @@ LAUNCHER_DENSITIES = {
     "xxxhdpi": 192,
 }
 
-SVG_SOURCE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <defs>
-    <linearGradient id="brandGradient" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#7C5CFA"/>
-      <stop offset="1" stop-color="#5533D8"/>
-    </linearGradient>
-    <linearGradient id="topHighlight" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.12"/>
-      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
-    </linearGradient>
-    <clipPath id="roundedFrame">
-      <rect x="0" y="0" width="1024" height="1024" rx="225" ry="225"/>
-    </clipPath>
-  </defs>
-  <g clip-path="url(#roundedFrame)">
-    <rect x="0" y="0" width="1024" height="1024" fill="url(#brandGradient)"/>
-    <rect x="0" y="0" width="1024" height="560" fill="url(#topHighlight)"/>
-  </g>
-  <!-- 打开的书 -->
-  <rect x="195" y="277" width="634" height="470" rx="61" fill="#FFFFFF"/>
-  <rect x="507" y="286" width="10" height="452" fill="#E4DBFF"/>
-  <g fill="#C9BCFF">
-    <rect x="246" y="369" width="205" height="18" rx="9"/>
-    <rect x="246" y="461" width="154" height="18" rx="9"/>
-    <rect x="246" y="553" width="184" height="18" rx="9"/>
-    <rect x="558" y="369" width="205" height="18" rx="9"/>
-    <rect x="558" y="461" width="154" height="18" rx="9"/>
-    <rect x="558" y="553" width="184" height="18" rx="9"/>
-  </g>
-  <!-- 对勾徽章 -->
-  <circle cx="768" cy="778" r="174" fill="#10B981" stroke="#FFFFFF" stroke-width="31"/>
-  <path d="M691 783 L747 839 L848 717" fill="none" stroke="#FFFFFF"
-        stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- 星芒 -->
-  <path d="M849 52 L870 124 L942 145 L870 166 L849 238 L828 166 L756 145 L828 124 Z"
-        fill="#FFD36E"/>
-</svg>
-"""
+Point = tuple[float, float]
 
 
-def _draw_mark(image: Image.Image, side: int) -> None:
-    """在透明画布上绘制书、对勾与星芒；side 为超采样后的边长。"""
-    draw = ImageDraw.Draw(image)
+@dataclass(frozen=True)
+class Shape:
+    points: list[Point]
+    color: str
+    alpha: float = 1.0
 
-    book_box = (
-        round(0.19 * side),
-        round(0.27 * side),
-        round(0.81 * side),
-        round(0.73 * side),
+
+# ------------------------------------------------------------------ 几何
+
+
+def _rotate(point: Point, center: Point, degrees: float) -> Point:
+    radians = math.radians(degrees)
+    cosine, sine = math.cos(radians), math.sin(radians)
+    offset_x, offset_y = point[0] - center[0], point[1] - center[1]
+    return (
+        center[0] + offset_x * cosine - offset_y * sine,
+        center[1] + offset_x * sine + offset_y * cosine,
     )
-    draw.rounded_rectangle(book_box, radius=round(0.06 * side), fill=WHITE)
 
-    draw.rectangle(
+
+def _arc(center: Point, radius: float, start: float, end: float, steps: int = 10) -> list[Point]:
+    return [
         (
-            round(0.495 * side),
-            round(0.28 * side),
-            round(0.505 * side),
-            round(0.72 * side),
-        ),
-        fill=VIOLET_SPINE,
-    )
-
-    line_height = max(2, round(0.018 * side))
-    for index, vertical_ratio in enumerate((0.36, 0.45, 0.54)):
-        line_top = round(vertical_ratio * side)
-        width_ratio = 0.2 if index % 2 == 0 else 0.15
-        for left_ratio in (0.24, 0.545):
-            left = round(left_ratio * side)
-            draw.rounded_rectangle(
-                (
-                    left,
-                    line_top,
-                    round(left + width_ratio * side),
-                    line_top + line_height,
-                ),
-                radius=line_height // 2,
-                fill=VIOLET_PAGE_LINE,
-            )
-
-    center_x = round(0.75 * side)
-    center_y = round(0.76 * side)
-    radius = round(0.17 * side)
-    draw.ellipse(
-        (center_x - radius, center_y - radius, center_x + radius, center_y + radius),
-        fill=MINT,
-        outline=WHITE,
-        width=max(2, round(0.03 * side)),
-    )
-
-    stroke_width = max(2, round(0.045 * side))
-    check_points = [
-        (round(center_x - 0.075 * side), round(center_y + 0.005 * side)),
-        (round(center_x - 0.02 * side), round(center_y + 0.06 * side)),
-        (round(center_x + 0.085 * side), round(center_y - 0.06 * side)),
+            center[0] + radius * math.cos(math.radians(start + (end - start) * index / steps)),
+            center[1] + radius * math.sin(math.radians(start + (end - start) * index / steps)),
+        )
+        for index in range(steps + 1)
     ]
-    draw.line(check_points, fill=WHITE, width=stroke_width, joint="curve")
-    for point_x, point_y in (check_points[0], check_points[-1]):
-        half = stroke_width / 2
-        draw.ellipse(
-            (point_x - half, point_y - half, point_x + half, point_y + half),
-            fill=WHITE,
-        )
 
-    star_x = round(0.83 * side)
-    star_y = round(0.15 * side)
-    outer = round(0.095 * side)
-    inner = round(0.032 * side)
-    star_points = []
-    for corner in range(8):
-        angle = math.pi / 2 + corner * math.pi / 4
-        distance = outer if corner % 2 == 0 else inner
-        star_points.append(
+
+def _ellipse(center: Point, radius_x: float, radius_y: float, steps: int = 40) -> list[Point]:
+    return [
+        (
+            center[0] + radius_x * math.cos(2 * math.pi * index / steps),
+            center[1] + radius_y * math.sin(2 * math.pi * index / steps),
+        )
+        for index in range(steps)
+    ]
+
+
+SLIP_CENTER: Point = (0.5, 0.49)
+SLIP_WIDTH = 0.43
+SLIP_HEIGHT = 0.53
+SLIP_ROTATION = -8.0
+SLIP_CORNER_RADIUS = 0.06
+SLIP_FOLD = 0.14
+
+
+def _slip_local_outline() -> list[Point]:
+    """纸片轮廓（以纸片中心为原点，未旋转）；右上角是折角切口。"""
+    half_width, half_height = SLIP_WIDTH / 2, SLIP_HEIGHT / 2
+    radius, fold = SLIP_CORNER_RADIUS, SLIP_FOLD
+    outline: list[Point] = []
+    outline += _arc((-half_width + radius, -half_height + radius), radius, 180, 270)
+    outline += [(half_width - fold, -half_height), (half_width, -half_height + fold)]
+    outline += _arc((half_width - radius, half_height - radius), radius, 0, 90)
+    outline += _arc((-half_width + radius, half_height - radius), radius, 90, 180)
+    return outline
+
+
+def _place_on_slip(points: list[Point]) -> list[Point]:
+    return [
+        _rotate((SLIP_CENTER[0] + x, SLIP_CENTER[1] + y), SLIP_CENTER, SLIP_ROTATION)
+        for x, y in points
+    ]
+
+
+def slip_outline() -> list[Point]:
+    return _place_on_slip(_slip_local_outline())
+
+
+def fold_triangle(inset: float = 0.0) -> list[Point]:
+    """翻下来的折角；inset > 0 时向内收缩，用于单色图标里留出缝隙。"""
+    half_width, half_height = SLIP_WIDTH / 2, SLIP_HEIGHT / 2
+    fold = SLIP_FOLD
+    corners = [
+        (half_width - fold, -half_height),
+        (half_width, -half_height + fold),
+        (half_width - fold + 0.014, -half_height + fold - 0.014),
+    ]
+    if inset > 0:
+        centroid_x = sum(x for x, _ in corners) / 3
+        centroid_y = sum(y for _, y in corners) / 3
+        corners = [
             (
-                star_x + distance * math.cos(angle),
-                star_y - distance * math.sin(angle),
+                centroid_x + (x - centroid_x) * (1 - inset),
+                centroid_y + (y - centroid_y) * (1 - inset),
             )
+            for x, y in corners
+        ]
+    return _place_on_slip(corners)
+
+
+FACE_CENTER: Point = (-0.012, 0.035)
+
+
+def face_shapes() -> list[list[Point]]:
+    """「哎呀」脸：两只竖椭圆眼睛 + 一个小圆嘴。"""
+    eye_offset_x, eye_offset_y = 0.075, -0.03
+    left_eye = _ellipse(
+        (FACE_CENTER[0] - eye_offset_x, FACE_CENTER[1] + eye_offset_y), 0.03, 0.037
+    )
+    right_eye = _ellipse(
+        (FACE_CENTER[0] + eye_offset_x, FACE_CENTER[1] + eye_offset_y), 0.03, 0.037
+    )
+    mouth = _ellipse((FACE_CENTER[0], FACE_CENTER[1] + 0.065), 0.024, 0.021)
+    return [_place_on_slip(shape) for shape in (left_eye, right_eye, mouth)]
+
+
+RING_CENTER: Point = (0.5, 0.575)
+RING_RADIUS_X = 0.395
+RING_RADIUS_Y = 0.172
+RING_ROTATION = -16.0
+RING_START = 165.0
+RING_SWEEP = 392.0
+RING_GROWTH = 0.16
+RING_WIDTH = 0.068
+RING_STEPS = 320
+
+
+def _ring_samples() -> list[tuple[Point, float, bool]]:
+    """红笔圈的中心线采样：(位置, 笔宽, 是否在纸片前面)。"""
+    samples = []
+    for index in range(RING_STEPS + 1):
+        fraction = index / RING_STEPS
+        angle = math.radians(RING_START + RING_SWEEP * fraction)
+        # 前面几乎是闭合椭圆，最后一段才向外散开，收笔与起笔分开而不糊成一团。
+        scale = 1 + RING_GROWTH * fraction**3
+        local = (
+            RING_CENTER[0] + RING_RADIUS_X * scale * math.cos(angle),
+            RING_CENTER[1] + RING_RADIUS_Y * scale * math.sin(angle),
         )
-    draw.polygon(star_points, fill=STAR_YELLOW)
+        position = _rotate(local, RING_CENTER, RING_ROTATION)
+        # 起笔快速变粗，收笔慢慢收尖。
+        if fraction < 0.1:
+            pressure = 0.12 + 0.88 * math.sin(fraction / 0.1 * math.pi / 2)
+        elif fraction > 0.7:
+            pressure = 0.08 + 0.92 * math.cos((fraction - 0.7) / 0.3 * math.pi / 2)
+        else:
+            pressure = 1.0
+        samples.append((position, RING_WIDTH * pressure, math.sin(angle) > 0))
+    return samples
 
 
-def _rounded_mask(side: int, circular: bool) -> Image.Image:
+def _stroke_polygon(samples: list[tuple[Point, float, bool]]) -> list[Point]:
+    left: list[Point] = []
+    right: list[Point] = []
+    last = len(samples) - 1
+    for index, (position, width, _) in enumerate(samples):
+        previous = samples[max(0, index - 1)][0]
+        following = samples[min(last, index + 1)][0]
+        direction_x, direction_y = following[0] - previous[0], following[1] - previous[1]
+        length = math.hypot(direction_x, direction_y) or 1.0
+        normal_x, normal_y = -direction_y / length, direction_x / length
+        half = width / 2
+        left.append((position[0] + normal_x * half, position[1] + normal_y * half))
+        right.append((position[0] - normal_x * half, position[1] - normal_y * half))
+    return left + right[::-1]
+
+
+def ring_segments(in_front: bool) -> list[list[Point]]:
+    """按前后切开的红圈；相邻两段各多带一个采样点，避免接缝处露出细缝。"""
+    samples = _ring_samples()
+    segments: list[list[Point]] = []
+    start = None
+    for index, (_, _, front) in enumerate(samples + [((0.0, 0.0), 0.0, not in_front)]):
+        if front == in_front and start is None:
+            start = index
+        elif front != in_front and start is not None:
+            first = max(0, start - 1)
+            last = min(len(samples) - 1, index)
+            segments.append(_stroke_polygon(samples[first : last + 1]))
+            start = None
+    return segments
+
+
+def mark_shapes(include_shadow: bool) -> list[Shape]:
+    """按绘制顺序排好的全部图形（后 → 前）。"""
+    shapes: list[Shape] = []
+    shapes += [Shape(points, RING_COLOR) for points in ring_segments(in_front=False)]
+    if include_shadow:
+        shadow = [(x + 0.006, y + 0.022) for x, y in slip_outline()]
+        shapes.append(Shape(shadow, SHADOW_COLOR, SHADOW_ALPHA))
+    shapes.append(Shape(slip_outline(), SLIP_COLOR))
+    shapes.append(Shape(fold_triangle(), FOLD_COLOR))
+    shapes += [Shape(points, FACE_COLOR) for points in face_shapes()]
+    shapes += [Shape(points, RING_COLOR) for points in ring_segments(in_front=True)]
+    return shapes
+
+
+def _bounds(shapes: list[Shape]) -> tuple[float, float, float, float]:
+    xs = [x for shape in shapes for x, _ in shape.points]
+    ys = [y for shape in shapes for _, y in shape.points]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+# ------------------------------------------------------------------ 位图
+
+
+def _hex_to_rgb(color: str) -> tuple[int, int, int]:
+    return tuple(int(color[index : index + 2], 16) for index in (1, 3, 5))  # type: ignore[return-value]
+
+
+def _draw_shapes(canvas: Image.Image, shapes: list[Shape], transform) -> None:
+    for shape in shapes:
+        layer = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        ImageDraw.Draw(layer).polygon(
+            [transform(point) for point in shape.points],
+            fill=_hex_to_rgb(shape.color) + (round(255 * shape.alpha),),
+        )
+        canvas.alpha_composite(layer)
+
+
+def _background(side: int, circular: bool) -> Image.Image:
+    background = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(background)
+    top, bottom = _hex_to_rgb(BACKGROUND_TOP), _hex_to_rgb(BACKGROUND_BOTTOM)
+    for row in range(side):
+        ratio = row / max(1, side - 1)
+        color = tuple(round(top[c] * (1 - ratio) + bottom[c] * ratio) for c in range(3))
+        draw.line([(0, row), (side, row)], fill=color + (255,))
     mask = Image.new("L", (side, side), 0)
-    draw = ImageDraw.Draw(mask)
+    mask_draw = ImageDraw.Draw(mask)
     if circular:
-        draw.ellipse((0, 0, side - 1, side - 1), fill=255)
+        mask_draw.ellipse((0, 0, side - 1, side - 1), fill=255)
     else:
-        draw.rounded_rectangle(
-            (0, 0, side - 1, side - 1), radius=round(0.22 * side), fill=255
-        )
-    return mask
+        mask_draw.rounded_rectangle((0, 0, side - 1, side - 1), radius=round(0.22 * side), fill=255)
+    background.putalpha(mask)
+    return background
 
 
 def draw_logo(size: int, circular: bool = False) -> Image.Image:
     side = size * SUPERSAMPLE
-    background = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    gradient_draw = ImageDraw.Draw(background)
-    for row in range(side):
-        ratio = row / max(1, side - 1)
-        color = tuple(
-            round(VIOLET_TOP[channel] * (1 - ratio) + VIOLET_BOTTOM[channel] * ratio)
-            for channel in range(3)
-        ) + (255,)
-        gradient_draw.line([(0, row), (side, row)], fill=color)
-
-    highlight = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    highlight_draw = ImageDraw.Draw(highlight)
-    highlight_height = round(0.55 * side)
-    for row in range(highlight_height):
-        alpha = round(30 * (1 - row / max(1, highlight_height - 1)))
-        highlight_draw.line([(0, row), (side, row)], fill=(255, 255, 255, alpha))
-    background = Image.alpha_composite(background, highlight)
-    background.putalpha(_rounded_mask(side, circular))
-
-    canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    canvas.alpha_composite(background)
-    _draw_mark(canvas, side)
+    canvas = _background(side, circular)
+    _draw_shapes(canvas, mark_shapes(include_shadow=True), lambda p: (p[0] * side, p[1] * side))
     return canvas.resize((size, size), Image.LANCZOS)
 
 
 def draw_mark_only(size: int) -> Image.Image:
     side = size * SUPERSAMPLE
     canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    _draw_mark(canvas, side)
+    _draw_shapes(canvas, mark_shapes(include_shadow=False), lambda p: (p[0] * side, p[1] * side))
     return canvas.resize((size, size), Image.LANCZOS)
+
+
+# 自适应图标画布 108dp，系统蒙版至少露出中央 72dp，66dp 以内保证不被任何蒙版裁到。
+# 按「离中心最远的点」缩放：红圈笔尖最远 35dp（在 72dp 可见区内），纸片与脸都在 66dp 安全区内。
+ADAPTIVE_FARTHEST_RADIUS_RATIO = 35 / 108
+
+
+def _adaptive_transform(shapes: list[Shape], side: float):
+    left, top, right, bottom = _bounds(shapes)
+    center_x, center_y = (left + right) / 2, (top + bottom) / 2
+    farthest = max(
+        math.hypot(x - center_x, y - center_y) for shape in shapes for x, y in shape.points
+    )
+    scale = side * ADAPTIVE_FARTHEST_RADIUS_RATIO / farthest
+    return lambda p: (side / 2 + (p[0] - center_x) * scale, side / 2 + (p[1] - center_y) * scale)
 
 
 def draw_adaptive_foreground(size: int) -> Image.Image:
-    """透明底前景：把图形裁到实际边界后缩放至安全区约 62%，居中放置。"""
     side = size * SUPERSAMPLE
-    full_mark = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    _draw_mark(full_mark, side)
-    bounds = full_mark.getbbox()
-    if bounds is None:
-        return Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    cropped = full_mark.crop(bounds)
-    target_side = round(side * 0.62)
-    ratio = target_side / max(cropped.width, cropped.height)
-    resized = cropped.resize(
-        (
-            max(1, round(cropped.width * ratio)),
-            max(1, round(cropped.height * ratio)),
-        ),
-        Image.LANCZOS,
-    )
+    shapes = mark_shapes(include_shadow=True)
     canvas = Image.new("RGBA", (side, side), (0, 0, 0, 0))
-    canvas.alpha_composite(
-        resized,
-        ((side - resized.width) // 2, (side - resized.height) // 2),
-    )
+    _draw_shapes(canvas, shapes, _adaptive_transform(shapes, side))
     return canvas.resize((size, size), Image.LANCZOS)
+
+
+# ------------------------------------------------------------------ 矢量
+
+
+def _path_data(points: list[Point], transform, precision: int) -> str:
+    formatted = [
+        f"{round(x, precision):g},{round(y, precision):g}"
+        for x, y in (transform(point) for point in points)
+    ]
+    return "M" + " L".join(formatted) + " Z"
+
+
+def build_svg() -> str:
+    paths = []
+    for shape in mark_shapes(include_shadow=True):
+        opacity = f' fill-opacity="{shape.alpha:g}"' if shape.alpha < 1 else ""
+        data = _path_data(shape.points, lambda p: (p[0] * 1024, p[1] * 1024), 1)
+        paths.append(f'  <path fill="{shape.color}"{opacity} d="{data}"/>')
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">\n'
+        "  <!-- 由 scripts/generate_brand_assets.py 生成，请勿手改。 -->\n"
+        "  <defs>\n"
+        '    <linearGradient id="brandGradient" x1="0" y1="0" x2="0" y2="1">\n'
+        f'      <stop offset="0" stop-color="{BACKGROUND_TOP}"/>\n'
+        f'      <stop offset="1" stop-color="{BACKGROUND_BOTTOM}"/>\n'
+        "    </linearGradient>\n"
+        "  </defs>\n"
+        '  <rect x="0" y="0" width="1024" height="1024" rx="225" ry="225" fill="url(#brandGradient)"/>\n'
+        + "\n".join(paths)
+        + "\n</svg>\n"
+    )
+
+
+def build_adaptive_foreground_vector() -> str:
+    shapes = mark_shapes(include_shadow=True)
+    transform = _adaptive_transform(shapes, 108)
+    paths = []
+    for shape in shapes:
+        alpha = f'\n        android:fillAlpha="{shape.alpha:g}"' if shape.alpha < 1 else ""
+        paths.append(
+            "    <path\n"
+            f'        android:fillColor="{shape.color}"{alpha}\n'
+            f'        android:pathData="{_path_data(shape.points, transform, 2)}" />'
+        )
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        "<!-- 自适应图标前景：108dp 画布。红圈笔尖离中心最远 35dp（在 72dp 可见区内），纸片与脸在 66dp 安全区内。\n"
+        "     由 scripts/generate_brand_assets.py 生成，与 assets/brand/logo.svg 同一套形状，请勿手改。 -->\n"
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+        '    android:width="108dp"\n'
+        '    android:height="108dp"\n'
+        '    android:viewportWidth="108"\n'
+        '    android:viewportHeight="108">\n'
+        + "\n".join(paths)
+        + "\n</vector>\n"
+    )
+
+
+def build_notification_icon_vector() -> str:
+    """通知栏小图标：单色剪影。纸片上镂空出脸，折角单独成块并留一道缝。"""
+    slip = slip_outline()
+    # 折角整块从纸片上镂空，再把缩小一圈的折角填回去，中间留出一道缝。
+    fold_cutout = fold_triangle()
+    fold = fold_triangle(inset=0.3)
+    reference = [Shape(slip, "#FFFFFF"), Shape(fold, "#FFFFFF")]
+    left, top, right, bottom = _bounds(reference)
+    scale = 20 / max(right - left, bottom - top)
+    offset_x = 12 - (left + right) / 2 * scale
+    offset_y = 12 - (top + bottom) / 2 * scale
+
+    def transform(p: Point) -> Point:
+        return (offset_x + p[0] * scale, offset_y + p[1] * scale)
+
+    silhouette = " ".join(
+        _path_data(points, transform, 2) for points in [slip, fold_cutout, *face_shapes()]
+    )
+    return (
+        '<?xml version="1.0" encoding="utf-8"?>\n'
+        "<!-- 通知栏小图标：单色剪影（折角纸片 + 镂空的「哎呀」脸），系统按主题着色。\n"
+        "     由 scripts/generate_brand_assets.py 生成，请勿手改。 -->\n"
+        '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+        '    android:width="24dp"\n'
+        '    android:height="24dp"\n'
+        '    android:viewportWidth="24"\n'
+        '    android:viewportHeight="24">\n'
+        "    <path\n"
+        '        android:fillColor="#FFFFFFFF"\n'
+        '        android:fillType="evenOdd"\n'
+        f'        android:pathData="{silhouette}" />\n'
+        "    <path\n"
+        '        android:fillColor="#FFFFFFFF"\n'
+        f'        android:pathData="{_path_data(fold, transform, 2)}" />\n'
+        "</vector>\n"
+    )
+
+
+# ------------------------------------------------------------------ 输出
 
 
 def sync_preview_logo() -> int:
@@ -237,13 +427,9 @@ def sync_preview_logo() -> int:
     preview_path = ROOT / "docs" / "ui-preview.html"
     if not preview_path.exists():
         return 0
-    encoded = base64.b64encode(
-        (BRAND_DIRECTORY / "logo-1024.png").read_bytes()
-    ).decode("ascii")
+    encoded = base64.b64encode((BRAND_DIRECTORY / "logo-1024.png").read_bytes()).decode("ascii")
     data_uri = f"data:image/png;base64,{encoded}"
-    pattern = re.compile(
-        r'src="(?:data:image/png;base64,[^"]+|\.\./assets/brand/logo-1024\.png)"'
-    )
+    pattern = re.compile(r'src="(?:data:image/png;base64,[^"]+|\.\./assets/brand/logo-1024\.png)"')
     source = preview_path.read_text(encoding="utf-8")
     updated, count = pattern.subn(f'src="{data_uri}"', source)
     preview_path.write_text(updated, encoding="utf-8")
@@ -252,12 +438,19 @@ def sync_preview_logo() -> int:
 
 def main() -> None:
     BRAND_DIRECTORY.mkdir(parents=True, exist_ok=True)
-    (BRAND_DIRECTORY / "logo.svg").write_text(SVG_SOURCE, encoding="utf-8")
+    (BRAND_DIRECTORY / "logo.svg").write_text(build_svg(), encoding="utf-8")
     draw_logo(1024).save(BRAND_DIRECTORY / "logo-1024.png")
     draw_mark_only(1024).save(BRAND_DIRECTORY / "logo-mark-1024.png")
     draw_logo(512).save(BRAND_DIRECTORY / "play-store-512.png")
-    draw_adaptive_foreground(432).save(
-        BRAND_DIRECTORY / "adaptive-foreground-432.png"
+    draw_adaptive_foreground(432).save(BRAND_DIRECTORY / "adaptive-foreground-432.png")
+    draw_logo(IN_APP_LOGO_PIXELS).save(BRAND_DIRECTORY / f"logo-{IN_APP_LOGO_PIXELS}.png")
+
+    drawable_directory = ANDROID_RESOURCE_DIRECTORY / "drawable"
+    (drawable_directory / "ic_launcher_foreground.xml").write_text(
+        build_adaptive_foreground_vector(), encoding="utf-8"
+    )
+    (drawable_directory / "ic_notification_review.xml").write_text(
+        build_notification_icon_vector(), encoding="utf-8"
     )
 
     generated = []
@@ -275,8 +468,10 @@ def main() -> None:
         "logo-mark-1024.png",
         "play-store-512.png",
         "adaptive-foreground-432.png",
+        f"logo-{IN_APP_LOGO_PIXELS}.png",
     ):
         print(f"  assets/brand/{item}")
+    print("  drawable/ic_launcher_foreground.xml、drawable/ic_notification_review.xml")
     for item in generated:
         print(f"  {item} (ic_launcher.png / ic_launcher_round.png)")
     embedded_count = sync_preview_logo()

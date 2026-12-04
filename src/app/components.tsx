@@ -2,6 +2,7 @@
 import React, { useCallback, useRef } from 'react';
 import {
   Animated,
+  Image,
   StyleProp,
   Text,
   TextInput,
@@ -13,7 +14,6 @@ import {
 } from 'react-native';
 import {
   applicationStyles,
-  BRAND_COLORS,
   RADIUS,
   resolvePalette,
   SPACING,
@@ -54,110 +54,23 @@ function semanticColors(
 
 /* ---------------------------------------------------------------- 品牌 */
 
+const BRAND_LOGO_SOURCE = require('../../assets/brand/logo-192.png');
+
 interface BrandLogoProps {
   size?: number;
-  /** 外框是否使用品牌紫；关闭后适合放在深色品牌头上。 */
-  showFrame?: boolean;
 }
 
-/** 纯 View 绘制的品牌标记：紫色圆角底 + 打开的书 + 绿色对勾 + 星芒。 */
-export function BrandLogo({ size = 48, showFrame = true }: BrandLogoProps) {
-  const unit = size / 48;
-  const frameColor = showFrame ? BRAND_COLORS.violet : BRAND_COLORS.violetDeep;
+/**
+ * 品牌标记「圈中的小纸片」：折角的错题纸片被红笔圈环绕。
+ * 位图由 scripts/generate_brand_assets.py 生成，与启动器图标是同一套形状。
+ */
+export function BrandLogo({ size = 48 }: BrandLogoProps) {
   return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        borderRadius: size * 0.28,
-        backgroundColor: frameColor,
-        overflow: 'hidden',
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}>
-      <View
-        style={{
-          position: 'absolute',
-          top: 0,
-          left: 0,
-          right: 0,
-          height: size * 0.55,
-          backgroundColor: 'rgba(255,255,255,0.11)',
-        }}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          top: size * 0.27,
-          left: size * 0.19,
-          width: size * 0.62,
-          height: size * 0.46,
-          borderRadius: size * 0.06,
-          backgroundColor: '#FFFFFF',
-          flexDirection: 'row',
-          overflow: 'hidden',
-        }}>
-        <View
-          style={{
-            flex: 1,
-            paddingLeft: size * 0.07,
-            paddingTop: size * 0.09,
-            gap: size * 0.055,
-            borderRightWidth: Math.max(1, unit),
-            borderRightColor: BRAND_COLORS.violetBorder,
-          }}>
-          <View style={{ height: Math.max(1, unit * 1.6), width: '70%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetLight }} />
-          <View style={{ height: Math.max(1, unit * 1.6), width: '55%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetBorder }} />
-          <View style={{ height: Math.max(1, unit * 1.6), width: '64%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetBorder }} />
-        </View>
-        <View
-          style={{
-            flex: 1,
-            paddingLeft: size * 0.07,
-            paddingTop: size * 0.09,
-            gap: size * 0.055,
-          }}>
-          <View style={{ height: Math.max(1, unit * 1.6), width: '68%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetBorder }} />
-          <View style={{ height: Math.max(1, unit * 1.6), width: '52%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetBorder }} />
-          <View style={{ height: Math.max(1, unit * 1.6), width: '60%', borderRadius: 2, backgroundColor: BRAND_COLORS.violetBorder }} />
-        </View>
-      </View>
-      <View
-        style={{
-          position: 'absolute',
-          right: size * 0.08,
-          bottom: size * 0.1,
-          width: size * 0.34,
-          height: size * 0.34,
-          borderRadius: RADIUS.pill,
-          backgroundColor: BRAND_COLORS.mint,
-          borderWidth: Math.max(1, unit * 1.5),
-          borderColor: '#FFFFFF',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}>
-        <Text
-          style={{
-            color: '#FFFFFF',
-            fontSize: size * 0.22,
-            fontWeight: '800',
-            lineHeight: size * 0.26,
-          }}>
-          ✓
-        </Text>
-      </View>
-      <Text
-        style={{
-          position: 'absolute',
-          top: size * 0.05,
-          right: size * 0.1,
-          color: '#FFD36E',
-          fontSize: size * 0.2,
-          lineHeight: size * 0.24,
-        }}>
-        ✦
-      </Text>
-    </View>
+    <Image
+      source={BRAND_LOGO_SOURCE}
+      style={{ width: size, height: size, borderRadius: size * 0.22 }}
+      accessibilityIgnoresInvertColors
+    />
   );
 }
 
