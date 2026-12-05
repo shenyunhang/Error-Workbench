@@ -25,25 +25,26 @@ npm test -- --runInBand
 npm run android
 ```
 
-**构建在 GitHub，分发在 Gitee。** 代码同时托管在两边，`git push` 一次同步：
+**构建在 GitHub，分发在 Gitee。**
 
-- <https://gitee.com/shenyunhang01/Error-Workbench> — 主仓库，承载 Release
-- <https://github.com/shenyunhang/Error-Workbench> — 构建用，`.github/workflows/`
+- <https://github.com/shenyunhang/Error-Workbench> — 源码与构建，唯一的代码仓库
+- <https://gitee.com/shenyunhang01/Error-Workbench> — 只承载 Release 附件，不放源码
 
 分发必须在 Gitee：GitHub Release 的下载会 302 到 `release-assets.githubusercontent.com`，该域名在国内被阻断，而 App 内自更新走 Android `DownloadManager`，不经任何代理，下载必然失败。`api.github.com` 相对可达，所以症状是「能检查到新版本，但下不下来」。公共反代（`gh-proxy` 一类）会限流或关停，自动更新静默失效后极难排查，不作为依赖。
 
-构建留在 GitHub：Actions 对公开仓库免费且成熟，Gitee Go 的免费额度有限（单仓库 200 分钟 + 账号每月 500 分钟），将来 iPad 链路还要 macOS runner，而 Gitee Go 没有 macOS 构建资源。
+构建留在 GitHub：Actions 对公开仓库免费且成熟，将来 iPad 链路还要 macOS runner，这里现成就有。
 
-流水线本身只负责准备环境，步骤都在 `scripts/` 下，换 CI 平台时逻辑不用重写：
+Gitee 那边只承载 Release，不放源码——源码的唯一出处是 GitHub，两边各有一份只会多一份维护。
+
+发版流水线只负责准备环境，三个步骤各对应一支脚本：
 
 | 脚本 | 职责 |
 | --- | --- |
 | `ci-build-release.sh` | 补 SDK 组件、配签名、`assembleRelease`、产出三件资产 |
-| `ci-verify.sh` | 类型检查、Lint、单元测试 |
-| `ensure-node.sh` | 构建机 Node 不达标时自举 Node 22（不假定 runner 预装） |
-| `ci-diagnostics.sh` | 开头打印环境自述，失败时区分环境问题与代码问题 |
-| `check-release-asset-size.sh` | 上传前按 Gitee 上限拦截超大资产 |
+| `check-release-asset-size.sh` | 上传前按 Gitee 的 100MB 上限拦截超大资产 |
 | `publish_gitee_release.py` | 调 Gitee 开放 API 建 Release 并上传附件 |
+
+`version.json` 排在最后上传：客户端是先找它、再按其中的 `apkFileName` 找 APK，它等价于「这个 Release 已就绪」的标志位，而几十 MB 的 APK 跨境传输要好几分钟。
 
 **APK 只构建 `arm64-v8a`。** v0.8.5 的包有 114.3 MiB，其中 `lib/` 下的 native 库占 105.7 MiB（x86_64 29.7、x86 28.3、arm64-v8a 28.2、armeabi-v7a 19.5），非 lib 的 dex、assets、资源加起来只有 7.9 MiB —— Hermes、op-sqlite、Nitro Modules、quick-crypto 各带一套 C++ 库，有几个 ABI 就乘几遍。而 Gitee 的单个附件上限是 100MB，那个包传不上去。砍到只剩 arm64-v8a 后约 36 MiB，同时满足上限并显著改善国内下载体验。代价是 32 位设备装不上；真有设备装不了就改回 `arm64-v8a,armeabi-v7a`（约 56 MiB，仍在限制内）。Gitee 另有仓库总附件 1GB 的限制，按 36 MiB 算约能存 26 个版本，之后需要清理旧 Release 的附件。
 

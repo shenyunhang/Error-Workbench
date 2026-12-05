@@ -5,18 +5,12 @@
 #   error-workbench-<版本名>.apk.sha256
 #   version.json
 #
-# 这段逻辑原先写在 .github/workflows/release-android.yml 里。迁到 Gitee 之后，
-# Gitee Go 的 build@android 插件只能填一串 commands，没有 GitHub Actions 那种
-# 按 step 编排的语法，而且相邻命令是否共享同一个 shell 进程也没有保证（Node 自举
-# 要改 PATH，必须和后续命令同进程）。所以把全部步骤收敛进脚本：流水线那边只需要写
-# `bash scripts/ci-build-release.sh`。这样流水线配置怎么变都不影响构建过程本身，
-# 本地在 Linux 上也能跑出同样的产物。
+# 由 .github/workflows/release-android.yml 调用。步骤收敛在脚本里而不是摊在
+# workflow 的 step 列表里，这样在 Linux 上本地执行同一个脚本就能复现 CI 的产物。
 #
 # 可选环境变量：
 #   ERROR_WORKBENCH_VERSION_NAME   版本名，不带 v 前缀，例如 0.8.6。
-#       缺省时从指向 HEAD 的 v* tag 推断——Gitee Go 的系统级参数里没有「当前 tag」
-#       这一项（只有 GITEE_BRANCH / GITEE_COMMIT / GITEE_COMMIT_MESSAGE 等），
-#       拿不到环境变量，只能回到 git 自己找。
+#       缺省时从指向 HEAD 的 v* tag 推断，本地手工出包时不用额外传参。
 #   ERROR_WORKBENCH_VERSION_CODE   版本号，缺省时取 git 提交数
 #   ERROR_WORKBENCH_KEYSTORE_BASE64 / _KEYSTORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD
 #       四个都提供时用正式 keystore 签名；否则退回仓库内的 debug.keystore。
@@ -26,17 +20,6 @@ set -euo pipefail
 
 REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPOSITORY_ROOT"
-
-# shellcheck source=scripts/ci-diagnostics.sh
-. "${REPOSITORY_ROOT}/scripts/ci-diagnostics.sh"
-error_workbench_report_environment
-error_workbench_assert_checkout
-
-# 浅克隆既少算提交数，也看不到 tag，两件事都要完整历史，所以先补齐再做判断。
-if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
-  git fetch --unshallow
-fi
-git fetch --tags --force > /dev/null 2>&1 || true
 
 if [ -z "${ERROR_WORKBENCH_VERSION_NAME:-}" ]; then
   # 一个提交上可能打了多个 tag，只认 v 开头的，取排序后的最后一个。
@@ -49,7 +32,9 @@ if [ -z "${ERROR_WORKBENCH_VERSION_NAME:-}" ]; then
   echo "从 tag $RELEASE_TAG 推断出版本名 $ERROR_WORKBENCH_VERSION_NAME"
 fi
 
-# versionCode 取提交数，保证单调递增。
+# versionCode 取提交数，保证单调递增。这一步和上面的 tag 推断都要求完整历史，
+# 浅克隆会少算提交数、也看不到 tag，所以 workflow 的 checkout 必须带 fetch-depth: 0
+# （__tests__/releasePipeline.test.ts 锁住了这一条）。
 if [ -z "${ERROR_WORKBENCH_VERSION_CODE:-}" ]; then
   ERROR_WORKBENCH_VERSION_CODE="$(git rev-list --count HEAD)"
 fi
@@ -57,10 +42,6 @@ export ERROR_WORKBENCH_VERSION_CODE
 export ERROR_WORKBENCH_VERSION_NAME
 
 echo "版本名=$ERROR_WORKBENCH_VERSION_NAME  版本号=$ERROR_WORKBENCH_VERSION_CODE"
-
-# shellcheck source=scripts/ensure-node.sh
-. "${REPOSITORY_ROOT}/scripts/ensure-node.sh"
-error_workbench_ensure_node
 
 echo "==> 安装依赖"
 npm ci

@@ -149,7 +149,11 @@ def main() -> int:
 
     apk_path = repository_root / metadata["apkFileName"]
     checksum_path = repository_root / f"{metadata['apkFileName']}.sha256"
-    assets = [metadata_path, apk_path, checksum_path]
+    # version.json 必须最后传。客户端（src/feature/update/releaseClient.ts）是先找
+    # version.json、再按其中的 apkFileName 找 APK，所以它等价于「这个 Release 已就绪」
+    # 的标志位。APK 有几十 MB、要从海外 runner 传到国内，耗时远长于另外两件；先传
+    # version.json 的话，这段窗口里来检查更新的客户端会看到一个缺 APK 的 Release。
+    assets = [apk_path, checksum_path, metadata_path]
     missing = [str(path.name) for path in assets if not path.is_file()]
     if missing:
         print(f"发布资产缺失: {'、'.join(missing)}", file=sys.stderr)

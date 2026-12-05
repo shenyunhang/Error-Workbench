@@ -184,10 +184,7 @@ error-workbench/
 │       └── permissionVisibility.ts # 权限展示层过滤（系统托管 / 不适用）
 ├── android/                        # 官方模板；追加 FileProvider、APK 安装模块、NSD
 ├── ios/                            # 官方模板；iPad 阶段追加 Bonjour 与权限声明
-├── scripts/                        # CI 与构建脚本，逻辑不放在流水线 YAML 里
-│   ├── ensure-node.sh              # 被 source：构建机 Node 不达标时自举 Node 22
-│   ├── ci-diagnostics.sh           # 被 source：环境自述 + 检出完整性校验
-│   ├── ci-verify.sh                # typecheck + lint + test
+├── scripts/                        # 发版三步，逻辑不放在流水线 YAML 里
 │   ├── ci-build-release.sh         # 补 SDK、配签名、assembleRelease、产出三件资产
 │   ├── check-release-asset-size.sh # 上传前按 Gitee 100MB 上限拦截
 │   ├── publish_gitee_release.py    # 调 Gitee 开放 API 建 Release 并上传附件
@@ -324,11 +321,11 @@ iPad 阶段没有对应的流水线文件：iOS 构建必须在 macOS + Xcode �
 
 分发不能用 GitHub：`github.com/.../releases/download/...` 会 302 到 `release-assets.githubusercontent.com`（带 `sig` 与 `jwt`、约 1 小时有效的临时地址），该域名在国内被阻断。App 内自更新走 Android `DownloadManager`，不经任何代理，下载必然失败；而 `api.github.com` 相对可达，所以症状是「能检查到新版本，但下不下来」。那个临时地址的时效性也排除了预先写死直链的做法，任何镜像都得实时代理整条 302 链路，公共反代（`gh-proxy` 一类）会限流或关停，不作为自动更新的依赖。Gitee Release 附件实测匿名可下（HTTP 200，CDN 域名 `foruda.gitee.com`）。
 
-构建不用 Gitee Go：Actions 对公开仓库免费且成熟，Gitee Go 免费额度有限（单仓库 200 分钟 + 账号每月 500 分钟），将来 iPad 链路还要 macOS runner 而 Gitee Go 没有。Gitee Go 的 `build@android` 插件本身可用（自带 JDK/Gradle/SDK/NDK，参数为 `jdkVersion`、`gradleVersion`、`buildToolsVersion`、`ndkVersion`），若将来需要迁回，注意三点：没有 `nodeVersion` 参数（内置 `build@nodejs` 最高 Node 15.12.0）；`buildToolsVersion`/`ndkVersion` 只能选预置版本；系统级参数里没有「当前 tag」。这三点都已由 `scripts/` 下的脚本消化，脚本本身是平台中立的。
+构建不迁 Gitee：Actions 对公开仓库免费且成熟，将来 iPad 链路还要 macOS runner，这里现成就有。Gitee 侧只保留 Release 附件，不放源码——源码的唯一出处是 GitHub，两边各存一份只会多一份维护，而发布本身不需要 Gitee 持有代码：`POST /releases` 在 `tag_name` 不存在时会按 `target_commitish` 自动建 tag（沿用 Gitea 的 `createTag` 行为）。
 
 **体积约束**：APK 只构建 `arm64-v8a`。v0.8.5 的包 114.3 MiB，`lib/` 下的 native 库占 105.7 MiB（x86_64 29.7、x86 28.3、arm64-v8a 28.2、armeabi-v7a 19.5），非 lib 部分仅 7.9 MiB——Hermes、op-sqlite、Nitro Modules、quick-crypto 各带一套 C++ 库，有几个 ABI 就乘几遍。Gitee 单个附件上限 100MB，那个包传不上去；砍到只剩 arm64-v8a 后约 36 MiB。`scripts/check-release-asset-size.sh` 在上传前按这条上限拦截，避免等 API 报错才发现。仓库总附件上限 1GB（且该额度把仓库附件与发行版附件合并统计），按 36 MiB 计约 26 个版本，之后需清理旧 Release 附件。
 
-**构建步骤**：tag `v*` 触发 `.github/workflows/release-android.yml`，checkout 用 `fetch-depth: 0`（versionCode 取提交数、版本名靠 tag 推断，浅克隆两样都拿不到），随后把一切交给 `scripts/ci-build-release.sh`。脚本 `npm ci`，用 `sdkmanager --channel=3` 补齐 `platforms;android-37.0`、`platforms;android-35`、`build-tools;37.0.0`、`ndk;27.1.12297006`，再执行 `bash ./gradlew assembleRelease --no-daemon --stacktrace`（RN 的 JS bundle 由 Gradle 任务自动打包进 APK）。`platforms;android-35` 是 `react-native-image-picker` 在自身 `build.gradle` 里硬编码 `compileSdkVersion 35` 的结果，它不读根项目 `ext`，缺了会在解析 `:react-native-image-picker:compileReleaseJavaWithJavac` 依赖时失败；其余库通过 `safeExtGet` / `getExtOrDefault` 读取根项目 `ext` 的 `compileSdkVersion=37`。输出目录是 `android/app/build/outputs/apk/release/app-release.apk`。产出 `error-workbench-<version>.apk`、SHA-256 校验文件、`version.json`（实际字段为 `versionCode`、`versionName`、`apkFileName`、`sha256`；tag 与下载地址由 `/releases/latest` 响应和 asset 列表提供），三件一起由 `scripts/publish_gitee_release.py` 发布到 Gitee Release：先 `POST /repos/{owner}/{repo}/releases` 建 Release，再逐个 `POST .../releases/{id}/attach_files` 传附件——Gitee 没有 `softprops/action-gh-release` 的等价插件。`versionCode` 取 `git rev-list --count HEAD`，严格递增；workflow 侧已用 `fetch-depth: 0` 取全量历史，脚本里仍保留 `git fetch --unshallow` 的兜底判断，便于在本地或别的 CI 上直接跑。
+**构建步骤**：tag `v*` 触发 `.github/workflows/release-android.yml`，checkout 用 `fetch-depth: 0`（versionCode 取提交数、版本名靠 tag 推断，浅克隆两样都拿不到），随后把一切交给 `scripts/ci-build-release.sh`。脚本 `npm ci`，用 `sdkmanager --channel=3` 补齐 `platforms;android-37.0`、`platforms;android-35`、`build-tools;37.0.0`、`ndk;27.1.12297006`，再执行 `bash ./gradlew assembleRelease --no-daemon --stacktrace`（RN 的 JS bundle 由 Gradle 任务自动打包进 APK）。`platforms;android-35` 是 `react-native-image-picker` 在自身 `build.gradle` 里硬编码 `compileSdkVersion 35` 的结果，它不读根项目 `ext`，缺了会在解析 `:react-native-image-picker:compileReleaseJavaWithJavac` 依赖时失败；其余库通过 `safeExtGet` / `getExtOrDefault` 读取根项目 `ext` 的 `compileSdkVersion=37`。输出目录是 `android/app/build/outputs/apk/release/app-release.apk`。产出 `error-workbench-<version>.apk`、SHA-256 校验文件、`version.json`（实际字段为 `versionCode`、`versionName`、`apkFileName`、`sha256`；tag 与下载地址由 `/releases/latest` 响应和 asset 列表提供），三件一起由 `scripts/publish_gitee_release.py` 发布到 Gitee Release：先 `POST /repos/{owner}/{repo}/releases` 建 Release，再逐个 `POST .../releases/{id}/attach_files` 传附件——Gitee 没有 `softprops/action-gh-release` 的等价插件。上传顺序是 APK → `.sha256` → `version.json`：客户端先找 `version.json` 再按其中的 `apkFileName` 找 APK，它等价于「Release 已就绪」的标志位，而几十 MB 的 APK 从海外 runner 传到国内要好几分钟，先传元数据会在这段窗口里暴露一个缺 APK 的 Release（v0.8.6 首发时就是这样）。`versionCode` 取 `git rev-list --count HEAD`，严格递增，和 tag 推断一样依赖完整历史，所以 checkout 的 `fetch-depth: 0` 是硬要求。
 
 **签名引导**：4 个 Secrets（`ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD`）齐备时使用正式 release keystore；未配置时 workflow 打印 `::warning::` 并退化到仓库内公开的 `debug.keystore`，让首个版本无需手工配置 Secrets 即可发布。退化签名在所有后续未配置 Secrets 的构建间保持一致，因此自更新覆盖安装仍然成立，但密钥公开意味着任何人都可用同一密钥签名 APK。正式分发前必须配置 Secrets，且切换 keystore 会导致旧版本无法覆盖升级、需要卸载重装（数据会丢失），所以切换只能发生在首个正式版本之前。
 
@@ -352,7 +349,7 @@ AndroidManifest 声明 `REQUEST_INSTALL_PACKAGES`，用 `FileProvider`（`export
 
 iPadOS 不能从 Gitee Release 直接安装 IPA，必须经 App Store Connect。链路形态：tag `v*` 触发构建，在 macOS 上用 Xcode 归档 RN 工程 → `xcodebuild -exportArchive`（method `app-store-connect`）→ 用 App Store Connect API Key 上传 TestFlight（fastlane pilot 或等价动作）。签名证书与描述文件通过 fastlane match 或手动导入，材料放流水线私密变量。
 
-**执行环境已经有了**：构建保留在 GitHub Actions，其 `macos-14` runner 对公开仓库免费，是这条链路的现成载体，不需要额外引入平台。这也是「构建在 GitHub、分发在 Gitee」这个分工的附带收益之一——若当初把构建一并迁到 Gitee Go，iPad 链路就会无处落脚：Gitee Go 的云端构建任务是 Docker 容器只能跑 Linux，自有主机组的 Agent 安装脚本只提供 `gitee-go-runner-linux-amd64`、没有 darwin 版本，自备 Mac 也挂不进主机组。
+**执行环境已经有了**：构建在 GitHub Actions，其 `macos-14` runner 对公开仓库免费，是这条链路的现成载体，不需要额外引入平台。这是「构建在 GitHub、分发在 Gitee」这个分工的附带收益——分发侧的国内可达性和构建侧的 macOS 资源各取所需。
 
 在此之前还有更前置的阻塞：`ios/` 目前只有 `ErrorWorkbench/`、`ErrorWorkbench.xcodeproj` 与 `Podfile`，没有 `Podfile.lock`、没有 `Pods/`、没有 `.xcworkspace`（RN 工程必须用 workspace 构建），Bundle ID 仍是占位 `cn.example.errorworkbench`，Apple Developer 账号与签名材料均未就绪。
 
@@ -369,7 +366,7 @@ iPadOS 不能从 Gitee Release 直接安装 IPA，必须经 App Store Connect。
 
 **App 内不做 iOS 自更新**：TestFlight 应用自身会推送新构建，测试者可开启自动更新。App 内只显示当前版本与「打开 TestFlight」入口，避免与 Android 逻辑共用导致误导。构建处理卡住时常见原因是出口合规（`ITSAppUsesNonExemptEncryption`）或隐私清单缺失，上传前在 `Info.plist` 配置好。
 
-**CI 成本**：GitHub Actions 对公开仓库免费且不计量，Linux 与 macOS runner 都不扣额度，所以 `verify`（JS 侧校验）与 `release-android`（整包构建）可以分开两条 workflow 各跑各的，将来加一条 iOS workflow 也不涉及成本取舍。作为对照，Gitee Go 按构建时长扣额度：开通后单仓库送 200 分钟（永久有效），账号每月另有 500 分钟，超出需购买加时包（400 分钟 100 元起）（<https://help.gitee.com/gitee-go/price>）。一次 Android 发版构建约 20 分钟，那点额度大致只够每月 20 余次发版——这是不把构建迁过去的理由之一。
+**CI 成本**：GitHub Actions 对公开仓库免费且不计量，Linux 与 macOS runner 都不扣额度，所以 `verify`（JS 侧校验）与 `release-android`（整包构建）分成两条 workflow 各跑各的，将来加一条 iOS workflow 也不涉及成本取舍。
 
 ### 6.7 两端更新链路对比
 
@@ -648,7 +645,6 @@ Android 首期与 P1 的主要能力均已落地；未实现项集中在需要�
 - Gitee 开放 API（Releases 与附件接口定义）：<https://gitee.com/api/v5/swagger>
 - Gitee 发行版附件限制（单附件 100M、单仓库总附件 1G，含仓库附件）：<https://help.gitee.com/repository/release/intro>
 - Gitee 社区版配额（附件单文件 100MB、单仓库附件总容量 1G）：<https://help.gitee.com/account/usage-quota>
-- Gitee Go 定价与免费构建时长：<https://help.gitee.com/gitee-go/price>
-- Gitee Go 云端编译插件支持的语言与版本：<https://help.gitee.com/gitee-go/plugin/ci-build>
+- Gitee 创建发行版时自动建 tag 的行为（tag 不存在则按 target 创建）：<https://help.gitee.com/enterprise/pipeline/plugin/gitee-release>
 - GitHub Actions iOS CI 到 TestFlight 流程：<https://techconcepts.org/blog/github-actions-ios>
 - Android 应用内更新（FileProvider / 权限 / 签名）：<https://blog.gitcode.com/be201e384947a58a30192db8f4a06a25.html>
