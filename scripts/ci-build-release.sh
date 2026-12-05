@@ -27,6 +27,11 @@ set -euo pipefail
 REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPOSITORY_ROOT"
 
+# shellcheck source=scripts/ci-diagnostics.sh
+. "${REPOSITORY_ROOT}/scripts/ci-diagnostics.sh"
+error_workbench_report_environment
+error_workbench_assert_checkout
+
 # 浅克隆既少算提交数，也看不到 tag，两件事都要完整历史，所以先补齐再做判断。
 if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
   git fetch --unshallow

@@ -8,8 +8,17 @@
 # 也能用同一条命令复现 CI 的校验结果。
 set -euo pipefail
 
+# Gitee Go 的构建机在 shell 初始化阶段会报 `getcwd: cannot access parent
+# directories`，说明进入脚本时的工作目录未必可用。所以一律从脚本自身位置反推仓库
+# 根，不依赖调用方的 cwd；下面这几行诊断信息在构建失败时能立刻区分「环境问题」
+# 和「代码问题」，值得占几行日志。
 REPOSITORY_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPOSITORY_ROOT"
+
+# shellcheck source=scripts/ci-diagnostics.sh
+. "${REPOSITORY_ROOT}/scripts/ci-diagnostics.sh"
+error_workbench_report_environment
+error_workbench_assert_checkout
 
 # shellcheck source=scripts/ensure-node.sh
 . "${REPOSITORY_ROOT}/scripts/ensure-node.sh"
