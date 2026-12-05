@@ -1,0 +1,35 @@
+#
+# 代码校验流水线：对应原 .github/workflows/verify.yml。
+#
+# 用「基于镜像的脚本执行」任务跑，因为 Gitee Go 自带的 build@nodejs 插件最高只到
+# Node 15.12.0，而 React Native 0.88 要求 Node >= 20，内置插件跑不起来。
+#
+# 这里给出的是 Gitee Go 可视化编辑器导出的结构。若平台校验报错，请在网页端用
+# 可视化编辑器新建一个「基于镜像的脚本执行」任务，镜像与命令照抄下面的 image /
+# commands 两项即可——真正的逻辑都在命令里，不依赖具体的 step 标识。
+#
+version: '1.0'
+name: verify
+displayName: 代码校验
+triggers:
+  push:
+    - matchType: PRECISE
+      branch: main
+  pr:
+    - matchType: PRECISE
+      branch: main
+stages:
+  - stage:
+      name: verify
+      displayName: 校验
+      steps:
+        - step: build@image
+          name: verify_all
+          displayName: 类型检查、Lint 与单元测试
+          # 该镜像自带 Node 与 JDK；这一步只跑 JS 侧校验，用不到 Android SDK。
+          image: docker.io/node:22
+          commands:
+            - npm ci
+            - npm run typecheck
+            - npm run lint
+            - npm test -- --runInBand

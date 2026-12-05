@@ -76,7 +76,7 @@ function toProgressPercent(progress: UpdateProgress): number {
 }
 
 /**
- * 冷启动、回前台与前台定时都会触发一次尝试；是否真的访问 GitHub 由
+ * 冷启动、回前台与前台定时都会触发一次尝试；是否真的访问 Gitee 由
  * shouldRunAutomaticCheck 节流。enabled 需等数据库与 versionCode 就绪后才置真。
  * 下载完成只落到「待确认」，只有用户点「立即安装」才会唤起系统安装器。
  */
@@ -169,7 +169,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
             setCurrentRelease(null);
             setProgressPercent(null);
             setPhase('idle');
-            setMessage(forced ? '当前已是 GitHub 上的最新版本' : null);
+            setMessage(forced ? '当前已是 Gitee 上的最新版本' : null);
             break;
           case 'check-failed':
             setPhase('failed');
@@ -345,7 +345,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     setCurrentConfirmation(null);
     setPhase('idle');
     setMessage(
-      `${target.release.versionName} 更新包已保留在本机，暂不安装。之后可在「立即检查 GitHub 最新版本」或「下载更新包」后重新确认；退出 App 不会自动安装。`,
+      `${target.release.versionName} 更新包已保留在本机，暂不安装。之后可在「立即检查 Gitee 最新版本」或「下载更新包」后重新确认；退出 App 不会自动安装。`,
     );
   }, [setCurrentConfirmation]);
 

@@ -21,7 +21,7 @@ import {
   saveCaptureTimeoutSeconds,
 } from '../../feature/settings/capturePreferences';
 import {
-  DEFAULT_GITHUB_REPOSITORY,
+  DEFAULT_GITEE_REPOSITORY,
   DEFAULT_PROVIDER_IDENTIFIER,
   applyProviderConfigurationTransfer,
   readProviderConfigurationTransfer,
@@ -97,7 +97,7 @@ export default function SettingsScreen({
   });
   const [repositoryForm, setRepositoryForm] = useState({
     owner: 'shenyunhang',
-    repository: DEFAULT_GITHUB_REPOSITORY,
+    repository: DEFAULT_GITEE_REPOSITORY,
   });
   const [backupFiles, setBackupFiles] = useState<string[]>([]);
   const [selectedBackupFile, setSelectedBackupFile] = useState<string | null>(
@@ -258,8 +258,8 @@ export default function SettingsScreen({
 
   const handleSaveRepository = useCallback(() => {
     saveRepositorySettings(repositoryForm.owner, repositoryForm.repository);
-    setLocalMessage('GitHub 仓库信息已保存，可在本页直接检查更新');
-    onMessage('GitHub 仓库信息已更新');
+    setLocalMessage('Gitee 仓库信息已保存，可在本页直接检查更新');
+    onMessage('Gitee 仓库信息已更新');
   }, [onMessage, repositoryForm]);
 
   const handleAutomaticUpdateChange = useCallback(
@@ -549,7 +549,7 @@ export default function SettingsScreen({
         </Card>
       ) : null}
 
-      <SectionTitle isDarkMode={isDarkMode}>GitHub 自更新</SectionTitle>
+      <SectionTitle isDarkMode={isDarkMode}>Gitee 自更新</SectionTitle>
       <TextField
         label="仓库所有者"
         value={repositoryForm.owner}
@@ -571,7 +571,7 @@ export default function SettingsScreen({
       <Card isDarkMode={isDarkMode}>
         <ToggleRow
           label="自动检查最新版本"
-          description="冷启动、回到前台和前台轮询时按间隔检查 GitHub /releases/latest；ETag 条件请求避免触发限流"
+          description="冷启动、回到前台和前台轮询时按间隔检查 Gitee /releases/latest；ETag 条件请求避免触发限流"
           value={automaticUpdatePreferences.automaticCheckEnabled}
           onValueChange={value =>
             handleAutomaticUpdateChange({ automaticCheckEnabled: value })
@@ -645,7 +645,7 @@ export default function SettingsScreen({
           />
         </View>
         <ActionButton
-          label={automaticUpdate.isBusy ? '处理中…' : '立即检查 GitHub 最新版本'}
+          label={automaticUpdate.isBusy ? '处理中…' : '立即检查 Gitee 最新版本'}
           onPress={automaticUpdate.checkNow}
           disabled={automaticUpdate.isBusy}
           tone="secondary"

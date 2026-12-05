@@ -115,7 +115,7 @@ function persistCheckOutcome(
 
 /**
  * 一次完整的自动更新流程：
- * 节流判断 → 检查 GitHub 最新 Release → 跳过版本判断 → 网络判断 → 下载 → 待确认。
+ * 节流判断 → 检查 Gitee 最新 Release → 跳过版本判断 → 网络判断 → 下载 → 待确认。
  * 下载完成不会唤起系统安装器；安装只由用户在设置页点「立即安装」触发。
  */
 export async function runAutomaticUpdate(
@@ -136,7 +136,7 @@ export async function runAutomaticUpdate(
     checkResult = await dependencies.checkLatest();
   } catch (error) {
     const message =
-      error instanceof Error ? error.message : '检查 GitHub Release 失败';
+      error instanceof Error ? error.message : '检查 Gitee Release 失败';
     persistCheckOutcome(dependencies, preferences, 'check-failed');
     return { status: 'check-failed', message };
   }

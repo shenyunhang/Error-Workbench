@@ -1,4 +1,8 @@
-export const GITHUB_API_VERSION = '2022-11-28';
+/**
+ * Gitee 开放 API 的版本前缀。Gitee 没有 GitHub 那种 `X-GitHub-Api-Version`
+ * 请求头，版本号直接写在路径里，因此只能作为 URL 片段使用。
+ */
+export const GITEE_API_BASE_URL = 'https://gitee.com/api/v5';
 export const RELEASE_METADATA_ASSET_NAME = 'version.json';
 export const UPDATE_CHECK_MINIMUM_INTERVAL_MILLISECONDS = 12 * 60 * 60 * 1000;
 
@@ -25,16 +29,22 @@ export type ReleaseCheckResult =
   | { status: 'update-available'; release: ReleaseInformation; etag: string | null }
   | { status: 'check-failed'; reason: 'rate-limited' | 'network-error' | 'metadata-invalid' | 'no-compatible-release'; message: string };
 
-interface GitHubReleaseAsset {
+interface GiteeReleaseAsset {
   name: string;
   browser_download_url: string;
 }
 
-interface GitHubReleaseResponse {
+/**
+ * Gitee 的 Release 对象。与 GitHub 的差别有两处会影响解析：
+ * 发布时间字段叫 `created_at` 而不是 `published_at`；
+ * `assets` 里除了自己上传的附件，还固定混有 Gitee 自动生成的
+ * 源码压缩包（`<tag>.zip` / `<tag>.tar.gz`），所以只能按文件名精确匹配。
+ */
+interface GiteeReleaseResponse {
   tag_name: string;
   body?: string | null;
-  published_at?: string;
-  assets?: GitHubReleaseAsset[];
+  created_at?: string;
+  assets?: GiteeReleaseAsset[];
 }
 
 interface ReleaseMetadata {
@@ -45,7 +55,7 @@ interface ReleaseMetadata {
 }
 
 function buildReleasesUrl(owner: string, repository: string): string {
-  return `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/releases/latest`;
+  return `${GITEE_API_BASE_URL}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/releases/latest`;
 }
 
 function parseReleaseMetadata(value: unknown): ReleaseMetadata | null {
@@ -70,7 +80,7 @@ function parseReleaseMetadata(value: unknown): ReleaseMetadata | null {
 }
 
 /**
- * 检查 GitHub Releases 的最新版本。ETag 命中 304 时直接判定无更新，
+ * 检查 Gitee Releases 的最新版本。ETag 命中 304 时直接判定无更新，
  * 避免消耗公开仓库未认证请求每小时 60 次的配额。
  */
 export async function checkLatestRelease(
@@ -78,8 +88,7 @@ export async function checkLatestRelease(
 ): Promise<ReleaseCheckResult> {
   const fetchImplementation = options.fetchImplementation ?? fetch;
   const headers: Record<string, string> = {
-    Accept: 'application/vnd.github+json',
-    'X-GitHub-Api-Version': GITHUB_API_VERSION,
+    Accept: 'application/json',
     'User-Agent': 'error-workbench-android',
   };
   if (options.cachedEtag) {
@@ -108,7 +117,7 @@ export async function checkLatestRelease(
     return {
       status: 'check-failed',
       reason: 'rate-limited',
-      message: `GitHub API 返回 HTTP ${response.status}，检查更新失败`,
+      message: `Gitee API 返回 HTTP ${response.status}，检查更新失败`,
     };
   }
 
@@ -116,14 +125,14 @@ export async function checkLatestRelease(
     return {
       status: 'check-failed',
       reason: 'network-error',
-      message: `GitHub API 返回 HTTP ${response.status}`,
+      message: `Gitee API 返回 HTTP ${response.status}`,
     };
   }
 
   const etag = response.headers.get('etag') ?? null;
-  let payload: GitHubReleaseResponse;
+  let payload: GiteeReleaseResponse;
   try {
-    payload = (await response.json()) as GitHubReleaseResponse;
+    payload = (await response.json()) as GiteeReleaseResponse;
   } catch {
     return {
       status: 'check-failed',
@@ -195,7 +204,7 @@ export async function checkLatestRelease(
       apkDownloadUrl: apkAsset.browser_download_url,
       sha256: metadata.sha256,
       releaseNotes: payload.body ?? '',
-      publishedAt: payload.published_at ?? '',
+      publishedAt: payload.created_at ?? '',
     },
   };
 }

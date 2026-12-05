@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 安卓手机 + 苹果 iPad，同一套代码 | 单一 TypeScript 代码库产出 Android APK 与 iPadOS IPA；iPad 需适配大屏分栏、横竖屏、Apple Pencil；Android 手机需适配窄屏 | 两台真机安装同一 commit 构建的包，核心流程一致 |
 | 数据放本地，同 WiFi 同步数据与 AI 配置 | 无云端数据库、无账号体系；每台设备持有完整数据副本；局域网内点对点同步；API Key 属于敏感配置，需单独处理 | 断网可查阅、练习、复习；两台设备同一 WiFi 下前台同步后数据一致 |
-| 项目在 GitHub，安卓下载已编译包更新，iPad 走 TestFlight | 公开仓库 + Releases 承载 APK；App 内实现 Android 自更新；iOS 构建上传 App Store Connect；CI 收敛到 GitHub Actions | 打 tag 后自动产出 APK；Android 端在 App 内完成升级 |
+| 项目在 Gitee，安卓下载已编译包更新，iPad 走 TestFlight | 公开仓库 + Releases 承载 APK；App 内实现 Android 自更新；iOS 构建上传 App Store Connect；CI 收敛到 Gitee Go | 打 tag 后自动产出 APK；Android 端在 App 内完成升级 |
 | 先设计架构和功能，确认后实现 | 本文档为设计基线，代码与之保持一致 | 目录、模块名、协议端点按第 5、6 节落地 |
 
 已确认的四项决策：
@@ -61,10 +61,10 @@
 
 | 方案 | 一套代码覆盖双端 | 渲染与运行时 | 端上 SQLite | 局域网 HTTP 服务 | iPad 大屏/手写 | CI 构建 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **React Native 0.88.x** | UI + 逻辑约 85% | Hermes V1 执行 JS bundle，Fabric 渲染为原生控件 | `@op-engineering/op-sqlite`（JSI 同步 API）或 `expo-sqlite` | Hermes 无 Node `net`/`http`；靠第三方原生模块，HTTP 层与路由仍由同一份 TS 代码实现 | 原生控件自适应较好 | GitHub Actions 直接跑 Gradle / Xcode，无需外部构建服务 | **已选** |
+| **React Native 0.88.x** | UI + 逻辑约 85% | Hermes V1 执行 JS bundle，Fabric 渲染为原生控件 | `@op-engineering/op-sqlite`（JSI 同步 API）或 `expo-sqlite` | Hermes 无 Node `net`/`http`；靠第三方原生模块，HTTP 层与路由仍由同一份 TS 代码实现 | 原生控件自适应较好 | CI 可直接跑 Gradle / Xcode，无需外部构建服务 | **已选** |
 | Flutter（Dart） | UI + 逻辑约 90%+ | AOT 编译为 ARM 机器码，Impeller 自绘 | drift / sqflite | `dart:io HttpServer` + `shelf`，纯 Dart 代码双端通用 | 需手工做分栏与 Pencil | `flutter build` 单工具链 | 未选 |
 | Kotlin Multiplatform + Compose Multiplatform | 逻辑共享，UI 可共享但 iOS 生态较新 | Android JVM / iOS Kotlin Native | SQLDelight | `commonMain` 中无统一 HTTP server，需 expect/actual 双实现 | SwiftUI 路线要写两套 UI | Xcode + Gradle 双工具链，CI 最复杂 | 未选 |
-| uni-app x（UTS） | 一套代码 | 编译为原生 | 可用 | 依赖插件生态，局域网服务能力 unknown | 大屏适配能力 unknown | 国内工具链，GitHub Actions 资料少 | 未选 |
+| uni-app x（UTS） | 一套代码 | 编译为原生 | 可用 | 依赖插件生态，局域网服务能力 unknown | 大屏适配能力 unknown | 国内工具链，CI 资料少 | 未选 |
 | PWA / Tauri 套壳 | 一套代码 | WebView | IndexedDB | 浏览器无法监听端口 | 差 | 简单 | 不满足原生能力 |
 
 RN 的能力来源与 Flutter 不同，这一点决定第 6.4 节的实现方式：
@@ -133,7 +133,7 @@ LWW 的已知边界：两台设备同时编辑同一道题的同一字段，较�
 │ FileProvider/APK 安装 · 生命周期 · Keystore/Keychain          │
 ├─────────────────────────────────────────────────────────────┤
 │ 外部依赖                                                     │
-│ 云端大模型(OpenAI 兼容) · GitHub Releases API                  │
+│ 云端大模型(OpenAI 兼容) · Gitee Releases API                   │
 │ App Store Connect API(TestFlight，iPad 阶段)                  │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -142,7 +142,7 @@ LWW 的已知边界：两台设备同时编辑同一道题的同一字段，较�
 
 ## 5. 仓库结构
 
-GitHub 仓库为公开的 `shenyunhang/Error-Workbench`，默认分支 `main`；npm 包名 `error-workbench`。Android `applicationId` 与后续 iOS Bundle ID 暂用 `cn.example.errorworkbench`，需替换为自有域名后再发布（待确认项 1）。
+Gitee 仓库为公开的 `shenyunhang01/Error-Workbench`（<https://gitee.com/shenyunhang01/Error-Workbench>），默认分支 `main`；npm 包名 `error-workbench`。Gitee 上的账号是 `shenyunhang01`，与原 GitHub 账号 `shenyunhang` 不同名，自更新的默认 owner 已同步改过。Android `applicationId` 与后续 iOS Bundle ID 暂用 `cn.example.errorworkbench`，需替换为自有域名后再发布（待确认项 1）。
 
 ```
 error-workbench/
@@ -188,7 +188,7 @@ error-workbench/
 │   ├── architecture-design.md      # 本文档
 │   ├── synchronization-protocol.md # 实现阶段补齐
 │   └── release-process.md          # 实现阶段补齐
-└── .github/workflows/
+└── .workflow/
     ├── verify.yml                  # PR：typecheck + lint + test
     ├── release-android.yml         # tag：签名 APK → Release
     └── release-ipados.yml          # iPad 阶段启用
@@ -309,11 +309,11 @@ error-workbench/
 
 ### 6.5 Android 自更新
 
-**构建**：tag `v*` 触发 `release-android.yml`，在 `ubuntu-latest` 上装 Node 22 与 JDK 17，`npm ci`，用 `sdkmanager --channel=3` 补齐 `platforms;android-37.0`、`platforms;android-35`、`build-tools;37.0.0`、`ndk;27.1.12297006`，再执行 `bash ./gradlew assembleRelease --no-daemon --stacktrace`（RN 的 JS bundle 由 Gradle 任务自动打包进 APK）。`platforms;android-35` 是 `react-native-image-picker` 在自身 `build.gradle` 里硬编码 `compileSdkVersion 35` 的结果，它不读根项目 `ext`，缺了会在解析 `:react-native-image-picker:compileReleaseJavaWithJavac` 依赖时失败；其余库通过 `safeExtGet` / `getExtOrDefault` 读取根项目 `ext` 的 `compileSdkVersion=37`。输出目录是 `android/app/build/outputs/apk/release/app-release.apk`。产出 `error-workbench-<version>.apk`、SHA-256 校验文件、`version.json`（实际字段为 `versionCode`、`versionName`、`apkFileName`、`sha256`；tag 与下载地址由 `/releases/latest` 响应和 asset 列表提供），一并附到 GitHub Release。`versionCode` 取 `git rev-list --count HEAD`，严格递增。
+**构建**：tag `v*` 触发 Gitee Go 的 `.workflow/release-android.yml`。Gitee Go 自带的构建插件没有 Android 环境（`build@nodejs` 最高 Node 15.12.0、`build@gradle` 最高 Gradle 4.4，均不含 SDK/NDK），所以该流水线用「基于镜像的脚本执行」任务跑 `docker.io/reactnativecommunity/react-native-android:v22.0`；又因为这种任务只能填一条构建命令，实际步骤全部收敛进 `scripts/ci-build-release.sh`。脚本 `npm ci`，用 `sdkmanager --channel=3` 补齐 `platforms;android-37.0`、`platforms;android-35`、`build-tools;37.0.0`、`ndk;27.1.12297006`，再执行 `bash ./gradlew assembleRelease --no-daemon --stacktrace`（RN 的 JS bundle 由 Gradle 任务自动打包进 APK）。`platforms;android-35` 是 `react-native-image-picker` 在自身 `build.gradle` 里硬编码 `compileSdkVersion 35` 的结果，它不读根项目 `ext`，缺了会在解析 `:react-native-image-picker:compileReleaseJavaWithJavac` 依赖时失败；其余库通过 `safeExtGet` / `getExtOrDefault` 读取根项目 `ext` 的 `compileSdkVersion=37`。输出目录是 `android/app/build/outputs/apk/release/app-release.apk`。产出 `error-workbench-<version>.apk`、SHA-256 校验文件、`version.json`（实际字段为 `versionCode`、`versionName`、`apkFileName`、`sha256`；tag 与下载地址由 `/releases/latest` 响应和 asset 列表提供），三件一起由 `scripts/publish_gitee_release.py` 发布到 Gitee Release：先 `POST /repos/{owner}/{repo}/releases` 建 Release，再逐个 `POST .../releases/{id}/attach_files` 传附件——Gitee 没有 `softprops/action-gh-release` 的等价插件。`versionCode` 取 `git rev-list --count HEAD`，严格递增；Gitee Go 默认浅克隆，脚本里会先 `git fetch --unshallow` 以免算少。
 
 **签名引导**：4 个 Secrets（`ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD`）齐备时使用正式 release keystore；未配置时 workflow 打印 `::warning::` 并退化到仓库内公开的 `debug.keystore`，让首个版本无需手工配置 Secrets 即可发布。退化签名在所有后续未配置 Secrets 的构建间保持一致，因此自更新覆盖安装仍然成立，但密钥公开意味着任何人都可用同一密钥签名 APK。正式分发前必须配置 Secrets，且切换 keystore 会导致旧版本无法覆盖升级、需要卸载重装（数据会丢失），所以切换只能发生在首个正式版本之前。
 
-**检查**：自动检查由 `src/app/useAutomaticUpdate.ts` 驱动，触发点是冷启动（等 `initializeDatabase()` 与真实 `versionCode` 就绪后）、`AppState` 回到 active、以及前台每 5 分钟轮询；是否真的发请求由 `shouldRunAutomaticCheck()` 节流，默认间隔 12 小时、硬下限 30 分钟，上次失败时 1 小时重试。冷启动与回前台会先恢复挂起的系统下载（见下一段），没有挂起任务才进入检查流程。用户点「立即检查」传 `forced=true` 绕过开关与节流。请求 `GET /repos/{owner}/{repo}/releases/latest`，携带 `If-None-Match`（ETag）做条件请求，并用 `X-GitHub-Api-Version` 固定 API 版本。公开仓库未认证请求限流为 60 次/小时、按 IP 计（<https://docs.github.com/zh/github-ae@latest/rest/overview/rate-limits-for-the-rest-api>），因此需要缓存与频率上限；不要在每个页面都检查。403/429 时显示「检查失败」而非「已是最新版」。配置存在 `local_automatic_*` 系列键，不参与局域网同步。
+**检查**：自动检查由 `src/app/useAutomaticUpdate.ts` 驱动，触发点是冷启动（等 `initializeDatabase()` 与真实 `versionCode` 就绪后）、`AppState` 回到 active、以及前台每 5 分钟轮询；是否真的发请求由 `shouldRunAutomaticCheck()` 节流，默认间隔 12 小时、硬下限 30 分钟，上次失败时 1 小时重试。冷启动与回前台会先恢复挂起的系统下载（见下一段），没有挂起任务才进入检查流程。用户点「立即检查」传 `forced=true` 绕过开关与节流。请求 `GET /repos/{owner}/{repo}/releases/latest`，携带 `If-None-Match`（ETag）做条件请求，基址是 `https://gitee.com/api/v5`。Gitee 没有 `X-GitHub-Api-Version` 这类厂商请求头，API 版本写在路径里，`Accept` 用 `application/json` 即可。实测 Gitee 同样返回 `ETag` 并对 `If-None-Match` 回 304，公开仓库未认证限流也是 60 次/小时（响应头 `X-RateLimit-Limit: 60`），因此需要缓存与频率上限；不要在每个页面都检查。403/429 时显示「检查失败」而非「已是最新版」。配置存在 `local_automatic_*` 系列键，不参与局域网同步。
 
 **自动下载**：`src/feature/update/autoUpdatePolicy.ts` 为纯策略层，`automaticUpdate.ts` 为依赖注入的编排器。默认自动下载且仅 WiFi；Android 原生 `ApkInstallerModule.getNetworkConnectionType()` 用 `ConnectivityManager` + `NetworkCapabilities` 判断 WiFi / 蜂窝 / 离线（只依赖已声明的 `ACCESS_NETWORK_STATE`），识别失败归一化为 `unknown` 并放行，避免原生模块缺失导致停摆。发现新版本且不满足下载条件时把 Release 留在设置页，由用户手动下载或「跳过此版本」；跳过只作用于该 `versionCode`，更高版本仍提醒。`downloadUpdateInForeground()` 在下载前先校验本地已存在 APK 的 SHA-256，命中则复用，避免重试时重复下载上百 MB。编排器返回的 `download-result` 是下载结果而不是安装结果，下载完成停在待确认；每次检查后只回写时间戳与失败标记，不回写开关字段，防止长时间下载期间覆盖用户在设置页的新选择。
 
@@ -327,11 +327,11 @@ error-workbench/
 
 AndroidManifest 声明 `REQUEST_INSTALL_PACKAGES`，用 `FileProvider`（`exported=false`，authority 与 applicationId 一致）生成 `content://` URI，`ACTION_VIEW` + `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION` 唤起系统安装器；Android 8.0+ 需引导用户授予「安装未知应用」。安装器不会在后台弹出，也不会因为回到前台自动唤起。安装动作由 `src/platform/` 下的 Android 原生模块暴露给 TS。失败降级为跳转 Release 页面手动下载。
 
-**硬约束**：更新包必须与已安装版本使用同一签名证书，否则覆盖安装失败。调试包与正式包签名不同，不能直接覆盖；更换 keystore 意味着设备必须卸载重装，本地数据会丢失。keystore 与密码只能放 GitHub Secrets，不入库（仓内 `debug.keystore` 是模板自带的公开引导密钥，不是正式签名材料）。
+**硬约束**：更新包必须与已安装版本使用同一签名证书，否则覆盖安装失败。调试包与正式包签名不同，不能直接覆盖；更换 keystore 意味着设备必须卸载重装，本地数据会丢失。keystore 与密码只能放 Gitee Go 的私密变量，不入库（仓内 `debug.keystore` 是模板自带的公开引导密钥，不是正式签名材料）。
 
 ### 6.6 iPad 分发与更新（后续阶段）
 
-iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect。链路：tag `v*` 触发 `release-ipados.yml`，在 `macos-15` runner 上用 Xcode 归档 RN 工程 → `xcodebuild -exportArchive`（method `app-store-connect`）→ 用 App Store Connect API Key 上传 TestFlight（`apple-actions/upload-testflight-build` 或 fastlane pilot）。签名证书与描述文件通过 fastlane match 或手动导入，材料放 Secrets。
+iPadOS 不能从 Gitee Release 直接安装 IPA，必须经 App Store Connect。链路：tag `v*` 触发 `release-ipados.yml`，在 `macos-15` runner 上用 Xcode 归档 RN 工程 → `xcodebuild -exportArchive`（method `app-store-connect`）→ 用 App Store Connect API Key 上传 TestFlight（`apple-actions/upload-testflight-build` 或 fastlane pilot）。签名证书与描述文件通过 fastlane match 或手动导入，材料放流水线私密变量。注意 Gitee Go 没有 macOS 构建资源，这条链路迁站后尚未落实（待确认项）。
 
 | 约束 | 数值/要求 | 影响 |
 | --- | --- | --- |
@@ -346,7 +346,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **App 内不做 iOS 自更新**：TestFlight 应用自身会推送新构建，测试者可开启自动更新。App 内只显示当前版本与「打开 TestFlight」入口，避免与 Android 逻辑共用导致误导。构建处理卡住时常见原因是出口合规（`ITSAppUsesNonExemptEncryption`）或隐私清单缺失，上传前在 `Info.plist` 配置好。
 
-**CI 成本**：公开仓库在 GitHub 标准托管 runner 上 Actions 免费且不计量，包括 macOS runner；私有仓库 macOS 按约 10 倍系数消耗额度（2026 年单价约 $0.062/min）。因此仓库保持公开可直接消除构建成本（<https://cicdpipelinecost.com/github-actions-pricing>）。
+**CI 成本**：Gitee Go 不像 GitHub Actions 那样对公开仓库免费不计量，而是按构建时长扣额度：开通后单个仓库送 200 分钟（永久有效），账号每月另有 500 分钟自动到账，超出需购买加时包（400 分钟 100 元起）（<https://help.gitee.com/gitee-go/price>）。一次 Android 发版构建约 20 分钟，免费额度大致够每月 20 余次发版，因此 `verify` 流水线用轻量的 `node:22` 镜像、只跑 JS 侧校验，不触发 Android 构建。
 
 ### 6.7 两端更新链路对比
 
@@ -354,8 +354,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | --- | --- | --- |
 | 产物 | 签名 APK | 签名 IPA |
 | 承载 | 仓库 Releases | App Store Connect / TestFlight |
-| 触发 | 打 tag，GitHub Actions | 打 tag，同一条流水线的 macOS job |
-| 客户端检查 | App 内调用 GitHub Releases API | 无，由 TestFlight 推送 |
+| 触发 | 打 tag，Gitee Go | 打 tag，同一条流水线的 macOS job |
+| 客户端检查 | App 内调用 Gitee Releases API | 无，由 TestFlight 推送 |
 | 安装动作 | App 内下载 → 系统安装器 | 测试者在 TestFlight 中点更新 |
 | 用户前置条件 | 授予「安装未知应用」 | 接受 TestFlight 邀请，安装 TestFlight App |
 | 有效期 | 无 | 每个构建 90 天 |
@@ -592,7 +592,7 @@ Android 首期与 P1 的主要能力均已落地；未实现项集中在需要�
 | TestFlight 90 天过期 | 过期后 App 打不开 | 固定发版节奏，CI 每次合并主干产出构建 |
 | 需要 Apple Developer 付费账号与签名材料 | 没有账号则 iPad 链路无法落地 | 先交付 Android 闭环，iOS 账号就绪后接 CI |
 | Android 签名一致性 | 换 keystore 需卸载重装，数据丢失 | keystore 入 Secrets 并备份；提供本地导出 |
-| GitHub API 未认证 60 次/小时 | 频繁检查被限流 | ETag 条件请求、12 小时间隔、错误状态与「无更新」区分 |
+| Gitee API 未认证 60 次/小时 | 频繁检查被限流 | ETag 条件请求、12 小时间隔、错误状态与「无更新」区分 |
 | 参考项目 AGPL-3.0 | 复制代码会触发同许可证开源义务 | 只借鉴功能设计，不复制代码；本项目许可证待确认 |
 | 无账号、无云端备份 | 设备丢失即数据丢失 | 首期提供完整导出/导入；同步本身构成第二份副本 |
 | iPad 目标系统版本、设备型号 | TestFlight 要求 iPadOS 16+ | 待确认项 1 |
@@ -622,7 +622,8 @@ Android 首期与 P1 的主要能力均已落地；未实现项集中在需要�
 - TestFlight 概览：<https://developer.apple.com/help/app-store-connect/test-a-beta-version/testflight-overview/>
 - TestFlight 内部测试：<https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/>
 - TestFlight 测试者要求：<https://testflight.apple.com/>
-- GitHub REST API 速率限制：<https://docs.github.com/zh/github-ae@latest/rest/overview/rate-limits-for-the-rest-api>
-- GitHub Actions 计费与公开仓库免费额度：<https://cicdpipelinecost.com/github-actions-pricing>
+- Gitee 开放 API（Releases 与附件接口定义）：<https://gitee.com/api/v5/swagger>
+- Gitee Go 定价与免费构建时长：<https://help.gitee.com/gitee-go/price>
+- Gitee Go 云端编译插件支持的语言与版本：<https://help.gitee.com/gitee-go/plugin/ci-build>
 - GitHub Actions iOS CI 到 TestFlight 流程：<https://techconcepts.org/blog/github-actions-ios>
 - Android 应用内更新（FileProvider / 权限 / 签名）：<https://blog.gitcode.com/be201e384947a58a30192db8f4a06a25.html>

@@ -13,7 +13,7 @@ export type NetworkConnectionType =
 
 /** 上次检查失败后 1 小时重试，成功则按用户配置的间隔（默认 12 小时）。 */
 export const AUTOMATIC_CHECK_RETRY_MILLISECONDS = 60 * 60 * 1000;
-/** 冷却间隔的硬下限，避免用户配置过小的值打满 GitHub 未认证 60 次/小时限流。 */
+/** 冷却间隔的硬下限，避免用户配置过小的值打满 Gitee 未认证 60 次/小时限流。 */
 export const MINIMUM_AUTOMATIC_CHECK_INTERVAL_MILLISECONDS =
   30 * 60 * 1000;
 export const DEFAULT_AUTOMATIC_CHECK_INTERVAL_MILLISECONDS =
@@ -50,7 +50,7 @@ export type AutomaticCheckDecision =
 
 /**
  * 用户手动点「检查更新」时传 forced=true，绕过开关与节流，但不绕过
- * GitHub API 的 ETag 条件请求（由 releaseClient 负责）。
+ * Gitee API 的 ETag 条件请求（由 releaseClient 负责）。
  */
 export function shouldRunAutomaticCheck(
   preferences: AutomaticUpdatePreferences,
