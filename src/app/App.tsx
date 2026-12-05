@@ -323,6 +323,7 @@ export default function WorkbenchApp() {
           scope,
           signal: controller.signal,
           assignment: dimensions.captureAssignment,
+          subjects: dimensions.subjects,
         });
         openCaptureReview(batch);
       } catch (error) {
@@ -334,7 +335,7 @@ export default function WorkbenchApp() {
         setIsCapturing(false);
       }
     },
-    [dimensions.captureAssignment, openCaptureReview],
+    [dimensions.captureAssignment, dimensions.subjects, openCaptureReview],
   );
 
   const handleManualCapture = useCallback(

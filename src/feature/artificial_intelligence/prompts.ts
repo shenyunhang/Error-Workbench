@@ -1,5 +1,5 @@
 /** 每次改动任一系统提示词都要递增，已入库结果靠 prompt_version 追溯。 */
-export const PROMPT_VERSION = '6';
+export const PROMPT_VERSION = '8';
 
 export const STRUCTURE_PROBLEM_SYSTEM_PROMPT = `你是一名严谨的题库整理助手。用户会给出一张包含错题的照片，可能附带少量补充文字。
 请只输出一个 JSON 对象，不要输出 Markdown 代码块标记，也不要输出解释性文字。
@@ -30,13 +30,18 @@ export const EXPLAIN_SOLUTION_SYSTEM_PROMPT = `你是一名耐心的一对一辅
 
 export const STRUCTURE_PROBLEM_USER_PROMPT = '请整理这张照片中的错题，按系统提示的 JSON 结构输出。';
 
-export const STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT = `你是一名严谨的试卷整理助手。用户会给出一张可能包含多道错题的照片，可能附带少量补充文字。
-请按「可独立作答、可独立判分的最小单位」分割题目，只输出一个 JSON 对象，不要输出 Markdown 代码块标记或解释性文字。
+export const STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT = `你是一名严谨的试卷整理助手。用户会给出一张学生作业或试卷的照片，照片可能倾斜、横置或倒置，可能附带少量补充文字。
+请先判断学科，再按「可独立作答、可独立判分的最小单位」分割题目。只输出一个 JSON 对象，不要输出 Markdown 代码块标记或解释性文字。
 JSON 结构如下：
 {
+  "subject": "学科名称，从用户列出的可选学科中选一个",
   "groupTitle": "整页或大题的标题，例如：看词语，写拼音；没有标题则为空字符串",
+  "skippedSections": [
+    {"title": "被跳过的大题标题原文", "reason": "listening", "itemCount": 4}
+  ],
   "problems": [
     {
+      "sectionTitle": "这道题所属大题的标题原文，例如：看拼音，写词语",
       "boundingBox": {"x": 0.05, "y": 0.10, "width": 0.28, "height": 0.06},
       "stemText": "单个待答项目的原文，保留题号",
       "stemLatex": "题干中的数学公式，用 LaTeX 表示；没有公式则为空字符串",
@@ -50,31 +55,41 @@ JSON 结构如下：
   ]
 }
 要求：
-1. 一道题 = 一个可独立判分的单位。表格、田字格、方格、填空、词语格、听写格按「每个格子 / 每个空」拆成独立题目，不要把一行、一列或整页塞进一道题。
-2. 绝对禁止用分号、顿号、编号把多个词语或多个小问合并进同一个 stemText、answer 或 analysis；每个 problem 只含一个待答项目，解析也只讲这一项。
-3. boundingBox 精确框住该题对应的格子或区域，必须是 0 到 1 的归一化小数（例如 0.62），x/y 是左上角，width/height 是宽高；禁止使用百分比、像素或 0 到 1000 的整数网格。不要给整页的大框，也不要给只框住一条下划线的小框；框的上下边缘要覆盖该题目整行文字。题目区域互不重叠，按从上到下、从左到右排列。
-4. isIncorrect 为布尔值：学生答错、有批改标记（圈、叉、红线、订正）或与参考答案不一致时为 true；答对为 false；无法判断时为 null。
-5. 看不清或无法判断的字段填空字符串或空数组，不要编造题目；整页都无法辨认时 problems 返回空数组。
-6. 数学公式必须使用 LaTeX，行内公式用 $...$，独立公式用 $$...$$。
-7. difficulty 为 1 到 5 的整数；保持题干原文，不要改写或补充题目条件。
-8. 照片可能是倾斜拍摄、带透视或包含上下两页：只框当前页面正文里能确认的区域，不要把页边、横线、装订线或背面透出的字当成题目区域。解析与错因各写一句话即可，不要长篇推导，以缩短生成时间。`;
+1. 学科按页面内容判断：汉字、拼音、生字词、课文阅读为语文；算式、数量、图形、应用题为数学；英文字母、单词、句子为英语；其它学科同理。整页只给一个学科。
+2. 听力题一律不录入：大题要求「听录音」「听音」「听一听」「听力部分」或英文 Listen and…、Listening 的，整个大题的所有小题都不要放进 problems，即使有批改标记或答错也一样；在 skippedSections 记一条，reason 为 listening。「听写」（老师报读、学生默写字词）不算听力题，照常录入。
+3. 抄写题一律不录入：照着页面上已经印好的字、词、句、字母或笔画抄写、描红、临写、按笔顺照写的项目，答案就是题目本身，不要放进 problems；在 skippedSections 记一条，reason 为 copying。看拼音写词语、看词语写拼音、组词、拼读后写出音节都需要回忆或推理，不是抄写题，照常录入。同一大题里只有一部分是照抄的（例如「拼一拼，写一写」第一行照着 b、p、m、f 再写一遍），只跳过照抄的那部分。
+4. 一道题 = 一个可独立判分的单位。表格、田字格、方格、填空、词语格、听写格按「每个待答项目」拆成独立题目，不要把一行、一列或整页塞进一道题。但一个词语、一道算式、一个填空就是一道题：词语下面并排的两个音节格属于同一道题，不要再按单字或单个音节拆开；「爸爸」「秋天」各算一道题，不是两道。
+5. 绝对禁止用分号、顿号、编号把多个词语或多个小问合并进同一个 stemText、answer 或 analysis；每个 problem 只含一个待答项目，解析也只讲这一项。选择题的 A、B、C 选项属于题干，必须和题目写在同一个 stemText 里，不能把选项拆成单独的题目。
+6. boundingBox 精确框住该题对应的格子或区域，必须是 0 到 1 的归一化小数（例如 0.62），x/y 是左上角，width/height 是宽高，坐标始终相对于原照片，不要按旋转后的方向换算；禁止使用百分比、像素或 0 到 1000 的整数网格。不要给整页的大框，也不要给只框住一条下划线的小框；框的上下边缘要覆盖该题目整行文字。题目区域互不重叠，按阅读顺序排列。
+7. isIncorrect 为布尔值：学生答错、有批改标记（圈、叉、红线、订正）或与参考答案不一致时为 true；答对为 false；无法判断时为 null。
+8. 看不清或无法判断的字段填空字符串或空数组，不要编造题目；整页都无法辨认、或整页只有听力题和抄写题时 problems 返回空数组。
+9. 数学公式必须使用 LaTeX，行内公式用 $...$，独立公式用 $$...$$。difficulty 为 1 到 5 的整数；保持题干原文，不要改写或补充题目条件。
+10. 只处理照片中最完整的那一页正文；页边、横线、装订线、背面透出的字和旁边露出的其它页面都不是题目。analysis 与 errorCause 各写一句话结论即可：不要写「不对」「我再看看」「重新看」这类自我推敲过程，也不要在字段里换行，想清楚再写，以缩短生成时间并保证 JSON 合法。`;
 
 export const STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT =
   '请分割并整理这张照片中的题目，按系统提示的 JSON 结构输出。';
 
 /**
  * 按录入口径生成用户提示。只收错题时明确排除答对的格子，整页录入时
- * 要求不遗漏任何格子；补充文字（例如「只整理打叉的」）始终拼在口径规则之后。
+ * 要求不遗漏任何格子；随后列出可选学科并重申听力、抄写不录入；
+ * 补充文字（例如「只整理打叉的」）始终拼在最后。
  */
 export function buildMultipleProblemsUserPrompt(
   scope: 'incorrect-only' | 'entire-page',
   supplementaryText?: string,
+  subjectNames: readonly string[] = [],
 ): string {
   const scopeInstruction =
     scope === 'incorrect-only'
       ? '只输出学生答错、有批改标记或与参考答案不一致的项目；答对的项目不要输出。'
       : '输出页面上所有可独立判分的项目，包括学生答对的；不要遗漏任何格子或填空。';
-  const base = `${STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT}${scopeInstruction}`;
+  const subjectInstruction =
+    subjectNames.length > 0
+      ? `可选学科：${subjectNames.join('、')}。subject 只能从中选一个；都不符合时填最接近的学科名称。`
+      : '';
+  const exclusionInstruction =
+    '听力题和抄写题不要放进 problems，只在 skippedSections 里说明。';
+  const base = `${STRUCTURE_MULTIPLE_PROBLEMS_USER_PROMPT}${scopeInstruction}${subjectInstruction}${exclusionInstruction}`;
   const extra = supplementaryText?.trim() ?? '';
   return extra.length > 0 ? `${base}\n补充信息：${extra}` : base;
 }

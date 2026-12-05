@@ -20,11 +20,20 @@ import {
   type ProblemCaptureScope,
   type StructuredProblemResult,
 } from '../artificial_intelligence/types';
+import {
+  describeSkippedSections,
+  type SkippedSection,
+} from '../artificial_intelligence/recognitionFilters';
 import type { DimensionAssignment } from '../dimensions/dimensionConstants';
 import {
   splitCombinedResults,
   splitEditableCandidateText,
 } from './problemSplitting';
+import {
+  listSubjectNamesForPrompt,
+  resolveRecognizedSubjectId,
+  type SubjectChoice,
+} from './subjectRecognition';
 
 export type CaptureSource = 'camera' | 'library';
 /** cloud = 云端识别后校对；manual = 未配置或云端失败时保留照片手工录入。 */
@@ -98,6 +107,10 @@ export interface CaptureCandidateBatch {
   /** 整批题目的默认学科与学生归属，校对页可整批改；null 表示尚未分类/分配。 */
   subjectId: string | null;
   studentId: string | null;
+  /** 云端按照片内容识别出的学科名称；对上档案时 subjectId 已改成该档案。 */
+  recognizedSubjectName: string | null;
+  /** 按规则跳过的听力 / 抄写大题，校对页逐条说明。 */
+  skippedSections: SkippedSection[];
 }
 
 export interface CaptureOptions {
@@ -108,6 +121,8 @@ export interface CaptureOptions {
   signal?: AbortSignal;
   /** 新题目的默认归属，来自当前学生 / 当前学科。 */
   assignment?: DimensionAssignment;
+  /** 本机学科档案：名称列进提示词，识别出的学科按它对到档案标识。 */
+  subjects?: readonly SubjectChoice[];
 }
 
 export interface CommitResult {
@@ -210,6 +225,8 @@ export function buildManualBatch(
     notice,
     subjectId: assignment?.subjectId ?? null,
     studentId: assignment?.studentId ?? null,
+    recognizedSubjectName: null,
+    skippedSections: [],
   };
 }
 
@@ -302,13 +319,34 @@ export async function captureManualProblemCandidates(
   );
 }
 
+interface CloudRecognitionSummary {
+  groupTitle: string | null;
+  recognizedSubjectName: string | null;
+  skippedSections: SkippedSection[];
+}
+
+/** 识别出的学科对上档案时用它，对不上保留当前划分里的学科。 */
+function resolveBatchSubjectId(
+  recognizedSubjectName: string | null,
+  captureOptions: CaptureOptions,
+): string | null {
+  return (
+    resolveRecognizedSubjectId(
+      recognizedSubjectName,
+      captureOptions.subjects ?? [],
+    ) ??
+    captureOptions.assignment?.subjectId ??
+    null
+  );
+}
+
 function buildCloudBatch(
   asset: CapturedImageAsset,
   results: readonly ProblemCandidateResult[],
   modelName: string,
   scope: CaptureScope,
-  groupTitle: string | null,
-  assignment?: DimensionAssignment,
+  summary: CloudRecognitionSummary,
+  captureOptions: CaptureOptions,
 ): CaptureCandidateBatch {
   return {
     asset,
@@ -317,10 +355,15 @@ function buildCloudBatch(
     promptVersion: PROMPT_VERSION,
     mode: 'cloud',
     scope,
-    groupTitle,
+    groupTitle: summary.groupTitle,
     notice: null,
-    subjectId: assignment?.subjectId ?? null,
-    studentId: assignment?.studentId ?? null,
+    subjectId: resolveBatchSubjectId(
+      summary.recognizedSubjectName,
+      captureOptions,
+    ),
+    studentId: captureOptions.assignment?.studentId ?? null,
+    recognizedSubjectName: summary.recognizedSubjectName,
+    skippedSections: summary.skippedSections,
   };
 }
 
@@ -370,16 +413,23 @@ export async function captureProblemCandidates(
   };
 
   let results: ProblemCandidateResult[];
-  let groupTitle: string | null = null;
+  const summary: CloudRecognitionSummary = {
+    groupTitle: null,
+    recognizedSubjectName: null,
+    skippedSections: [],
+  };
   try {
     const multiple = await cloudClient.structureMultipleProblems(
       options,
       imageInput,
       supplementaryText,
       scope,
+      listSubjectNamesForPrompt(captureOptions.subjects ?? []),
     );
     results = splitCombinedResults(multiple.problems, scope);
-    groupTitle = multiple.groupTitle;
+    summary.groupTitle = multiple.groupTitle;
+    summary.recognizedSubjectName = multiple.subject ?? null;
+    summary.skippedSections = multiple.skippedSections ?? [];
   } catch (multipleError) {
     if (isAborted(signal) || isCancelledCloudError(multipleError)) {
       throw new CaptureError('cancelled', '已取消识别，未写入任何题目');
@@ -406,6 +456,7 @@ export async function captureProblemCandidates(
       results = [
         {
           ...single,
+          sectionTitle: '',
           boundingBox: createFullPageBoundingBox(),
           boundingBoxIsEstimated: false,
           isIncorrect: null,
@@ -428,16 +479,42 @@ export async function captureProblemCandidates(
     }
   }
 
-  if (results.length === 0) {
+  if (results.length === 0 && summary.skippedSections.length > 0) {
+    // 整页只有听力题或抄写题：不是识别失败，告诉用户跳过了什么。
+    const skippedDescription = describeSkippedSections(summary.skippedSections);
+    const notice = `${skippedDescription}。本页没有其它需要录入的题目；照片已保留，确需录入时可手动框选。`;
     if (allowManualFallback) {
-      return buildManualBatch(
-        asset,
-        '云端未识别出题目，照片已保留，请手动框选或填写题干。',
-        scope,
-        assignment,
-      );
+      return {
+        ...buildManualBatch(asset, notice, scope, assignment),
+        subjectId: resolveBatchSubjectId(
+          summary.recognizedSubjectName,
+          captureOptions,
+        ),
+        recognizedSubjectName: summary.recognizedSubjectName,
+        skippedSections: summary.skippedSections,
+      };
     }
-    throw new CaptureError('cloud-failed', '云端未识别出任何题目');
+    throw new CaptureError('cloud-failed', notice);
+  }
+
+  if (results.length === 0) {
+    // 「只收错题」口径下模型明确返回空数组，说明这一页没挑出错题，不是识别失败。
+    const notice =
+      scope === 'incorrect-only'
+        ? '这一页没有找到答错或有批改标记的题目。照片已保留，确需录入时可手动框选，或改用「整页全部」重新识别。'
+        : '云端未识别出题目，照片已保留，请手动框选或填写题干。';
+    if (allowManualFallback) {
+      return {
+        ...buildManualBatch(asset, notice, scope, assignment),
+        subjectId: resolveBatchSubjectId(
+          summary.recognizedSubjectName,
+          captureOptions,
+        ),
+        recognizedSubjectName: summary.recognizedSubjectName,
+        skippedSections: summary.skippedSections,
+      };
+    }
+    throw new CaptureError('cloud-failed', notice);
   }
 
   return buildCloudBatch(
@@ -445,8 +522,8 @@ export async function captureProblemCandidates(
     results,
     options.modelName,
     scope,
-    groupTitle,
-    assignment,
+    summary,
+    captureOptions,
   );
 }
 

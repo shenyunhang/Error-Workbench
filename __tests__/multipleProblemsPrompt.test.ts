@@ -5,18 +5,65 @@ import {
 } from '../src/feature/artificial_intelligence/prompts';
 
 describe('整页多题识别提示词', () => {
-  it('版本号为 6（第六版限定诊断错因标签），已入库结果可据此追溯', () => {
-    expect(PROMPT_VERSION).toBe('6');
+  it('版本号为 8（第八版收紧词语格拆分粒度），已入库结果可据此追溯', () => {
+    expect(PROMPT_VERSION).toBe('8');
+  });
+
+  it('要求先判断学科，并把跳过的大题写进 skippedSections', () => {
+    const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
+    expect(prompt).toContain('"subject"');
+    expect(prompt).toContain('skippedSections');
+    expect(prompt).toContain('sectionTitle');
+  });
+
+  it('听力题整个大题不录入，听写不算听力题', () => {
+    const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
+    expect(prompt).toContain('听力题一律不录入');
+    expect(prompt).toContain('Listen and');
+    expect(prompt).toContain('「听写」');
+  });
+
+  it('抄写题不录入，但看拼音写词语与组词照常录入', () => {
+    const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
+    expect(prompt).toContain('抄写题一律不录入');
+    expect(prompt).toContain('看拼音写词语');
+    expect(prompt).toContain('组词');
+    expect(prompt).toContain('只跳过照抄的那部分');
+  });
+
+  it('选择题选项必须与题干在同一道题里，不拆成单独题目', () => {
+    expect(STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT).toContain(
+      '不能把选项拆成单独的题目',
+    );
+  });
+
+  it('横置或倒置的照片按原照片坐标系给题界', () => {
+    expect(STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT).toContain('倒置');
+    expect(STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT).toContain(
+      '不要按旋转后的方向换算',
+    );
   });
 
   it('系统提示明确最小判分单位、逐格题界与禁止合并', () => {
     const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
     expect(prompt).toContain('可独立作答、可独立判分的最小单位');
-    expect(prompt).toContain('每个格子');
+    expect(prompt).toContain('每个待答项目');
     expect(prompt).toContain('绝对禁止用分号、顿号、编号');
     expect(prompt).toContain('不要给整页的大框');
     expect(prompt).toContain('isIncorrect');
     expect(prompt).toContain('groupTitle');
+  });
+
+  it('禁止把自我推敲过程写进解析字段，避免裸换行破坏 JSON', () => {
+    const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
+    expect(prompt).toContain('不要写「不对」「我再看看」「重新看」这类自我推敲过程');
+    expect(prompt).toContain('也不要在字段里换行');
+  });
+
+  it('词语格按词拆而不是按单字拆，避免把「爸爸」算成两道题', () => {
+    const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
+    expect(prompt).toContain('并排的两个音节格属于同一道题');
+    expect(prompt).toContain('不要再按单字或单个音节拆开');
   });
 
   it('明确要求归一化小数坐标，并禁止把页边横线当成题目区域', () => {
@@ -24,13 +71,26 @@ describe('整页多题识别提示词', () => {
     expect(prompt).toContain('0 到 1 的归一化小数');
     expect(prompt).toContain('禁止使用百分比、像素或 0 到 1000 的整数网格');
     expect(prompt).toContain('不要给只框住一条下划线的小框');
-    expect(prompt).toContain('倾斜拍摄');
+    expect(prompt).toContain('页边、横线、装订线');
     expect(prompt).toContain('以缩短生成时间');
   });
 
   it('只收错题口径明确排除答对的项目', () => {
     expect(buildMultipleProblemsUserPrompt('incorrect-only')).toContain(
       '答对的项目不要输出',
+    );
+  });
+
+  it('用户提示列出可选学科并重申听力、抄写不录入', () => {
+    const prompt = buildMultipleProblemsUserPrompt('incorrect-only', undefined, [
+      '语文',
+      '数学',
+    ]);
+    expect(prompt).toContain('可选学科：语文、数学');
+    expect(prompt).toContain('听力题和抄写题不要放进 problems');
+    // 不传学科档案时不出现空的可选清单。
+    expect(buildMultipleProblemsUserPrompt('incorrect-only')).not.toContain(
+      '可选学科',
     );
   });
 

@@ -389,7 +389,17 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **两种口径**：录入页（`CaptureScreen`）在开始拍照或选图前选择 `incorrect-only`（默认，只收学生答错、有批改标记或与参考答案不一致的格子）或 `entire-page`（页面上所有可独立判分的项目，答对的也入库）。`prompts.ts` 的 `buildMultipleProblemsUserPrompt()` 把口径规则拼进用户提示，`cloudClient.structureMultipleProblems()` 作为第 4 个参数接收；云端额外返回逐题 `isIncorrect` 与整页 `groupTitle`。`splitCombinedResults()` 在「只收错题」口径下再过滤一次明确答对的项目；若模型把全部项目都标成答对，则宁可全部保留让用户在校对页取消勾选，避免整页数据被误删。
 
-**第五版提示词**：`PROMPT_VERSION = '5'`。系统提示明确最小判分单位、表格/田字格按格拆、禁止用分号或编号把多个待答项目合并进同一 `stemText` / `answer` / `analysis`、题界必须精确框住单个格子而不是整页。第五版进一步要求题界只能是 0 到 1 的归一化小数（禁止百分比、像素、0 到 1000 整数网格），框的上下边缘要覆盖整行文字而不是只框一条下划线，并说明倾斜拍摄、透视、翻拍到上下两页时不要把页边与背面透字当成题目区域；解析与错因各一句话，减少生成耗时。用户提示按口径追加「排除答对」或「不遗漏格子」，补充文字始终拼在口径规则之后。
+**第六版提示词**：`PROMPT_VERSION = '6'`。系统提示明确最小判分单位、表格/田字格按格拆、禁止用分号或编号把多个待答项目合并进同一 `stemText` / `answer` / `analysis`、题界必须精确框住单个格子而不是整页。第六版进一步要求题界只能是 0 到 1 的归一化小数（禁止百分比、像素、0 到 1000 整数网格），框的上下边缘要覆盖整行文字而不是只框一条下划线，并说明倾斜拍摄、透视、翻拍到上下两页时不要把页边与背面透字当成题目区域；解析与错因各一句话，减少生成耗时。用户提示按口径追加「排除答对」或「不遗漏格子」，补充文字始终拼在口径规则之后。
+
+**第七版提示词**：`PROMPT_VERSION = '7'`。新增三件事：整页 `subject` 字段、`skippedSections` 跳过清单、逐题 `sectionTitle`。系统提示第 2、3 条把听力题与抄写题列为不录入项（「听写」不算听力；看拼音写词语、看词语写拼音、组词不是抄写），第 5 条把选择题的 A/B/C 选项明确归入题干、不得拆成独立题目，第 6 条重申倒置、横置照片的题界始终按原照片坐标系给，第 8 条说明整页只有听力题和抄写题时 `problems` 返回空数组。用户提示在口径规则之后追加可选学科列表（`listSubjectNamesForPrompt()` 从学科档案去重，空档案退回九门内置学科）与排除规则重申。
+
+**第八版提示词**：`PROMPT_VERSION = '8'`，按离线评测的两处实测问题收紧。其一是拆分粒度：第 4 条原文「按每个格子 / 每个空拆」有歧义，`bytedance-seed/seed-2.0-mini` 把「看词语，写拼音」的 24 个词语按音节格拆成 48 道题（样本 55），61 号样本同样从 15 道膨胀到 39 道；改为「按每个待答项目拆」并补「词语下面并排的两个音节格属于同一道题，不要再按单字或单个音节拆开，「爸爸」「秋天」各算一道题」后，两个模型在 55 / 61 上都回到 24 / 15 的正确数量。其二是解析字段污染：第 10 条原来只说「各写一句话，不要长篇推导」，模型仍把「不对，我再看看」这类自我推敲写进 `analysis` 并带裸换行，整份 JSON 因控制字符与漏写引号而解析失败（样本 64）；现在明确禁止写推敲过程、禁止在字段里换行。解析层未加脏 JSON 修复：12 张样本 × 5 个模型的评测里共 9 例非法 JSON，其中 8 例是推理耗尽截断、1 例同时缺引号，字符串控制字符转义一例也救不回来，收益不足以换取那段启发式代码。
+
+**规则兜底**：`artificial_intelligence/recognitionFilters.ts` 是不 import 原生模块的纯逻辑层。`classifyExcludedProblem()` 按大题标题与题干做正则判定，`LISTENING_SECTION_PATTERN` 覆盖「听录音 / 听音 / 听一听 / 听力 / 听对话 / 听短文 / 听句子 / 听后」与英文 `listen(ing)`，`COPYING_PATTERN` 覆盖「抄写 / 抄一抄 / 照抄 / 描红 / 描一描 / 临写 / 临摹」与 `copy`；两者都刻意不匹配「听写」「组词」「看拼音写词语」。`excludeListeningAndCopyingProblems()` 先把模型自报的 `skippedSections` 用 `parseSkippedSections()` 归一（理由只保留 `listening` / `copying`，非法条目丢弃），再按规则剔掉漏判的题目，最后用 `mergeSkippedSections()` 合并同标题同理由的条目累加 `itemCount`。`describeSkippedSections()` 生成校对页的中文说明。
+
+**空批次不是失败**：两种空结果都不再按识别失败处理。其一，整页只有听力题或抄写题时 `capturePipeline.ts` 在 `results.length === 0 && summary.skippedSections.length > 0` 分支返回带 `notice` 的手动批次，保留识别出的学科与跳过清单。其二，「只收错题」口径下整页全对时模型会返回合法 JSON 但 `problems: []`，`cloudClient.structureMultipleProblems()` 只在 `scope !== 'incorrect-only'` 时才抛 `response-shape-invalid`，管线按口径给出「这一页没有找到答错或有批改标记的题目……或改用「整页全部」重新识别」。离线评测里 12 张样本有 5 张在只收错题口径下命中这一路径（54、56、61、63、64），旧实现会把它们全部当成云端识别失败。`allowManualFallback` 为 false 的快速录入路径仍抛 `CaptureError`。
+
+**学科识别**：`capture/subjectRecognition.ts` 是不含原生依赖的纯逻辑层。`normalizeRecognizedSubject()` 去掉「学科：」前缀、括号里的年级说明、引号与句末标点，截断到 20 字；`resolveRecognizedSubjectId()` 按同名 → 同规范名 → 唯一包含关系对到学科档案（`SUBJECT_ALIASES` 含语文/数学/英语/物理/化学/生物/历史/地理/政治/科学及英文与「道德与法治」等常见写法），多个候选同时命中时返回 `null` 交给用户在核对时手选。`describeSubjectRecognition()` 生成校对页「整批归属」下方的说明，匹配失败时明确提示档案里没有对应项。`capturePipeline` 的 `resolveBatchSubjectId()` 在匹配失败时保留 `assignment.subjectId`，不会因为模型乱填而把整批挂到空学科。
 
 **自动拆分兜底**：`capture/problemSplitting.ts` 是纯逻辑层。云端仍返回「看词语，写拼音（错题）：站立；木头；组词」时，`extractProblemItems()` 取冒号前部分作为共同前缀，按分号、编号行、换行切出并列项；`splitParallelItems()` 按同样数量切答案与解析，答案片段里的词名前缀（`站立：zhàn lì`）会在与对应题目一致时去掉；数量对不上时宁可留空，不把整段重复分配给每一题。`distributeBoundingBoxes()` 把原框纵向等分，所有拆出来的候选都带 `boundingBoxIsEstimated: true`，校对页提示重新拖框。自动拆分**不认顿号**，避免误切选择题选项；用户在校对页主动点「拆分此候选」时才允许按顿号切。并列项超过 40 个或共同前缀超过 120 字时不拆。
 

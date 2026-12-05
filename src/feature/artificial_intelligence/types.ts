@@ -1,3 +1,5 @@
+import type { SkippedSection } from './recognitionFilters';
+
 export interface ProviderConfiguration {
   identifier: string;
   providerName: string;
@@ -53,6 +55,8 @@ export interface NormalizedBoundingBox {
 export type ProblemCaptureScope = 'incorrect-only' | 'entire-page';
 
 export interface ProblemCandidateResult extends StructuredProblemResult {
+  /** 所属大题的标题原文，用来兜底剔除听力题与抄写题；模型没给时为空字符串。 */
+  sectionTitle: string;
   boundingBox: NormalizedBoundingBox | null;
   /** true 表示题界是自动拆分后估算的，校对页需要提示用户重框。 */
   boundingBoxIsEstimated: boolean;
@@ -64,6 +68,10 @@ export interface MultipleProblemsResult {
   problems: ProblemCandidateResult[];
   /** 整页或大题标题，用于建立两级题目结构；云端未给出时为 null。 */
   groupTitle: string | null;
+  /** 云端判断的学科，已归一成规范名称（例如 Math → 数学）；无法判断时为 null。 */
+  subject: string | null;
+  /** 按规则跳过的听力 / 抄写大题；problems 为空而这里不为空，表示整页都不需要录入。 */
+  skippedSections: SkippedSection[];
 }
 
 export interface MistakeDiagnosisResult {
@@ -144,6 +152,8 @@ export interface CloudClient {
     image: ProblemImageInput,
     supplementaryText?: string,
     scope?: ProblemCaptureScope,
+    /** 本机学科档案名称，列进提示词让模型从中选一个。 */
+    subjectNames?: readonly string[],
   ): Promise<MultipleProblemsResult>;
 
   diagnoseMistake(

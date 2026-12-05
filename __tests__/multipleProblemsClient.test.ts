@@ -100,10 +100,15 @@ describe('整页多题识别', () => {
     ]);
   });
 
-  test('没有识别出题目时抛出可诊断错误', async () => {
+  test('整页口径下没有识别出题目时抛出可诊断错误', async () => {
     mockChatCompletion(JSON.stringify({ problems: [] }));
     await expect(
-      cloudClient.structureMultipleProblems(OPTIONS, IMAGE),
+      cloudClient.structureMultipleProblems(
+        OPTIONS,
+        IMAGE,
+        undefined,
+        'entire-page',
+      ),
     ).rejects.toBeInstanceOf(CloudRequestError);
   });
 
@@ -361,6 +366,131 @@ describe('整页多题识别', () => {
     ).rejects.toMatchObject({
       reason: 'timeout',
       message: expect.stringContaining('识别超时'),
+    });
+  });
+  test('解析学科、跳过清单与每题大题标题', async () => {
+    mockChatCompletion(
+      JSON.stringify({
+        subject: 'Math',
+        groupTitle: '第一单元',
+        skippedSections: [
+          { title: 'Listen and tick', reason: 'listening', itemCount: 4 },
+        ],
+        problems: [
+          {
+            sectionTitle: '一、口算',
+            stemText: '2+5=',
+            boundingBox: { x: 0, y: 0, width: 0.5, height: 0.1 },
+            isIncorrect: false,
+          },
+          {
+            sectionTitle: '二、抄写算式',
+            stemText: '2+5=7',
+            boundingBox: { x: 0, y: 0.2, width: 0.5, height: 0.1 },
+            isIncorrect: true,
+          },
+        ],
+      }),
+    );
+    const result = await cloudClient.structureMultipleProblems(OPTIONS, IMAGE);
+    expect(result.subject).toBe('数学');
+    expect(result.groupTitle).toBe('第一单元');
+    expect(result.problems.map(item => item.sectionTitle)).toEqual(['一、口算']);
+    expect(result.skippedSections).toEqual([
+      { title: 'Listen and tick', reason: 'listening', itemCount: 4 },
+      { title: '二、抄写算式', reason: 'copying', itemCount: 1 },
+    ]);
+  });
+
+  test('整页只有听力题时不算识别失败，返回空题目与跳过清单', async () => {
+    mockChatCompletion(
+      JSON.stringify({
+        subject: '英语',
+        skippedSections: [
+          { title: 'I. Listen and tick', reason: 'listening', itemCount: 4 },
+        ],
+        problems: [],
+      }),
+    );
+    const result = await cloudClient.structureMultipleProblems(OPTIONS, IMAGE);
+    expect(result.problems).toEqual([]);
+    expect(result.skippedSections).toHaveLength(1);
+    expect(result.subject).toBe('英语');
+  });
+
+  test('整页口径下没有跳过清单也没有题目时仍抛出可诊断错误', async () => {
+    mockChatCompletion(JSON.stringify({ problems: [] }));
+    await expect(
+      cloudClient.structureMultipleProblems(
+        OPTIONS,
+        IMAGE,
+        undefined,
+        'entire-page',
+      ),
+    ).rejects.toMatchObject({ reason: 'response-shape-invalid' });
+  });
+
+  test('只收错题口径下整页全对返回空数组而不是报错', async () => {
+    mockChatCompletion(
+      JSON.stringify({ subject: '数学', groupTitle: '想一想，算一算。', problems: [] }),
+    );
+    const result = await cloudClient.structureMultipleProblems(
+      OPTIONS,
+      IMAGE,
+      undefined,
+      'incorrect-only',
+    );
+    expect(result.problems).toEqual([]);
+    expect(result.skippedSections).toEqual([]);
+    expect(result.subject).toBe('数学');
+    expect(result.groupTitle).toBe('想一想，算一算。');
+  });
+
+  test('学科名缺失或无法判断时降级为 null', async () => {
+    mockChatCompletion(
+      JSON.stringify({ subject: '未知', problems: [{ stemText: '题' }] }),
+    );
+    const result = await cloudClient.structureMultipleProblems(OPTIONS, IMAGE);
+    expect(result.subject).toBeNull();
+    expect(result.skippedSections).toEqual([]);
+  });
+
+  test('请求体把可选学科与排除规则写进用户提示', async () => {
+    mockChatCompletion(JSON.stringify({ problems: [{ stemText: '题' }] }));
+    await cloudClient.structureMultipleProblems(
+      OPTIONS,
+      IMAGE,
+      undefined,
+      'incorrect-only',
+      ['语文', '数学'],
+    );
+    const fetchMock = (
+      globalThis as unknown as { fetch: jest.Mock }
+    ).fetch;
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const text = JSON.stringify(JSON.parse(String(init.body)).messages[1]);
+    expect(text).toContain('可选学科：语文、数学');
+    expect(text).toContain('听力题和抄写题不要放进 problems');
+  });
+
+  test('HTTP 402 说明是余额不足，便于用户判断不是配置写错', async () => {
+    setFetchMock(
+      jest.fn().mockResolvedValue({
+        ok: false,
+        status: 402,
+        async text() {
+          return JSON.stringify({
+            error: { message: 'This request would exceed your available credits' },
+          });
+        },
+      }) as unknown as typeof fetch,
+    );
+    await expect(
+      cloudClient.structureMultipleProblems(OPTIONS, IMAGE),
+    ).rejects.toMatchObject({
+      reason: 'request-failed',
+      statusCode: 402,
+      message: expect.stringContaining('余额或额度不足'),
     });
   });
 });

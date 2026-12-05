@@ -38,6 +38,8 @@ import {
   UNCLASSIFIED_SUBJECT_LABEL,
 } from '../../feature/dimensions/dimensionConstants';
 import { useDimensions } from '../DimensionContext';
+import { describeSkippedSections } from '../../feature/artificial_intelligence/recognitionFilters';
+import { describeSubjectRecognition } from '../../feature/capture/subjectRecognition';
 import { DimensionAssignmentPicker } from '../DimensionAssignmentPicker';
 import {
   ActionButton,
@@ -346,6 +348,12 @@ export default function CaptureReviewScreen({
     [],
   );
 
+  const skippedDescription = describeSkippedSections(batch.skippedSections);
+  const subjectDescription = describeSubjectRecognition(
+    batch.recognizedSubjectName,
+    batch.subjectId,
+  );
+
   const handleCommit = useCallback(async () => {
     setIsCommitting(true);
     setMessage('正在写入本地数据库…');
@@ -416,6 +424,13 @@ export default function CaptureReviewScreen({
           </MessageText>
         </Card>
       ) : null}
+      {skippedDescription !== null && batch.notice === null ? (
+        <Card isDarkMode={isDarkMode}>
+          <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+            {skippedDescription}
+          </Text>
+        </Card>
+      ) : null}
       <Card isDarkMode={isDarkMode}>
         <Text style={[applicationStyles.label, { color: palette.text }]}>
           识别范围：{batch.scope === 'incorrect-only' ? '只收错题' : '整页全部'}
@@ -441,6 +456,11 @@ export default function CaptureReviewScreen({
         <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
           本批题目统一归入所选学科与学生；保存后仍可在题目详情里逐题修改。
         </Text>
+        {subjectDescription !== null ? (
+          <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+            {subjectDescription}
+          </Text>
+        ) : null}
         <DimensionAssignmentPicker
           heading="学科"
           choices={[

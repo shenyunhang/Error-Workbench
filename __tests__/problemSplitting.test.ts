@@ -11,6 +11,7 @@ import type { ProblemCandidateResult } from '../src/feature/artificial_intellige
 
 /** 用户截图里云端把三个错词合并成一道题的真实形态。 */
 const COMBINED_RESULT: ProblemCandidateResult = {
+  sectionTitle: '看词语，写拼音',
   stemText: '看词语，写拼音（错题）：站立；木头；组词',
   stemLatex: '',
   answer: '站立：zhàn lì；木头：mù tou；组词：zǔ cí',

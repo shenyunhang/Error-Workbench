@@ -220,7 +220,47 @@ describe('整页录入的拆分口径与两级结构', () => {
       expect.anything(),
       undefined,
       'entire-page',
+      // 第二个批次没有传入学科档案，提示词里用九门内置学科兜底。
+      expect.arrayContaining(['语文', '数学', '英语']),
     );
+  });
+
+  it('只收错题口径下整页全对时给出「没有找到答错的题目」而不是识别失败', async () => {
+    structureMultiple.mockResolvedValue({
+      problems: [],
+      groupTitle: '想一想，算一算。',
+      subject: '数学',
+      skippedSections: [],
+    });
+    const batch = await captureProblemCandidates('camera', undefined, {
+      scope: 'incorrect-only',
+    });
+    expect(batch.mode).toBe('manual');
+    // 手动批次自带一条空白候选，供用户直接框选补录。
+    expect(batch.candidates).toHaveLength(1);
+    expect(batch.candidates[0].stemText).toBe('');
+    expect(batch.notice).toContain('没有找到答错');
+    expect(batch.notice).not.toContain('识别失败');
+    expect(batch.recognizedSubjectName).toBe('数学');
+  });
+
+  it('整页只有听力题或抄写题时返回跳过说明而不是报错', async () => {
+    structureMultiple.mockResolvedValue({
+      problems: [],
+      groupTitle: null,
+      subject: '英语',
+      skippedSections: [
+        { title: 'Listen and tick', reason: 'listening', itemCount: 4 },
+      ],
+    });
+    const batch = await captureProblemCandidates('camera', undefined, {
+      scope: 'entire-page',
+    });
+    expect(batch.mode).toBe('manual');
+    expect(batch.candidates).toHaveLength(1);
+    expect(batch.notice).toContain('Listen and tick');
+    expect(batch.skippedSections).toHaveLength(1);
+    expect(batch.recognizedSubjectName).toBe('英语');
   });
 
   it('手动批次也带上所选口径，不默认丢掉整页录入设置', async () => {

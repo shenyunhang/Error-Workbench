@@ -1,3 +1,4 @@
+import { normalizeRecognizedSubject } from '../capture/subjectRecognition';
 import { normalizeCloudBoundingBox } from './boundingBoxNormalization';
 import {
   hasChatCompletionResponseShape,
@@ -18,6 +19,11 @@ import {
   STRUCTURE_PROBLEM_USER_PROMPT,
   buildMultipleProblemsUserPrompt,
 } from './prompts';
+import {
+  excludeListeningAndCopyingProblems,
+  parseSkippedSections,
+} from './recognitionFilters';
+import { describeStreamingHttpError } from './streamingChat';
 import {
   CloudRequestError,
   type CloudClient,
@@ -126,7 +132,7 @@ async function requestChatCompletion(
     if (!response.ok) {
       throw new CloudRequestError(
         'request-failed',
-        `云端服务返回 HTTP ${response.status}`,
+        await describeFailedResponse(response),
         response.status,
       );
     }
@@ -188,6 +194,20 @@ async function requestChatCompletion(
   }
 }
 
+/** HTTP 错误带上服务端原因；402 额外说明是余额问题，不是配置写错。 */
+async function describeFailedResponse(response: Response): Promise<string> {
+  let body = '';
+  try {
+    body = await response.text();
+  } catch {
+    body = '';
+  }
+  const description = describeStreamingHttpError(response.status, body);
+  return response.status === 402
+    ? `${description}（账户余额或额度不足，请到模型服务商充值后重试）`
+    : description;
+}
+
 function requireString(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
@@ -244,6 +264,7 @@ export const cloudClient: CloudClient = {
     image: ProblemImageInput,
     supplementaryText?: string,
     scope: ProblemCaptureScope = 'incorrect-only',
+    subjectNames: readonly string[] = [],
   ): Promise<MultipleProblemsResult> {
     const content: Array<Record<string, unknown>> = [
       {
@@ -252,7 +273,11 @@ export const cloudClient: CloudClient = {
       },
       {
         type: 'text',
-        text: buildMultipleProblemsUserPrompt(scope, supplementaryText),
+        text: buildMultipleProblemsUserPrompt(
+          scope,
+          supplementaryText,
+          subjectNames,
+        ),
       },
     ];
     const result = (await requestChatCompletion(
@@ -261,13 +286,14 @@ export const cloudClient: CloudClient = {
       content,
     )) as Record<string, unknown>;
     const rawProblems = Array.isArray(result.problems) ? result.problems : [];
-    const problems: ProblemCandidateResult[] = rawProblems
+    const parsedProblems: ProblemCandidateResult[] = rawProblems
       .filter(
         (item): item is Record<string, unknown> =>
           item !== null && typeof item === 'object' && !Array.isArray(item),
       )
       .map(item => ({
         ...mapStructuredProblemResult(item),
+        sectionTitle: requireString(item.sectionTitle).trim(),
         boundingBox: normalizeCloudBoundingBox(item.boundingBox, {
           width: image.width ?? null,
           height: image.height ?? null,
@@ -276,7 +302,19 @@ export const cloudClient: CloudClient = {
         isIncorrect:
           typeof item.isIncorrect === 'boolean' ? item.isIncorrect : null,
       }));
-    if (problems.length === 0) {
+    // 提示词已要求跳过听力题与抄写题；模型漏判时这里按大题标题再剔一次。
+    const { kept: problems, skippedSections } =
+      excludeListeningAndCopyingProblems(
+        parsedProblems,
+        parseSkippedSections(result.skippedSections),
+      );
+    // 「只收错题」口径下整页全对就该返回空数组，不是识别失败；
+    // 「整页全部」口径下空结果且没有跳过说明，才说明这一页没读出内容。
+    if (
+      problems.length === 0 &&
+      skippedSections.length === 0 &&
+      scope !== 'incorrect-only'
+    ) {
       throw new CloudRequestError(
         'response-shape-invalid',
         '云端未返回任何可识别的题目',
@@ -287,7 +325,12 @@ export const cloudClient: CloudClient = {
       result.groupTitle.trim().length > 0
         ? result.groupTitle.trim().slice(0, 120)
         : null;
-    return { problems, groupTitle };
+    return {
+      problems,
+      groupTitle,
+      subject: normalizeRecognizedSubject(result.subject),
+      skippedSections,
+    };
   },
 
   async diagnoseMistake(

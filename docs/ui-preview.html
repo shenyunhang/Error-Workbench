@@ -521,9 +521,11 @@
             <div class="muted">本批题目统一归入所选学科与学生；保存后仍可在题目详情里逐题修改。</div>
             <div class="form-label">学科</div>
             <div class="chips"><span class="chip active">数学</span><span class="chip">语文</span><span class="chip">未分类学科</span></div>
+            <div class="muted" style="margin-top:6px">已按照片内容自动识别为「数学」，如不对可在上面改选。</div>
             <div class="form-label">学生</div>
             <div class="chips"><span class="chip active">小明</span><span class="chip">默认学生</span><span class="chip">未分配学生</span></div>
           </div>
+          <div class="banner" style="margin-top:0">按规则不录入听力题和抄写题，已跳过：听力「Listen and tick」 4 题；抄写「抄写生字」 48 项</div>
           <div class="card" style="padding:10px">
             <div class="strong" style="margin-bottom:8px">原图预览</div>
             <div class="photo">
@@ -628,10 +630,10 @@
           <div class="banner">导出内容只有服务地址、模型名称与 API Key 明文三项；剪贴板由所有应用共享，用完建议复制其它内容覆盖。</div>
           <div class="section"><span class="bar"></span>GitHub 自更新</div>
           <div class="card">
-            <div class="row"><span class="muted">发现 0.8.3（v0.8.3）</span><span class="pill mint">有新版</span></div>
+            <div class="row"><span class="muted">发现 0.8.4（v0.8.4）</span><span class="pill mint">有新版</span></div>
             <div class="row"><span class="muted">下载方式</span><span class="muted">系统下载器 · 后台继续</span></div>
             <div class="btn outline">立即检查 GitHub 最新版本</div>
-            <div class="btn primary" style="margin-top:8px">下载更新包 0.8.3</div>
+            <div class="btn primary" style="margin-top:8px">下载更新包 0.8.4</div>
             <div class="btn outline" style="margin-top:8px">跳过此版本</div>
           </div>
           <div class="card note">◇ 下载交给系统下载器，退出 App 或锁屏也会继续；回来校验 SHA-256 后停在本页的待确认卡片，只有点「立即安装」才会唤起安装器，不需要后台常驻服务或额外权限。</div>
@@ -837,13 +839,13 @@
           <div class="page-header"><span class="bar"></span><span class="name">设置</span></div>
           <div class="section"><span class="bar"></span>GitHub 自更新</div>
           <div class="card">
-            <div class="row"><span class="muted">0.8.3 更新包已就绪，等待你确认安装</span><span class="pill amber">待确认安装</span></div>
+            <div class="row"><span class="muted">0.8.4 更新包已就绪，等待你确认安装</span><span class="pill amber">待确认安装</span></div>
             <div class="btn outline" style="margin-top:8px">立即检查 GitHub 最新版本</div>
           </div>
           <div class="card" style="margin-top:10px">
             <div class="row"><span class="strong">更新包已就绪，等待确认</span><span class="pill amber">待确认安装</span></div>
-            <div class="banner" style="margin-top:8px">0.8.3（versionCode 43）已下载并通过 SHA-256 校验。只有点「立即安装」才会唤起系统安装器；点「稍后再说」不会安装，更新包仍留在本机。</div>
-            <div class="btn primary" style="margin-top:8px">立即安装 0.8.3</div>
+            <div class="banner" style="margin-top:8px">0.8.4（versionCode 44）已下载并通过 SHA-256 校验。只有点「立即安装」才会唤起系统安装器；点「稍后再说」不会安装，更新包仍留在本机。</div>
+            <div class="btn primary" style="margin-top:8px">立即安装 0.8.4</div>
             <div class="btn outline" style="margin-top:8px">稍后再说</div>
           </div>
           <div class="card note">◇ 待确认状态只存在内存里：退出 App 不会自动安装，已下载的安装包会被复用，但仍需重新确认。</div>
@@ -1035,7 +1037,7 @@
   </div>
 
   <p class="footer">
-    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。底部导航固定四项（首页 / 错题库 / 复习 / 设置），统计已全部平铺进首页下半部，第三屏展示的就是首页滚动后的统计与导出段；三个主 tab 顶部是顶栏：左边圆形菜单按钮（上长下短两道横线），右边大字写当前学生，小字写当前学科、同步状态圆点与「已同步 / 待首次同步 / 仅本机」，整行点击打开抽屉，不再有可点选的学生 / 学科 chip。第一屏只有一个「＋ 录入错题」入口，拍照、相册、手动三种方式都在录入页里选，原来的快捷录入区与快速入库已移除；首页只保留一套四格指标，统计区改用「累计作答 · 答对 · 正确率 · 涉及题目」一行紧凑总览。第四屏校对页的橙框右上角带红色 ✕，点一下删掉整道候选题；默认在照片上滑动只会滚动页面，只有点「＋ 添加题界」或「重画题界」才进入一次性拖拽模式。第八屏是侧滑抽屉：固定深色品牌面，学生头像与学科图标优先读数据库字段、为空时按名称推导；抽屉是学生与学科的唯一切换入口，按「全部 → 真实档案 → 未分类 / 未分配」列全，特殊值行用中性底与固定字形并同样可高亮，底部状态按配对与最近同步时间显示「已同步 / 待首次同步 / 仅本机」。第九屏是档案页的图标与配色选择：可填 emoji 或单个字符、点选预设、从固定六色色板挑配色，选「自动」清空字段回到按名称映射；这些字段随局域网同步与备份一起走。第十屏是更新包下载完成后的待确认卡片：下载完不会自动安装，只有点「立即安装」才会唤起系统安装器，「稍后再说」保留安装包但不安装；待确认状态只存在内存里。返回按钮文案由导航栈按来处生成（预览里的「返回设置」对应从设置页进入的路径），第七屏同步页也带返回入口；Android 返回键逐层回退到真实来处，栈空后先回首页、两秒内再按一次才退出。第二屏错题库每行带按题界裁切的缩略图与错因 pill，可按错因与排序方式筛选；长按进入多选，底部操作条提供改归属、组卷与删除，多选状态下返回键先退出多选。第七屏同步页显示本机地址，扫描不到对端时可手动输入 IPv4 地址连接；下方是同步前快照列表，可回滚到任一份，回滚前会自动再存一份当前状态。第十一屏是复习三档自评，按钮下方预告下次出现的间隔。第十二屏是组卷打印：练习卷 / 错题本两种模板、三档作答空白、可选原图与空白题图，交给系统打印服务输出纸张或 PDF。第十三屏是全屏原图查看（双指 1～5 倍、双击 2.5 倍）与详情页的空白题图卡。第十四屏是设置页的每日复习提醒（只在当天有到期题时通知）与去手写（实验）的图像编辑模型配置。第十五屏是录入错题页：首页唯一的录入入口进入这一页，默认选中上次用的方式，在这里选识别范围（记住上次选择，手动录入不显示）、点开始，识别中显示阶段、已用时与上限进度条，可取消，返回上一页也会取消；识别成功后校对页叠在它之上，从校对页返回可以直接重拍。首页不再显示识别范围与识别进度。
+    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。底部导航固定四项（首页 / 错题库 / 复习 / 设置），统计已全部平铺进首页下半部，第三屏展示的就是首页滚动后的统计与导出段；三个主 tab 顶部是顶栏：左边圆形菜单按钮（上长下短两道横线），右边大字写当前学生，小字写当前学科、同步状态圆点与「已同步 / 待首次同步 / 仅本机」，整行点击打开抽屉，不再有可点选的学生 / 学科 chip。第一屏只有一个「＋ 录入错题」入口，拍照、相册、手动三种方式都在录入页里选，原来的快捷录入区与快速入库已移除；首页只保留一套四格指标，统计区改用「累计作答 · 答对 · 正确率 · 涉及题目」一行紧凑总览。第四屏校对页顶部会写明整页跳过的听力题与抄写题（例如「听力「Listen and tick」 4 题」），「整批归属」下方给出学科识别结果（「已按照片内容自动识别为「数学」」或档案里没有对应项时的提示）；校对页的橙框右上角带红色 ✕，点一下删掉整道候选题；默认在照片上滑动只会滚动页面，只有点「＋ 添加题界」或「重画题界」才进入一次性拖拽模式。第八屏是侧滑抽屉：固定深色品牌面，学生头像与学科图标优先读数据库字段、为空时按名称推导；抽屉是学生与学科的唯一切换入口，按「全部 → 真实档案 → 未分类 / 未分配」列全，特殊值行用中性底与固定字形并同样可高亮，底部状态按配对与最近同步时间显示「已同步 / 待首次同步 / 仅本机」。第九屏是档案页的图标与配色选择：可填 emoji 或单个字符、点选预设、从固定六色色板挑配色，选「自动」清空字段回到按名称映射；这些字段随局域网同步与备份一起走。第十屏是更新包下载完成后的待确认卡片：下载完不会自动安装，只有点「立即安装」才会唤起系统安装器，「稍后再说」保留安装包但不安装；待确认状态只存在内存里。返回按钮文案由导航栈按来处生成（预览里的「返回设置」对应从设置页进入的路径），第七屏同步页也带返回入口；Android 返回键逐层回退到真实来处，栈空后先回首页、两秒内再按一次才退出。第二屏错题库每行带按题界裁切的缩略图与错因 pill，可按错因与排序方式筛选；长按进入多选，底部操作条提供改归属、组卷与删除，多选状态下返回键先退出多选。第七屏同步页显示本机地址，扫描不到对端时可手动输入 IPv4 地址连接；下方是同步前快照列表，可回滚到任一份，回滚前会自动再存一份当前状态。第十一屏是复习三档自评，按钮下方预告下次出现的间隔。第十二屏是组卷打印：练习卷 / 错题本两种模板、三档作答空白、可选原图与空白题图，交给系统打印服务输出纸张或 PDF。第十三屏是全屏原图查看（双指 1～5 倍、双击 2.5 倍）与详情页的空白题图卡。第十四屏是设置页的每日复习提醒（只在当天有到期题时通知）与去手写（实验）的图像编辑模型配置。第十五屏是录入错题页：首页唯一的录入入口进入这一页，默认选中上次用的方式，在这里选识别范围（记住上次选择，手动录入不显示）、点开始，识别中显示阶段、已用时与上限进度条，可取消，返回上一页也会取消；识别成功后校对页叠在它之上，从校对页返回可以直接重拍。首页不再显示识别范围与识别进度。
   </p>
 </div>
 </body>
