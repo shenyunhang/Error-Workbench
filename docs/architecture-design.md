@@ -184,15 +184,22 @@ error-workbench/
 │       └── permissionVisibility.ts # 权限展示层过滤（系统托管 / 不适用）
 ├── android/                        # 官方模板；追加 FileProvider、APK 安装模块、NSD
 ├── ios/                            # 官方模板；iPad 阶段追加 Bonjour 与权限声明
+├── scripts/                        # CI 与构建脚本，逻辑不放在流水线 YAML 里
+│   ├── ensure-node.sh              # 被 source：构建机 Node 不达标时自举 Node 22
+│   ├── ci-verify.sh                # typecheck + lint + test
+│   ├── ci-build-release.sh         # 补 SDK、配签名、assembleRelease、产出三件资产
+│   ├── publish_gitee_release.py    # 调 Gitee 开放 API 建 Release 并上传附件
+│   └── generate_brand_assets.py    # 品牌图标的唯一来源
 ├── docs/
 │   ├── architecture-design.md      # 本文档
 │   ├── synchronization-protocol.md # 实现阶段补齐
 │   └── release-process.md          # 实现阶段补齐
 └── .workflow/
-    ├── verify.yml                  # PR：typecheck + lint + test
-    ├── release-android.yml         # tag：签名 APK → Release
-    └── release-ipados.yml          # iPad 阶段启用
+    ├── verify.yml                  # push/PR：typecheck + lint + test
+    └── release-android.yml         # tag v*：签名 APK → Release
 ```
+
+iPad 阶段没有对应的流水线文件：iOS 构建必须在 macOS + Xcode 上进行，而 Gitee Go 的云端任务是 Linux 容器，自有主机组的 Agent 也只提供 `gitee-go-runner-linux-amd64` 一种二进制，挂不上 Mac。这条链路要么接自有 Mac 执行 `xcodebuild`，要么换用提供 macOS 实例的 CI（见 6.6）。
 
 命名规则：目录与模块名用完整单词，不用缩写；`artificial_intelligence` 不写 `ai`，`synchronization` 不写 `sync`，`visualization` 不写 `viz`。
 
@@ -309,7 +316,7 @@ error-workbench/
 
 ### 6.5 Android 自更新
 
-**构建**：tag `v*` 触发 Gitee Go 的 `.workflow/release-android.yml`。Gitee Go 自带的构建插件没有 Android 环境（`build@nodejs` 最高 Node 15.12.0、`build@gradle` 最高 Gradle 4.4，均不含 SDK/NDK），所以该流水线用「基于镜像的脚本执行」任务跑 `docker.io/reactnativecommunity/react-native-android:v22.0`；又因为这种任务只能填一条构建命令，实际步骤全部收敛进 `scripts/ci-build-release.sh`。脚本 `npm ci`，用 `sdkmanager --channel=3` 补齐 `platforms;android-37.0`、`platforms;android-35`、`build-tools;37.0.0`、`ndk;27.1.12297006`，再执行 `bash ./gradlew assembleRelease --no-daemon --stacktrace`（RN 的 JS bundle 由 Gradle 任务自动打包进 APK）。`platforms;android-35` 是 `react-native-image-picker` 在自身 `build.gradle` 里硬编码 `compileSdkVersion 35` 的结果，它不读根项目 `ext`，缺了会在解析 `:react-native-image-picker:compileReleaseJavaWithJavac` 依赖时失败；其余库通过 `safeExtGet` / `getExtOrDefault` 读取根项目 `ext` 的 `compileSdkVersion=37`。输出目录是 `android/app/build/outputs/apk/release/app-release.apk`。产出 `error-workbench-<version>.apk`、SHA-256 校验文件、`version.json`（实际字段为 `versionCode`、`versionName`、`apkFileName`、`sha256`；tag 与下载地址由 `/releases/latest` 响应和 asset 列表提供），三件一起由 `scripts/publish_gitee_release.py` 发布到 Gitee Release：先 `POST /repos/{owner}/{repo}/releases` 建 Release，再逐个 `POST .../releases/{id}/attach_files` 传附件——Gitee 没有 `softprops/action-gh-release` 的等价插件。`versionCode` 取 `git rev-list --count HEAD`，严格递增；Gitee Go 默认浅克隆，脚本里会先 `git fetch --unshallow` 以免算少。
+**构建**：tag `v*` 触发 Gitee Go 的 `.workflow/release-android.yml`，用 `build@android` 插件，它自带 JDK、Gradle 与 Android SDK/NDK。三处平台约束由脚本补位：插件没有 `nodeVersion` 参数（内置 `build@nodejs` 最高 Node 15.12.0，RN 0.88 要求 ≥ 22.11.0），Node 由 `scripts/ensure-node.sh` 探测并按需安装；`buildToolsVersion` 与 `ndkVersion` 只能选平台预置版本，本项目要的 build-tools 37.0.0 与 NDK 27.1.12297006 由脚本里的 `sdkmanager` 补装，YAML 里这两个参数保持模板默认值以通过校验；系统级参数里没有「当前 tag」（只有 `GITEE_BRANCH`、`GITEE_COMMIT`、`GITEE_COMMIT_MESSAGE` 等），版本名由 `git tag --points-at HEAD` 推断。又因为 `commands` 里相邻命令不保证共享同一个 shell 进程，而 Node 自举改的是 `PATH`，实际步骤全部收敛进 `scripts/ci-build-release.sh`。脚本 `npm ci`，用 `sdkmanager --channel=3` 补齐 `platforms;android-37.0`、`platforms;android-35`、`build-tools;37.0.0`、`ndk;27.1.12297006`，再执行 `bash ./gradlew assembleRelease --no-daemon --stacktrace`（RN 的 JS bundle 由 Gradle 任务自动打包进 APK）。`platforms;android-35` 是 `react-native-image-picker` 在自身 `build.gradle` 里硬编码 `compileSdkVersion 35` 的结果，它不读根项目 `ext`，缺了会在解析 `:react-native-image-picker:compileReleaseJavaWithJavac` 依赖时失败；其余库通过 `safeExtGet` / `getExtOrDefault` 读取根项目 `ext` 的 `compileSdkVersion=37`。输出目录是 `android/app/build/outputs/apk/release/app-release.apk`。产出 `error-workbench-<version>.apk`、SHA-256 校验文件、`version.json`（实际字段为 `versionCode`、`versionName`、`apkFileName`、`sha256`；tag 与下载地址由 `/releases/latest` 响应和 asset 列表提供），三件一起由 `scripts/publish_gitee_release.py` 发布到 Gitee Release：先 `POST /repos/{owner}/{repo}/releases` 建 Release，再逐个 `POST .../releases/{id}/attach_files` 传附件——Gitee 没有 `softprops/action-gh-release` 的等价插件。`versionCode` 取 `git rev-list --count HEAD`，严格递增；Gitee Go 默认浅克隆，脚本里会先 `git fetch --unshallow` 以免算少。
 
 **签名引导**：4 个 Secrets（`ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD`）齐备时使用正式 release keystore；未配置时 workflow 打印 `::warning::` 并退化到仓库内公开的 `debug.keystore`，让首个版本无需手工配置 Secrets 即可发布。退化签名在所有后续未配置 Secrets 的构建间保持一致，因此自更新覆盖安装仍然成立，但密钥公开意味着任何人都可用同一密钥签名 APK。正式分发前必须配置 Secrets，且切换 keystore 会导致旧版本无法覆盖升级、需要卸载重装（数据会丢失），所以切换只能发生在首个正式版本之前。
 
@@ -331,7 +338,11 @@ AndroidManifest 声明 `REQUEST_INSTALL_PACKAGES`，用 `FileProvider`（`export
 
 ### 6.6 iPad 分发与更新（后续阶段）
 
-iPadOS 不能从 Gitee Release 直接安装 IPA，必须经 App Store Connect。链路：tag `v*` 触发 `release-ipados.yml`，在 `macos-15` runner 上用 Xcode 归档 RN 工程 → `xcodebuild -exportArchive`（method `app-store-connect`）→ 用 App Store Connect API Key 上传 TestFlight（`apple-actions/upload-testflight-build` 或 fastlane pilot）。签名证书与描述文件通过 fastlane match 或手动导入，材料放流水线私密变量。注意 Gitee Go 没有 macOS 构建资源，这条链路迁站后尚未落实（待确认项）。
+iPadOS 不能从 Gitee Release 直接安装 IPA，必须经 App Store Connect。链路形态：tag `v*` 触发构建，在 macOS 上用 Xcode 归档 RN 工程 → `xcodebuild -exportArchive`（method `app-store-connect`）→ 用 App Store Connect API Key 上传 TestFlight（fastlane pilot 或等价动作）。签名证书与描述文件通过 fastlane match 或手动导入，材料放流水线私密变量。
+
+**迁站后这条链路没有执行环境。** Gitee Go 的云端构建任务是 Docker 容器，只能跑 Linux；自有主机组的 Agent 安装脚本只提供 `gitee-go-runner-linux-amd64`，没有 darwin 版本，自备 Mac 也挂不进主机组。三条候选路线：流水线里 ssh 到自有 Mac 执行打包脚本（需常开 Mac，环境自维护）、把仓库镜像回 GitHub 只用其 `macos` runner 跑 iOS（与「彻底移除 GitHub」的决定冲突）、改用提供免费 macOS 实例的第三方 CI（引入第三个平台）。
+
+在此之前还有更前置的阻塞：`ios/` 目前只有 `ErrorWorkbench/`、`ErrorWorkbench.xcodeproj` 与 `Podfile`，没有 `Podfile.lock`、没有 `Pods/`、没有 `.xcworkspace`（RN 工程必须用 workspace 构建），Bundle ID 仍是占位 `cn.example.errorworkbench`，Apple Developer 账号与签名材料均未就绪。
 
 | 约束 | 数值/要求 | 影响 |
 | --- | --- | --- |
@@ -354,7 +365,7 @@ iPadOS 不能从 Gitee Release 直接安装 IPA，必须经 App Store Connect。
 | --- | --- | --- |
 | 产物 | 签名 APK | 签名 IPA |
 | 承载 | 仓库 Releases | App Store Connect / TestFlight |
-| 触发 | 打 tag，Gitee Go | 打 tag，同一条流水线的 macOS job |
+| 触发 | 打 tag，Gitee Go | 打 tag；Gitee Go 无 macOS 资源，执行环境待定 |
 | 客户端检查 | App 内调用 Gitee Releases API | 无，由 TestFlight 推送 |
 | 安装动作 | App 内下载 → 系统安装器 | 测试者在 TestFlight 中点更新 |
 | 用户前置条件 | 授予「安装未知应用」 | 接受 TestFlight 邀请，安装 TestFlight App |

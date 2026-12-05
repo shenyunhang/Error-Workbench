@@ -2,49 +2,73 @@
 # 发版流水线：对应原 .github/workflows/release-android.yml。
 # 推送 v 开头的 tag 时构建签名 APK，并把三件资产发布成 Gitee Release。
 #
-# 两点与 GitHub Actions 的差异值得记下来：
+# 这份结构抄自 Gitee Go 网页端「Android · 构建」模板生成的 YAML，不是手写推测的。
+# 之前手写的版本用 `- stage:` 嵌套包装 + `build@image` 伪 step，平台校验直接报
+# 「stages[0].steps 配置缺失或格式错误」。实际要求是：stage 的字段平铺在列表项上，
+# step 必须是平台真实存在的标识。
 #
-# 1) Gitee Go 自带的构建插件里没有 Android 环境（build@gradle 最高 Gradle 4.4，
-#    build@nodejs 最高 Node 15.12.0，且都不含 Android SDK/NDK），所以必须用
-#    「基于镜像的脚本执行」任务换成 React Native 官方的 Android CI 镜像。
-# 2) Gitee Go 没有与 softprops/action-gh-release 对应的发布插件，创建 Release 和
-#    上传附件都由 scripts/publish_gitee_release.py 直接调开放 API 完成。
+# 关于环境版本的取舍：
+#   build@android 自带 JDK / Gradle / Android SDK / NDK，但 buildToolsVersion 与
+#   ndkVersion 只能从平台预置的版本列表里选，本项目要的 build-tools 37.0.0 和
+#   NDK 27.1.12297006 未必在列表内。所以这里保持模板默认值（保证 step 校验通过），
+#   项目真正需要的组件由 scripts/ci-build-release.sh 里的 sdkmanager 补装。多版本
+#   NDK 可以共存，Gradle 按 android/build.gradle 里的 ndkVersion 选用。
 #
-# 需要在 Gitee Go 的「环境变量/参数」里配置（勾选私密）：
+# 关于 Node：
+#   build@android 没有 nodeVersion 参数，而 React Native 0.88 的 settings.gradle
+#   要调 node 做 autolinking，打包 JS bundle 也要 node。镜像自带的版本不确定，
+#   因此由 scripts/ci-build-release.sh 自行探测并按需安装 Node 22。
+#
+# 关于 tag 名：
+#   Gitee Go 的系统级参数里没有「当前 tag」这一项（只有 GITEE_BRANCH、GITEE_COMMIT、
+#   GITEE_COMMIT_MESSAGE 等），所以版本名不能从环境变量取，由脚本用
+#   `git tag --points-at HEAD` 自行推断。
+#
+# 需要在 Gitee Go 的「流水线 - 变量」里配置（勾选私密）：
 #   GITEE_ACCESS_TOKEN  个人私人令牌，需要 projects 权限，用于创建 Release 与上传附件
 # 可选，四个一起配才会生效，否则退回仓库内的 debug.keystore：
 #   ERROR_WORKBENCH_KEYSTORE_BASE64 / _KEYSTORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD
 #   注意 v0.8.5 及之前的线上包都是 debug.keystore 签的，中途换密钥老用户无法覆盖安装。
 #
-# 若平台不认下面的 step 标识，请在网页端用可视化编辑器新建一个「基于镜像的脚本
-# 执行」任务，把 image 与 commands 照抄过去即可——逻辑都在仓库脚本里。
-#
-version: '1.0'
+version: "1.0"
 name: release-android
 displayName: 发布 Android 版本
+stages:
+- name: release
+  displayName: 构建并发布
+  strategy: naturally
+  trigger: auto
+  steps:
+  - step: build@android
+    name: build_and_publish
+    displayName: 构建签名 APK 并发布 Gitee Release
+    jdkVersion: "21"
+    gradleVersion: "9.0"
+    buildToolsVersion: 35.0.1
+    ndkVersion: 28.2.13676358
+    commands:
+    - bash scripts/ci-build-release.sh
+    - python3 scripts/publish_gitee_release.py
+    # 真正的交付物是 Gitee Release 里的三件资产，这里只留一份构建元数据便于排查。
+    artifacts:
+    - name: BUILD_ARTIFACT
+      path:
+      - ./version.json
+      type: .tar.gz
+    caches:
+    - "~/.gradle/caches"
+    - "~/.npm"
+    strategy:
+      retry: "0"
+      resource:
+        cpu: "2"
+        memory: "4"
 triggers:
   push:
-    - matchType: REGEX
-      tag: '^v.*'
-stages:
-  - stage:
-      name: release
-      displayName: 构建并发布
-      steps:
-        - step: build@image
-          name: build_and_publish
-          displayName: 构建签名 APK 并发布 Gitee Release
-          # React Native 官方维护的 Android CI 镜像，自带 JDK、Node 与 Android SDK/NDK；
-          # 缺的 SDK 组件由 scripts/ci-build-release.sh 里的 sdkmanager 补齐。
-          image: docker.io/reactnativecommunity/react-native-android:v22.0
-          commands:
-            # GITEE_PIPELINE_TAG 是 tag 触发时平台注入的系统参数；去掉 v 前缀作为版本名。
-            - export ERROR_WORKBENCH_VERSION_NAME="${GITEE_PIPELINE_TAG#v}"
-            - bash scripts/ci-build-release.sh
-            - python3 scripts/publish_gitee_release.py "${GITEE_PIPELINE_TAG}"
-          artifacts:
-            - name: BUILD_ARTIFACT
-              path:
-                - ./error-workbench-*.apk
-                - ./error-workbench-*.apk.sha256
-                - ./version.json
+    tags:
+      # 正则匹配，v 开头的 tag 才触发，例如 v0.8.6
+      include:
+      - ^v.*
+notify: []
+strategy:
+  blocking: true

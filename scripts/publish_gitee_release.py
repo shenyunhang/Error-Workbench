@@ -13,7 +13,12 @@ App 的自更新（src/feature/update/releaseClient.ts）按文件名精确匹�
 令牌从环境变量 GITEE_ACCESS_TOKEN 读取，不接受命令行传入——命令行参数会出现在
 进程列表和 CI 日志里。
 
+tag 名可以省略。Gitee Go 的系统级参数里没有「当前 tag」这一项，流水线里传不进来，
+省略时就用 `git tag --points-at HEAD` 自己找，规则与 scripts/ci-build-release.sh
+推断版本名时保持一致。
+
 用法：
+    GITEE_ACCESS_TOKEN=xxx python3 scripts/publish_gitee_release.py
     GITEE_ACCESS_TOKEN=xxx python3 scripts/publish_gitee_release.py v0.8.6
 """
 
@@ -22,6 +27,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -84,11 +90,47 @@ def describe_http_error(error: urllib.error.HTTPError) -> str:
     return f"HTTP {error.code} {error.reason} {detail}".strip()
 
 
+def resolve_tag_from_git(repository_root: Path) -> str:
+    """找出指向 HEAD 的 v* tag。
+
+    与 scripts/ci-build-release.sh 用的是同一条规则：一个提交上可能打了多个 tag，
+    只认 v 开头的，按版本号排序取最后一个。
+    """
+    try:
+        completed = subprocess.run(
+            ["git", "tag", "--points-at", "HEAD", "--sort=version:refname"],
+            cwd=repository_root,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        return ""
+    candidates = [
+        line.strip()
+        for line in completed.stdout.splitlines()
+        if line.strip().startswith("v")
+    ]
+    return candidates[-1] if candidates else ""
+
+
 def main() -> int:
-    if len(sys.argv) != 2:
-        print(f"用法: {sys.argv[0]} <tag 名，例如 v0.8.6>", file=sys.stderr)
+    if len(sys.argv) > 2:
+        print(f"用法: {sys.argv[0]} [tag 名，例如 v0.8.6]", file=sys.stderr)
         return 2
-    tag_name = sys.argv[1]
+
+    repository_root = Path(__file__).resolve().parent.parent
+    if len(sys.argv) == 2:
+        tag_name = sys.argv[1]
+    else:
+        tag_name = resolve_tag_from_git(repository_root)
+        if not tag_name:
+            print(
+                "没有给 tag 名，HEAD 上也找不到 v 开头的 tag，无法决定要发布哪个版本",
+                file=sys.stderr,
+            )
+            return 2
+        print(f"从 git 推断出 tag {tag_name}")
 
     token = os.environ.get("GITEE_ACCESS_TOKEN", "").strip()
     if not token:
@@ -99,7 +141,6 @@ def main() -> int:
     repository = os.environ.get("GITEE_REPOSITORY", DEFAULT_REPOSITORY)
     target_branch = os.environ.get("GITEE_TARGET_BRANCH", "main")
 
-    repository_root = Path(__file__).resolve().parent.parent
     metadata_path = repository_root / RELEASE_METADATA_ASSET_NAME
     if not metadata_path.is_file():
         print(f"找不到 {metadata_path}，请先执行 scripts/ci-build-release.sh", file=sys.stderr)

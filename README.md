@@ -27,7 +27,15 @@ npm run android
 
 仓库托管在 Gitee：<https://gitee.com/shenyunhang01/Error-Workbench>。CI 用 Gitee Go，配置在 `.workflow/`：`verify.yml` 在推送与 PR 时跑类型检查、lint 和测试，`release-android.yml` 在 tag `v*` 时构建签名 APK 并发布 Release。
 
-Gitee Go 自带的构建插件装不下这个项目——`build@nodejs` 最高 Node 15.12.0（RN 0.88 要求 Node ≥ 20），`build@gradle` 最高 Gradle 4.4，且都不含 Android SDK 与 NDK，所以两条流水线都用「基于镜像的脚本执行」任务换成自带 Android 工具链的镜像。又因为该任务只能填一条构建命令，真正的步骤全部收敛进 `scripts/ci-build-release.sh`（装依赖、补 SDK 组件、配签名、`assembleRelease`、产出三件资产）与 `scripts/publish_gitee_release.py`（调 Gitee 开放 API 建 Release 并上传附件，Gitee 没有 `softprops/action-gh-release` 的等价插件）。流水线配置怎么调整都不影响构建过程本身。
+两条流水线都用 `build@android` 插件，它自带 JDK、Gradle 与 Android SDK/NDK。有三处平台约束需要脚本补位：
+
+- **Node 要自己装。** `build@android` 只有 `jdkVersion` / `gradleVersion` / `buildToolsVersion` / `ndkVersion` 四个版本参数，没有 `nodeVersion`；内置的 `build@nodejs` 又最高只到 Node 15.12.0，而 RN 0.88 要求 Node ≥ 22.11.0。`scripts/ensure-node.sh` 探测构建机自带版本，不达标就拉一份官方二进制（优先 npmmirror 源）并前置到 `PATH`。
+- **SDK 组件要自己补。** `buildToolsVersion` 与 `ndkVersion` 只能从平台预置列表里选，本项目要的 build-tools 37.0.0 与 NDK 27.1.12297006 未必在列表内，因此这两个参数保持模板默认值以通过校验，实际组件由脚本里的 `sdkmanager` 装。多版本 NDK 可共存，Gradle 按 `android/build.gradle` 的 `ndkVersion` 选用。
+- **版本名要自己推断。** Gitee Go 的系统级参数里只有 `GITEE_BRANCH`、`GITEE_COMMIT`、`GITEE_COMMIT_MESSAGE` 等，**没有「当前 tag」**，所以版本名由 `git tag --points-at HEAD` 推断。
+
+又因为 `commands` 里相邻命令不保证共享同一个 shell 进程（Node 自举改的是 `PATH`），真正的步骤全部收敛进 `scripts/ci-build-release.sh`（装依赖、补 SDK 组件、配签名、`assembleRelease`、产出三件资产）、`scripts/ci-verify.sh` 与 `scripts/publish_gitee_release.py`（调 Gitee 开放 API 建 Release 并上传附件，Gitee 没有 `softprops/action-gh-release` 的等价插件）。流水线配置怎么调整都不影响构建过程本身。
+
+写 `.workflow/*.yml` 时注意两条语法要求，否则平台直接拒绝整份配置并报「`stages[0].steps` 配置缺失或格式错误」：stage 的字段要平铺在列表项上（不能再套一层 `- stage:`），`step` 必须是平台真实存在的插件标识。触发条件用 `triggers.push.tags.include` 新语法，旧的 `- matchType: REGEX` 已不适用。
 
 签名沿用仓库内公开的 `android/app/debug.keystore`：线上 v0.8.5 的签名证书 `fac61745…` 与它完全一致，说明历史上所有发布包都用的这把密钥。流水线里配齐 `ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD` 四个私密变量后会切换为正式 release keystore，但**换密钥后已安装的旧版本无法覆盖升级，必须卸载重装且本地数据会丢失**。发布 Release 还需要一个带 `projects` 权限的私人令牌，配成私密变量 `GITEE_ACCESS_TOKEN`。
 
