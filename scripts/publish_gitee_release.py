@@ -13,9 +13,9 @@ App 的自更新（src/feature/update/releaseClient.ts）按文件名精确匹�
 令牌从环境变量 GITEE_ACCESS_TOKEN 读取，不接受命令行传入——命令行参数会出现在
 进程列表和 CI 日志里。
 
-tag 名可以省略。Gitee Go 的系统级参数里没有「当前 tag」这一项，流水线里传不进来，
-省略时就用 `git tag --points-at HEAD` 自己找，规则与 scripts/ci-build-release.sh
-推断版本名时保持一致。
+tag 名可以省略。GitHub Actions 里由 workflow 传 GITHUB_REF_NAME 进来，是显式的；
+省略时则用 `git tag --points-at HEAD` 自己找，规则与 scripts/ci-build-release.sh
+推断版本名时保持一致，这样在本地手工补发或换到别的 CI 上都不用改脚本。
 
 用法：
     GITEE_ACCESS_TOKEN=xxx python3 scripts/publish_gitee_release.py
