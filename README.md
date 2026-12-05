@@ -25,23 +25,33 @@ npm test -- --runInBand
 npm run android
 ```
 
-仓库托管在 Gitee：<https://gitee.com/shenyunhang01/Error-Workbench>。CI 用 Gitee Go，配置在 `.workflow/`：`verify.yml` 在推送与 PR 时跑类型检查、lint 和测试，`release-android.yml` 在 tag `v*` 时构建签名 APK 并发布 Release。
+**构建在 GitHub，分发在 Gitee。** 代码同时托管在两边，`git push` 一次同步：
 
-两条流水线都用 `build@android` 插件，它自带 JDK、Gradle 与 Android SDK/NDK。有三处平台约束需要脚本补位：
+- <https://gitee.com/shenyunhang01/Error-Workbench> — 主仓库，承载 Release
+- <https://github.com/shenyunhang/Error-Workbench> — 构建用，`.github/workflows/`
 
-- **Node 要自己装。** `build@android` 只有 `jdkVersion` / `gradleVersion` / `buildToolsVersion` / `ndkVersion` 四个版本参数，没有 `nodeVersion`；内置的 `build@nodejs` 又最高只到 Node 15.12.0，而 RN 0.88 要求 Node ≥ 22.11.0。`scripts/ensure-node.sh` 探测构建机自带版本，不达标就拉一份官方二进制（优先 npmmirror 源）并前置到 `PATH`。
-- **SDK 组件要自己补。** `buildToolsVersion` 与 `ndkVersion` 只能从平台预置列表里选，本项目要的 build-tools 37.0.0 与 NDK 27.1.12297006 未必在列表内，因此这两个参数保持模板默认值以通过校验，实际组件由脚本里的 `sdkmanager` 装。多版本 NDK 可共存，Gradle 按 `android/build.gradle` 的 `ndkVersion` 选用。
-- **版本名要自己推断。** Gitee Go 的系统级参数里只有 `GITEE_BRANCH`、`GITEE_COMMIT`、`GITEE_COMMIT_MESSAGE` 等，**没有「当前 tag」**，所以版本名由 `git tag --points-at HEAD` 推断。
+分发必须在 Gitee：GitHub Release 的下载会 302 到 `release-assets.githubusercontent.com`，该域名在国内被阻断，而 App 内自更新走 Android `DownloadManager`，不经任何代理，下载必然失败。`api.github.com` 相对可达，所以症状是「能检查到新版本，但下不下来」。公共反代（`gh-proxy` 一类）会限流或关停，自动更新静默失效后极难排查，不作为依赖。
 
-又因为 `commands` 里相邻命令不保证共享同一个 shell 进程（Node 自举改的是 `PATH`），真正的步骤全部收敛进 `scripts/ci-build-release.sh`（装依赖、补 SDK 组件、配签名、`assembleRelease`、产出三件资产）、`scripts/ci-verify.sh` 与 `scripts/publish_gitee_release.py`（调 Gitee 开放 API 建 Release 并上传附件，Gitee 没有 `softprops/action-gh-release` 的等价插件）。流水线配置怎么调整都不影响构建过程本身。
+构建留在 GitHub：Actions 对公开仓库免费且成熟，Gitee Go 的免费额度有限（单仓库 200 分钟 + 账号每月 500 分钟），将来 iPad 链路还要 macOS runner，而 Gitee Go 没有 macOS 构建资源。
 
-写 `.workflow/*.yml` 时注意两条语法要求，否则平台直接拒绝整份配置并报「`stages[0].steps` 配置缺失或格式错误」：stage 的字段要平铺在列表项上（不能再套一层 `- stage:`），`step` 必须是平台真实存在的插件标识。触发条件用 `triggers.push.tags.include` 新语法，旧的 `- matchType: REGEX` 已不适用。
+流水线本身只负责准备环境，步骤都在 `scripts/` 下，换 CI 平台时逻辑不用重写：
 
-签名沿用仓库内公开的 `android/app/debug.keystore`：线上 v0.8.5 的签名证书 `fac61745…` 与它完全一致，说明历史上所有发布包都用的这把密钥。流水线里配齐 `ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD` 四个私密变量后会切换为正式 release keystore，但**换密钥后已安装的旧版本无法覆盖升级，必须卸载重装且本地数据会丢失**。发布 Release 还需要一个带 `projects` 权限的私人令牌，配成私密变量 `GITEE_ACCESS_TOKEN`。
+| 脚本 | 职责 |
+| --- | --- |
+| `ci-build-release.sh` | 补 SDK 组件、配签名、`assembleRelease`、产出三件资产 |
+| `ci-verify.sh` | 类型检查、Lint、单元测试 |
+| `ensure-node.sh` | 构建机 Node 不达标时自举 Node 22（不假定 runner 预装） |
+| `ci-diagnostics.sh` | 开头打印环境自述，失败时区分环境问题与代码问题 |
+| `check-release-asset-size.sh` | 上传前按 Gitee 上限拦截超大资产 |
+| `publish_gitee_release.py` | 调 Gitee 开放 API 建 Release 并上传附件 |
+
+**APK 只构建 `arm64-v8a`。** v0.8.5 的包有 114.3 MiB，其中 `lib/` 下的 native 库占 105.7 MiB（x86_64 29.7、x86 28.3、arm64-v8a 28.2、armeabi-v7a 19.5），非 lib 的 dex、assets、资源加起来只有 7.9 MiB —— Hermes、op-sqlite、Nitro Modules、quick-crypto 各带一套 C++ 库，有几个 ABI 就乘几遍。而 Gitee 的单个附件上限是 100MB，那个包传不上去。砍到只剩 arm64-v8a 后约 36 MiB，同时满足上限并显著改善国内下载体验。代价是 32 位设备装不上；真有设备装不了就改回 `arm64-v8a,armeabi-v7a`（约 56 MiB，仍在限制内）。Gitee 另有仓库总附件 1GB 的限制，按 36 MiB 算约能存 26 个版本，之后需要清理旧 Release 的附件。
+
+签名沿用仓库内公开的 `android/app/debug.keystore`：线上 v0.8.5 的签名证书 `fac61745…` 与它完全一致，说明历史上所有发布包都用的这把密钥。在 GitHub 仓库的 Secrets 里配齐 `ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD` 四项后会切换为正式 release keystore，但**换密钥后已安装的旧版本无法覆盖升级，必须卸载重装且本地数据会丢失**。发布还需要一个带 `projects` 权限的 Gitee 私人令牌，配成 Secret `GITEE_ACCESS_TOKEN`。
 
 App 内检查 `https://gitee.com/api/v5/repos/{owner}/{repo}/releases/latest`，用 ETag 条件请求控制频率（Gitee 匿名调用同样是每小时 60 次），下载后校验哈希并唤起系统安装器。Gitee 会把源码压缩包自动塞进 `assets`，所以客户端按文件名精确匹配 `version.json` 与 APK，不做模糊匹配。
 
-本地无法在 Windows 上出包：AGP 为 prefab 生成的 `prefab_command.bat` 用的是裸 LF 换行，cmd 的 `^` 续行符因此失效（`--enable-native-access` 会被截成 `able-native-access`）；就算改成 CRLF，脚本里以 UTF-8 写入的中文仓库路径还会被 cmd 按 GBK 读成乱码。出包一律走 Gitee Go 的 Linux 镜像，或在 Linux 上直接执行 `scripts/ci-build-release.sh`。
+本地无法在 Windows 上出包：AGP 为 prefab 生成的 `prefab_command.bat` 用的是裸 LF 换行，cmd 的 `^` 续行符因此失效（`--enable-native-access` 会被截成 `able-native-access`）；就算改成 CRLF，脚本里以 UTF-8 写入的中文仓库路径还会被 cmd 按 GBK 读成乱码。出包一律走 GitHub Actions，或在 Linux 上直接执行 `scripts/ci-build-release.sh`。
 
 ## 首期功能
 

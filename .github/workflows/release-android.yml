@@ -1,0 +1,73 @@
+# 发版流水线：构建在 GitHub，分发在 Gitee。
+#
+# 为什么是这种组合：
+#   - 分发必须在 Gitee。GitHub Release 的下载会 302 到
+#     release-assets.githubusercontent.com，该域名在国内被阻断，App 内自更新
+#     （走 Android DownloadManager，不经任何代理）下载必然失败。api.github.com
+#     相对可达，所以表现是「能检查到新版本，但下不下来」。
+#   - 构建留在 GitHub。GitHub Actions 对公开仓库免费且成熟，Gitee Go 的免费额度
+#     有限（单仓库 200 分钟 + 账号每月 500 分钟），将来 iPad 链路还需要 macOS
+#     runner，而 Gitee Go 没有 macOS 构建资源。
+#
+# 这里只负责准备环境，真正的步骤都在 scripts/ 下，保证换 CI 平台时逻辑不用重写。
+#
+# 需要在仓库 Settings → Secrets and variables → Actions 配置：
+#   GITEE_ACCESS_TOKEN  Gitee 私人令牌，需 projects 权限，用于建 Release 与传附件
+# 可选，四个一起配才生效，否则退回仓库内的 debug.keystore：
+#   ERROR_WORKBENCH_KEYSTORE_BASE64 / _KEYSTORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD
+#   注意 v0.8.5 及之前的线上包都是 debug.keystore 签的，中途换密钥老用户无法覆盖安装。
+name: release-android
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# 同一个 tag 被强推重建时会触发多个 run；它们会抢着覆盖同一 Release 的
+# APK / .sha256 / version.json，后结束的 run 可能留下互相不匹配的三件套。
+# 按 ref 串行化，并取消同一 ref 上仍在跑的旧构建。
+concurrency:
+  group: release-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # fetch-depth: 0 有两个用处：versionCode 取提交数要完整历史；
+      # scripts/ci-build-release.sh 还要靠 tag 推断版本名。
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      # 补 SDK 组件、配签名、assembleRelease、产出三件资产，全在这一个脚本里。
+      # 脚本开头的 Node 自举会检测到 runner 已有 Node 22 而直接跳过。
+      - name: Build signed release APK
+        env:
+          ERROR_WORKBENCH_KEYSTORE_BASE64: ${{ secrets.ERROR_WORKBENCH_KEYSTORE_BASE64 }}
+          ERROR_WORKBENCH_KEYSTORE_PASSWORD: ${{ secrets.ERROR_WORKBENCH_KEYSTORE_PASSWORD }}
+          ERROR_WORKBENCH_KEY_ALIAS: ${{ secrets.ERROR_WORKBENCH_KEY_ALIAS }}
+          ERROR_WORKBENCH_KEY_PASSWORD: ${{ secrets.ERROR_WORKBENCH_KEY_PASSWORD }}
+        run: bash scripts/ci-build-release.sh
+
+      # APK 必须小于 Gitee 的单附件上限，否则上传会被拒。放在上传前拦一道，
+      # 失败时能立刻看出是体积问题，而不是去猜 API 报错。
+      - name: Check asset size against Gitee limit
+        run: bash scripts/check-release-asset-size.sh
+
+      - name: Publish to Gitee Release
+        env:
+          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
+        run: python3 scripts/publish_gitee_release.py "${GITHUB_REF_NAME}"

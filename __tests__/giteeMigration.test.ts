@@ -43,60 +43,76 @@ describe('Gitee 迁移', () => {
     expect(source).not.toContain("setSetting('github_repository_owner'");
   });
 
-  test('发版脚本与流水线齐备，且不再保留 GitHub Actions', () => {
-    expect(() => read('.workflow/release-android.yml')).not.toThrow();
-    expect(() => read('.workflow/verify.yml')).not.toThrow();
+  test('发版脚本与流水线齐备', () => {
+    expect(() => read('.github/workflows/release-android.yml')).not.toThrow();
+    expect(() => read('.github/workflows/verify.yml')).not.toThrow();
     expect(() => read('scripts/ci-build-release.sh')).not.toThrow();
     expect(() => read('scripts/ci-verify.sh')).not.toThrow();
     expect(() => read('scripts/ensure-node.sh')).not.toThrow();
+    expect(() => read('scripts/check-release-asset-size.sh')).not.toThrow();
     expect(() => read('scripts/publish_gitee_release.py')).not.toThrow();
-    expect(() => read('.github/workflows/release-android.yml')).toThrow();
+    // Gitee Go 的流水线已撤掉，构建回到 GitHub Actions。
+    expect(() => read('.workflow/release-android.yml')).toThrow();
   });
 
   /**
-   * 下面三条钉的是 Gitee Go 平台约束，都是实际报错换来的：
-   * 手写的 `- stage:` 嵌套包装加上并不存在的 `build@image`，平台会直接拒绝整份
-   * 配置，报「stages[0].steps 配置缺失或格式错误」。
+   * 构建在 GitHub、分发在 Gitee。这个组合容易被改回「顺手发 GitHub Release」，
+   * 而 GitHub Release 的下载会 302 到 release-assets.githubusercontent.com，
+   * 该域名在国内被阻断，App 内自更新走系统 DownloadManager 必然下载失败。
    */
-  test.each(['.workflow/release-android.yml', '.workflow/verify.yml'])(
-    '%s 用平台真实存在的 step 标识，stage 字段平铺',
-    relativePath => {
-      const source = read(relativePath);
-      expect(source).toContain('- step: build@android');
-      // 只看 step 声明，不看注释：注释里要解释清楚为什么不能用 build@image。
-      expect(source).not.toContain('- step: build@image');
-      // stage 的字段要直接平铺在列表项上，不能再套一层 `- stage:`。
-      expect(source).not.toMatch(/^\s*-\s*stage:\s*$/m);
-      expect(source).toMatch(/^stages:\n- name: /m);
-    },
-  );
+  test('发版流水线把产物发到 Gitee，而不是 GitHub Release', () => {
+    const workflow = read('.github/workflows/release-android.yml');
+    expect(workflow).toContain('scripts/publish_gitee_release.py');
+    expect(workflow).toContain('GITEE_ACCESS_TOKEN');
+    expect(workflow).not.toContain('softprops/action-gh-release');
+  });
 
-  test('发版流水线按 v* tag 触发，用的是 tags.include 新语法', () => {
-    const source = read('.workflow/release-android.yml');
-    expect(source).toMatch(/tags:\s*\n(\s*#.*\n)*\s*include:\s*\n\s*- \^v\.\*/);
-    // 旧版 `- matchType: REGEX` 写法已被平台淘汰。
-    expect(source).not.toContain('matchType');
+  test('发版流水线取完整历史，否则版本号与版本名都会算错', () => {
+    const workflow = read('.github/workflows/release-android.yml');
+    // versionCode 取提交数、版本名靠 tag 推断，浅克隆两样都拿不到。
+    expect(workflow).toContain('fetch-depth: 0');
   });
 
   test('版本名不依赖并不存在的 tag 环境变量', () => {
     const buildScript = read('scripts/ci-build-release.sh');
-    const pipeline = read('.workflow/release-android.yml');
     // Gitee Go 的系统级参数只有 GITEE_BRANCH / GITEE_COMMIT / GITEE_COMMIT_MESSAGE 等，
     // 没有「当前 tag」。曾经误用过一个凭空捏造的 GITEE_PIPELINE_TAG。
     expect(buildScript).not.toContain('GITEE_PIPELINE_TAG');
-    expect(pipeline).not.toContain('GITEE_PIPELINE_TAG');
     expect(buildScript).toContain('git tag --points-at HEAD');
     expect(read('scripts/publish_gitee_release.py')).toContain('--points-at');
   });
 
-  test('CI 脚本自带 Node 自举，不依赖构建镜像自带的版本', () => {
-    // build@android 没有 nodeVersion 参数，build@nodejs 又最高只到 15.12.0。
+  test('CI 脚本自带 Node 自举，不依赖构建机自带的版本', () => {
+    // 构建逻辑要能在 GitHub Actions 以外的平台复用，不能假定 runner 预装了 Node 22。
     const ensureNode = read('scripts/ensure-node.sh');
     expect(ensureNode).toContain('error_workbench_ensure_node');
     expect(ensureNode).toContain('ERROR_WORKBENCH_NODE_MAJOR_MINIMUM=22');
     for (const script of ['scripts/ci-build-release.sh', 'scripts/ci-verify.sh']) {
       expect(read(script)).toContain('error_workbench_ensure_node');
     }
+  });
+
+  /**
+   * v0.8.5 的 APK 有 114.3 MiB，其中 lib/ 下的 native 库占 105.7 MiB——四个 ABI
+   * 各带一套 Hermes / op-sqlite / Nitro / quick-crypto 的 C++ 库。Gitee 的单个
+   * 附件上限是 100MB，这个包传不上去，整条发布链在最后一步是断的。
+   */
+  test('只构建 arm64-v8a，APK 才能落在 Gitee 的附件上限内', () => {
+    const properties = read('android/gradle.properties');
+    expect(properties).toMatch(/^reactNativeArchitectures=arm64-v8a\s*$/m);
+    // x86 / x86_64 只有模拟器用得上，混进发布包会直接把体积顶过上限。
+    expect(properties).not.toMatch(/^reactNativeArchitectures=.*x86/m);
+  });
+
+  test('上传前有一道体积闸门，按 Gitee 的 100MB 上限拦截', () => {
+    const guard = read('scripts/check-release-asset-size.sh');
+    expect(guard).toContain('100 * 1000 * 1000');
+    // 闸门要挂在发布之前，否则等 API 报错才发现就晚了。
+    const workflow = read('.github/workflows/release-android.yml');
+    const guardAt = workflow.indexOf('check-release-asset-size.sh');
+    const publishAt = workflow.indexOf('publish_gitee_release.py');
+    expect(guardAt).toBeGreaterThan(-1);
+    expect(guardAt).toBeLessThan(publishAt);
   });
 
   test('发版脚本产出的三件资产与客户端的匹配规则一致', () => {

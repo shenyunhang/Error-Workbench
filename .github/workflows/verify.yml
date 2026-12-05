@@ -1,0 +1,25 @@
+# 代码校验：类型检查、Lint、单元测试。
+#
+# 这些步骤同时也在 scripts/ci-verify.sh 里，本地和别的 CI 平台用那个脚本即可。
+# 这里直接展开写，是因为 GitHub Actions 的 runner 本来就有 Node 22，用不上脚本里
+# 的 Node 自举，分步执行还能在网页上一眼看出是哪一步挂的。
+name: verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --runInBand
