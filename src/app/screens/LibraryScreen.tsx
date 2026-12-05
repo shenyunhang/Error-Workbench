@@ -692,7 +692,7 @@ export default function LibraryScreen({
           <EmptyState
             icon="▤"
             title="还没有符合条件的错题"
-            description="先到首页拍照录入，或点左上角的菜单按钮打开侧滑抽屉切换学生与学科、调整上方筛选条件。"
+            description="先到首页点「录入错题」，或点左上角的菜单按钮打开侧滑抽屉切换学生与学科、调整上方筛选条件。"
             isDarkMode={isDarkMode}
           />
         }

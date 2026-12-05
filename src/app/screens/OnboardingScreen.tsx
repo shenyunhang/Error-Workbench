@@ -27,7 +27,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
   {
     icon: '◉',
     title: '拍照录入错题',
-    description: '首页拍一张试卷或作业，模型会拆出每道题的题干、答案、解析和题界。',
+    description: '首页点「录入错题」，拍一张试卷或作业，模型会拆出每道题的题干、答案、解析和题界。',
     bullets: [
       '一张图里多道题会逐题列出，勾选后统一入库',
       '入库前可校对文字、调整学科与学生',

@@ -4,7 +4,9 @@ import type { CaptureScope } from '../../feature/capture/capturePipeline';
 import { inspectCloudConfiguration } from '../../feature/artificial_intelligence/cloudConfiguration';
 import {
   readCaptureTimeoutSeconds,
+  readLastCaptureMethod,
   readLastCaptureScope,
+  saveLastCaptureMethod,
   saveLastCaptureScope,
 } from '../../feature/settings/capturePreferences';
 import {
@@ -34,7 +36,6 @@ import { applicationStyles } from '../styles';
 
 interface CaptureScreenProps {
   isDarkMode: boolean;
-  initialMethod: CaptureEntryMethod;
   backLabel: string;
   onBack: () => void;
   isCapturing: boolean;
@@ -47,12 +48,12 @@ interface CaptureScreenProps {
 }
 
 /**
- * 录入错题页：选方式与识别范围、开始拍照或选图、看识别进度、随时取消。
+ * 录入错题页：首页唯一的录入入口进到这里。默认选中上次用的方式，
+ * 在这里选方式与识别范围、开始拍照或选图、看识别进度、随时取消。
  * 识别成功后在本页之上打开校对页；从校对页返回会回到这里，可以直接重拍。
  */
 export default function CaptureScreen({
   isDarkMode,
-  initialMethod,
   backLabel,
   onBack,
   isCapturing,
@@ -66,7 +67,9 @@ export default function CaptureScreen({
   const palette = usePalette(isDarkMode);
   const { captureAssignment, resolveStudentName, resolveSubjectName } =
     useDimensions();
-  const [method, setMethod] = useState<CaptureEntryMethod>(initialMethod);
+  const [method, setMethod] = useState<CaptureEntryMethod>(() =>
+    readLastCaptureMethod(),
+  );
   const [scope, setScope] = useState<CaptureScope>(() => readLastCaptureScope());
   const [timeoutSeconds] = useState(() => readCaptureTimeoutSeconds());
   const [cloudIssue, setCloudIssue] = useState<string | null>(null);
@@ -89,6 +92,18 @@ export default function CaptureScreen({
   const assignmentText = `${resolveStudentName(
     captureAssignment.studentId,
   )} · ${resolveSubjectName(captureAssignment.subjectId)}`;
+
+  const chooseMethod = (next: CaptureEntryMethod) => {
+    if (isCapturing) {
+      return;
+    }
+    setMethod(next);
+    try {
+      saveLastCaptureMethod(next);
+    } catch {
+      // 记不住上次方式只影响下次的默认选中项。
+    }
+  };
 
   const chooseScope = (next: CaptureScope) => {
     if (isCapturing) {
@@ -126,11 +141,7 @@ export default function CaptureScreen({
               key={choice.key}
               label={choice.label}
               isSelected={method === choice.key}
-              onPress={() => {
-                if (!isCapturing) {
-                  setMethod(choice.key);
-                }
-              }}
+              onPress={() => chooseMethod(choice.key)}
               isDarkMode={isDarkMode}
             />
           ))}

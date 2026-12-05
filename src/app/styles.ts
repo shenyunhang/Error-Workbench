@@ -107,27 +107,6 @@ export const applicationStyles = StyleSheet.create({
   },
   buttonLarge: { minHeight: 56, borderRadius: RADIUS.large, ...FLOATING_SHADOW },
   buttonSmall: { minHeight: 36, paddingVertical: 7, paddingHorizontal: SPACING.medium },
-  /** 主按钮内部右侧的次入口靠 auto margin 顶到最右，左侧文字仍按原样排布。 */
-  buttonTrailingAccessory: { marginLeft: 'auto' },
-
-  // 首页录入主行：拍照 2/3、手动录入 1/3，两个按钮等高。
-  captureActionRow: {
-    flexDirection: 'row',
-    alignItems: 'stretch',
-    gap: SPACING.small,
-  },
-  captureActionPrimary: { flex: 2, paddingHorizontal: SPACING.medium },
-  captureActionSecondary: { flex: 1, paddingHorizontal: SPACING.small },
-  capturePhotoAccessory: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.tiny,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-  },
-  capturePhotoAccessoryIcon: { fontSize: 12 },
-  capturePhotoAccessoryLabel: { fontSize: 12, fontWeight: '700' },
   homeStatisticsOverview: { fontWeight: '600' },
   buttonDisabled: { opacity: 0.5 },
   buttonText: { fontSize: FONT_SIZE.label, fontWeight: '700', letterSpacing: 0.2 },

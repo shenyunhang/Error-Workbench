@@ -211,8 +211,6 @@ interface ActionButtonProps {
   size?: 'normal' | 'large' | 'small';
   isDarkMode?: boolean;
   style?: StyleProp<ViewStyle>;
-  /** 按钮内部右侧的独立次入口；它自己响应点击，不会连带触发主按钮的 onPress。 */
-  trailingAccessory?: React.ReactNode;
 }
 
 const AnimatedTouchableOpacity = Animated.createAnimatedComponent(TouchableOpacity);
@@ -253,7 +251,6 @@ export function ActionButton({
   size = 'normal',
   isDarkMode,
   style,
-  trailingAccessory,
 }: ActionButtonProps) {
   const systemIsDarkMode = useColorScheme() === 'dark';
   const palette = usePalette(isDarkMode ?? systemIsDarkMode);
@@ -322,16 +319,9 @@ export function ActionButton({
           {icon}
         </Text>
       ) : null}
-      <Text
-        style={[applicationStyles.buttonText, { color: appearance.textColor }]}
-        numberOfLines={trailingAccessory === undefined ? undefined : 1}>
+      <Text style={[applicationStyles.buttonText, { color: appearance.textColor }]}>
         {label}
       </Text>
-      {trailingAccessory !== undefined ? (
-        <View style={applicationStyles.buttonTrailingAccessory}>
-          {trailingAccessory}
-        </View>
-      ) : null}
     </AnimatedTouchableOpacity>
   );
 }

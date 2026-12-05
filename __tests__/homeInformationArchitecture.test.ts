@@ -76,23 +76,36 @@ describe('统计并入首页后的导航结构', () => {
   });
 });
 
-describe('首页录入主行', () => {
-  test('拍照 2/3、手动录入 1/3，同一行等高排布', () => {
-    expect(applicationStyles.captureActionRow.flexDirection).toBe('row');
-    expect(applicationStyles.captureActionPrimary.flex).toBe(2);
-    expect(applicationStyles.captureActionSecondary.flex).toBe(1);
+describe('首页录入入口', () => {
+  test('只有一个「录入错题」按钮，直接打开录入页', () => {
+    expect(homeSource).toContain('label="录入错题"');
+    expect(homeSource).toContain('onPress={onOpenCapture}');
+    expect(homeSource.match(/<ActionButton/g)).toHaveLength(1);
+    expect(homeSource).toContain('onOpenCapture: () => void;');
   });
 
-  test('主按钮内部右侧次入口靠 auto margin 顶到最右', () => {
-    expect(homeSource).toContain('trailingAccessory=');
-    expect(applicationStyles.buttonTrailingAccessory.marginLeft).toBe('auto');
-    expect(applicationStyles.capturePhotoAccessory.flexDirection).toBe('row');
-  });
-
-  test('拍照、选照片、手动录入三个入口都打开录入页并预选对应方式', () => {
-    expect(homeSource).toContain("onOpenCapture('camera')");
-    expect(homeSource).toContain("onOpenCapture('library')");
-    expect(homeSource).toContain("onOpenCapture('manual')");
+  test('拍照 / 选照片 / 手动录入三个分开的入口与 2:1 主行都已合并删除', () => {
+    for (const fragment of [
+      '拍照录入',
+      '选照片',
+      '手动录入',
+      'trailingAccessory',
+      'captureActionRow',
+      "onOpenCapture('",
+    ]) {
+      expect(homeSource).not.toContain(fragment);
+    }
+    const styleKeys = Object.keys(applicationStyles);
+    for (const removed of [
+      'captureActionRow',
+      'captureActionPrimary',
+      'captureActionSecondary',
+      'capturePhotoAccessory',
+      'buttonTrailingAccessory',
+    ]) {
+      expect(styleKeys).not.toContain(removed);
+    }
+    expect(readSource('src/app/components.tsx')).not.toContain('trailingAccessory');
   });
 
   test('识别范围与识别进度已搬到录入页，首页不再出现', () => {

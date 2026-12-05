@@ -1,13 +1,13 @@
 /**
  * 录入页的纯逻辑：三种录入方式、识别范围说明、识别阶段文案与进度换算。
  *
- * 首页只放三个入口按钮，点了进入录入页；识别范围、开始按钮、识别进度与取消
- * 都在录入页完成，首页不再显示任何识别中的状态。
+ * 首页只有一个「录入错题」入口，点了进入录入页；录入方式、识别范围、开始按钮、
+ * 识别进度与取消都在录入页完成，首页不再显示任何识别中的状态。
  */
 import type { CaptureScope } from '../feature/capture/capturePipeline';
+import type { CaptureEntryMethod } from '../feature/settings/capturePreferences';
 
-/** camera / library 走云端识别；manual 只拍照保留原图，不调用模型。 */
-export type CaptureEntryMethod = 'camera' | 'library' | 'manual';
+export type { CaptureEntryMethod };
 
 export type CapturePhase = 'idle' | 'camera' | 'cloud';
 

@@ -288,8 +288,8 @@ export default function WorkbenchApp() {
     );
   }, []);
 
-  const handleOpenCapture = useCallback((method: CaptureEntryMethod) => {
-    setNavigation(current => openRoute(current, { kind: 'capture', method }));
+  const handleOpenCapture = useCallback(() => {
+    setNavigation(current => openRoute(current, { kind: 'capture' }));
     setMessage(null);
   }, []);
 
@@ -468,7 +468,6 @@ export default function WorkbenchApp() {
         return (
           <CaptureScreen
             isDarkMode={isDarkMode}
-            initialMethod={route.method}
             backLabel={backLabel}
             onBack={goBack}
             isCapturing={isCapturing}

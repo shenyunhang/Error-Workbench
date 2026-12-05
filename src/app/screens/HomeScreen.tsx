@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { getWorkbenchStatistics } from '../../data/database/repository';
-import type { CaptureEntryMethod } from '../captureEntry';
 import { useDimensions } from '../DimensionContext';
 import {
   ActionButton,
@@ -16,8 +15,8 @@ import HomeStatisticsSections from './HomeStatisticsSections';
 interface HomeScreenProps {
   isDarkMode: boolean;
   refreshVersion: number;
-  /** 三个录入入口都只打开录入页；选范围、等识别、取消都在那一页完成。 */
-  onOpenCapture: (method: CaptureEntryMethod) => void;
+  /** 唯一的录入入口：选方式、选范围、等识别、取消都在录入页完成。 */
+  onOpenCapture: () => void;
   onMessage: (message: string) => void;
 }
 
@@ -51,11 +50,6 @@ export default function HomeScreen({
   }, [refresh, refreshVersion, profilesVersion]);
 
   const masteredCount = statistics?.masteryDistribution[5] ?? 0;
-  // 主按钮在浅色下是品牌紫实心 + 白字，深色下是亮紫实心 + 墨色字，次入口要跟着换。
-  const accessoryForeground = isDarkMode ? '#17142C' : '#FFFFFF';
-  const accessoryBackground = isDarkMode
-    ? 'rgba(23,20,44,0.12)'
-    : 'rgba(255,255,255,0.20)';
 
   return (
     <ScrollView
@@ -68,55 +62,14 @@ export default function HomeScreen({
         isDarkMode={isDarkMode}
       />
 
-      {/*
-        录入主行：拍照 2/3、手动录入 1/3。「选照片」是主按钮内部右侧的独立次入口，
-        不会连带触发外层的拍照 onPress。三个入口都打开录入页，并预选对应方式。
-      */}
-      <View style={applicationStyles.captureActionRow}>
-        <ActionButton
-          label="拍照录入"
-          icon="◉"
-          size="large"
-          style={applicationStyles.captureActionPrimary}
-          onPress={() => onOpenCapture('camera')}
-          isDarkMode={isDarkMode}
-          trailingAccessory={
-            <TouchableOpacity
-              style={[
-                applicationStyles.capturePhotoAccessory,
-                { backgroundColor: accessoryBackground },
-              ]}
-              onPress={() => onOpenCapture('library')}
-                  activeOpacity={0.75}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              accessibilityRole="button"
-              accessibilityLabel="从相册选择照片录入">
-              <Text
-                style={[
-                  applicationStyles.capturePhotoAccessoryIcon,
-                  { color: accessoryForeground },
-                ]}>
-                ▧
-              </Text>
-              <Text
-                style={[
-                  applicationStyles.capturePhotoAccessoryLabel,
-                  { color: accessoryForeground },
-                ]}>
-                选照片
-              </Text>
-            </TouchableOpacity>
-          }
-        />
-        <ActionButton
-          label="手动录入"
-          size="large"
-          tone="secondary"
-          style={applicationStyles.captureActionSecondary}
-          onPress={() => onOpenCapture('manual')}
-          isDarkMode={isDarkMode}
-        />
-      </View>
+      {/* 唯一的录入入口：拍照、相册、手动三种方式都在录入页里选。 */}
+      <ActionButton
+        label="录入错题"
+        icon="＋"
+        size="large"
+        onPress={onOpenCapture}
+        isDarkMode={isDarkMode}
+      />
 
       <View style={applicationStyles.statsGrid}>
         <StatCard

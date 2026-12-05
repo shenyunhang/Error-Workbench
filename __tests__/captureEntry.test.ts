@@ -19,9 +19,13 @@ import {
   findCaptureEntryMethod,
 } from '../src/app/captureEntry';
 import {
+  CAPTURE_METHOD_SETTING_KEY,
   CAPTURE_SCOPE_SETTING_KEY,
+  DEFAULT_CAPTURE_METHOD,
   DEFAULT_CAPTURE_SCOPE,
+  readLastCaptureMethod,
   readLastCaptureScope,
+  saveLastCaptureMethod,
   saveLastCaptureScope,
 } from '../src/feature/settings/capturePreferences';
 
@@ -49,6 +53,25 @@ describe('录入方式', () => {
         method => method.key,
       ),
     ).toEqual(['camera', 'library']);
+  });
+
+  test('默认选中上次用的方式，未保存或非法值回退到拍照', () => {
+    readSetting.mockReturnValue(null);
+    expect(readLastCaptureMethod()).toBe('camera');
+    expect(DEFAULT_CAPTURE_METHOD).toBe('camera');
+    readSetting.mockReturnValue('manual');
+    expect(readLastCaptureMethod()).toBe('manual');
+    readSetting.mockReturnValue('scanner');
+    expect(readLastCaptureMethod()).toBe('camera');
+  });
+
+  test('切换方式只写本机键', () => {
+    saveLastCaptureMethod('library');
+    expect(writeSetting).toHaveBeenCalledWith(
+      CAPTURE_METHOD_SETTING_KEY,
+      'library',
+    );
+    expect(isLocalOnlySetting(CAPTURE_METHOD_SETTING_KEY)).toBe(true);
   });
 
   test('开始按钮文案随方式变化', () => {
@@ -125,6 +148,9 @@ describe('录入页接线', () => {
     expect(captureSource).toContain('onCancelCapture');
     expect(captureSource).toContain('onStart(method, scope)');
     expect(captureSource).toContain('saveLastCaptureScope(next)');
+    expect(captureSource).toContain('saveLastCaptureMethod(next)');
+    expect(captureSource).toContain('readLastCaptureMethod()');
+    expect(captureSource).not.toContain('initialMethod');
   });
 
   test('手动录入不显示识别范围', () => {
@@ -133,6 +159,7 @@ describe('录入页接线', () => {
 
   test('App 渲染录入页，首页只拿到打开录入页的回调', () => {
     expect(applicationSource).toContain('<CaptureScreen');
+    expect(applicationSource).toContain("openRoute(current, { kind: 'capture' })");
     expect(applicationSource).toContain('onOpenCapture={handleOpenCapture}');
     expect(applicationSource).not.toContain('onManualCapture={');
   });

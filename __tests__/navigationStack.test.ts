@@ -58,7 +58,7 @@ const captureReviewRoute: NavigationRoute = {
     studentId: null,
   } as unknown as CaptureCandidateBatch,
 };
-const captureRoute: NavigationRoute = { kind: 'capture', method: 'camera' };
+const captureRoute: NavigationRoute = { kind: 'capture' };
 
 const imageViewerRoute: NavigationRoute = {
   kind: 'image-viewer',

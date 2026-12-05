@@ -6,7 +6,6 @@
  * 写死的目标页。栈退空后先回首页 tab，再按一次才允许退出。
  */
 import type { CaptureCandidateBatch } from '../feature/capture/capturePipeline';
-import type { CaptureEntryMethod } from './captureEntry';
 import {
   DIMENSION_SUMMARY_TABS,
   TAB_DEFINITIONS,
@@ -24,7 +23,7 @@ export interface ImageViewerTarget {
 export type NavigationRoute =
   | { kind: 'synchronization' }
   | { kind: 'dimensions' }
-  | { kind: 'capture'; method: CaptureEntryMethod }
+  | { kind: 'capture' }
   | { kind: 'capture-review'; batch: CaptureCandidateBatch }
   | { kind: 'problem-detail'; problemIdentifier: string }
   | {

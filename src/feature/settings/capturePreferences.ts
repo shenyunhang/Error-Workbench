@@ -51,3 +51,24 @@ export function readLastCaptureScope(): ProblemCaptureScope {
 export function saveLastCaptureScope(scope: ProblemCaptureScope): void {
   setSetting(CAPTURE_SCOPE_SETTING_KEY, scope);
 }
+
+/** camera / library 走云端识别；manual 只拍照保留原图，不调用模型。 */
+export type CaptureEntryMethod = 'camera' | 'library' | 'manual';
+
+/**
+ * 首页只有一个「录入错题」入口，录入页默认选中上次用的方式；
+ * 同样只存在本机。
+ */
+export const CAPTURE_METHOD_SETTING_KEY = 'local_capture_method';
+export const DEFAULT_CAPTURE_METHOD: CaptureEntryMethod = 'camera';
+
+export function readLastCaptureMethod(): CaptureEntryMethod {
+  const raw = getSetting(CAPTURE_METHOD_SETTING_KEY);
+  return raw === 'camera' || raw === 'library' || raw === 'manual'
+    ? raw
+    : DEFAULT_CAPTURE_METHOD;
+}
+
+export function saveLastCaptureMethod(method: CaptureEntryMethod): void {
+  setSetting(CAPTURE_METHOD_SETTING_KEY, method);
+}

@@ -448,7 +448,7 @@ export default function SettingsScreen({
           ))}
         </View>
         <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-          推理型视觉模型整页识别较慢，可调长上限；等待期间首页会显示已用时，并可随时点「取消识别」。超时后照片保留并退回手动录入，不会丢图。此设置只保存在本机，不参与局域网同步。
+          推理型视觉模型整页识别较慢，可调长上限；等待期间录入页会显示已用时与进度条，并可随时点「取消识别」。超时后照片保留并退回手动录入，不会丢图。此设置只保存在本机，不参与局域网同步。
         </Text>
       </Card>
 
