@@ -1,6 +1,7 @@
 import {
   checkLatestRelease,
   RELEASE_METADATA_ASSET_NAME,
+  selectReleaseVariant,
 } from '../src/feature/update/releaseClient';
 
 function buildResponse(
@@ -122,6 +123,135 @@ describe('GitHub Releases 版本检查', () => {
     expect(result.status).toBe('check-failed');
     if (result.status === 'check-failed') {
       expect(result.reason).toBe('no-compatible-release');
+    }
+  });
+});
+
+const ARM64_APK = 'error-workbench-1.2.0-arm64-v8a.apk';
+const ARMEABI_APK = 'error-workbench-1.2.0-armeabi-v7a.apk';
+
+const SPLIT_RELEASE_PAYLOAD = {
+  tag_name: 'v1.2.0',
+  body: '',
+  published_at: '2026-12-03T00:00:00Z',
+  assets: [
+    {
+      name: RELEASE_METADATA_ASSET_NAME,
+      browser_download_url: 'https://example.invalid/version.json',
+    },
+    {
+      name: ARM64_APK,
+      browser_download_url: `https://example.invalid/${ARM64_APK}`,
+      size: 37_800_000,
+    },
+    {
+      name: ARMEABI_APK,
+      browser_download_url: `https://example.invalid/${ARMEABI_APK}`,
+      size: 28_700_000,
+    },
+  ],
+};
+
+const SPLIT_RELEASE_METADATA = {
+  versionCode: 12,
+  versionName: '1.2.0',
+  // 顶层字段指向 arm64-v8a 包，供不认识 variants 的 v0.8.5 老客户端使用。
+  apkFileName: ARM64_APK,
+  sha256: 'a'.repeat(64),
+  variants: [
+    { abi: 'arm64-v8a', apkFileName: ARM64_APK, sha256: 'a'.repeat(64) },
+    { abi: 'armeabi-v7a', apkFileName: ARMEABI_APK, sha256: 'b'.repeat(64) },
+  ],
+};
+
+function checkWithAbis(supportedAbis: string[]) {
+  const fetchImplementation = jest
+    .fn()
+    .mockResolvedValueOnce(buildResponse(200, SPLIT_RELEASE_PAYLOAD))
+    .mockResolvedValueOnce(buildResponse(200, SPLIT_RELEASE_METADATA));
+  return checkLatestRelease({
+    owner: 'owner',
+    repository: 'error-workbench',
+    currentVersionCode: 10,
+    supportedAbis,
+    fetchImplementation: fetchImplementation as unknown as typeof fetch,
+  });
+}
+
+describe('按 ABI 拆包后挑选本机能装的安装包', () => {
+  test('64 位设备拿到 arm64-v8a 包，字节数取自 GitHub 资产的 size', async () => {
+    const result = await checkWithAbis(['arm64-v8a', 'armeabi-v7a']);
+    expect(result.status).toBe('update-available');
+    if (result.status === 'update-available') {
+      expect(result.release.abi).toBe('arm64-v8a');
+      expect(result.release.apkDownloadUrl).toContain(ARM64_APK);
+      expect(result.release.sha256).toBe('a'.repeat(64));
+      expect(result.release.apkSizeBytes).toBe(37_800_000);
+    }
+  });
+
+  test('32 位设备拿到 armeabi-v7a 包和它自己的哈希', async () => {
+    const result = await checkWithAbis(['armeabi-v7a']);
+    expect(result.status).toBe('update-available');
+    if (result.status === 'update-available') {
+      expect(result.release.abi).toBe('armeabi-v7a');
+      expect(result.release.apkDownloadUrl).toContain(ARMEABI_APK);
+      expect(result.release.sha256).toBe('b'.repeat(64));
+      expect(result.release.apkSizeBytes).toBe(28_700_000);
+    }
+  });
+
+  test('设备架构一个都不匹配时判定不兼容，绝不下发装不上的包', async () => {
+    const result = await checkWithAbis(['riscv64']);
+    expect(result.status).toBe('check-failed');
+    if (result.status === 'check-failed') {
+      expect(result.reason).toBe('no-compatible-release');
+      expect(result.message).toContain('arm64-v8a');
+    }
+  });
+
+  test('取不到设备架构时回落到顶层安装包，不让更新停摆', async () => {
+    const result = await checkWithAbis([]);
+    expect(result.status).toBe('update-available');
+    if (result.status === 'update-available') {
+      expect(result.release.abi).toBe('');
+      expect(result.release.apkDownloadUrl).toContain(ARM64_APK);
+    }
+  });
+
+  test('旧版 version.json 没有 variants 时仍按顶层字段取包', async () => {
+    const fetchImplementation = jest
+      .fn()
+      .mockResolvedValueOnce(buildResponse(200, RELEASE_PAYLOAD))
+      .mockResolvedValueOnce(buildResponse(200, RELEASE_METADATA));
+    const result = await checkLatestRelease({
+      owner: 'owner',
+      repository: 'error-workbench',
+      currentVersionCode: 10,
+      supportedAbis: ['arm64-v8a'],
+      fetchImplementation: fetchImplementation as unknown as typeof fetch,
+    });
+    expect(result.status).toBe('update-available');
+    if (result.status === 'update-available') {
+      expect(result.release.abi).toBe('');
+      expect(result.release.apkDownloadUrl).toContain('error-workbench-1.2.0.apk');
+      // 老 Release 的资产没有 size 字段，按未知长度处理。
+      expect(result.release.apkSizeBytes).toBe(0);
+    }
+  });
+
+  test('按设备给出的 ABI 顺序取第一个匹配项，而不是元数据的排列顺序', () => {
+    const selection = selectReleaseVariant(
+      {
+        apkFileName: ARM64_APK,
+        sha256: 'a'.repeat(64),
+        variants: SPLIT_RELEASE_METADATA.variants,
+      },
+      ['armeabi-v7a', 'arm64-v8a'],
+    );
+    expect(selection.status).toBe('selected');
+    if (selection.status === 'selected') {
+      expect(selection.variant.abi).toBe('armeabi-v7a');
     }
   });
 });

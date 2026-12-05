@@ -1,6 +1,7 @@
 import RNFS from 'react-native-fs';
 import { getSetting, setSetting } from '../src/data/database/repository';
 import {
+  appendSystemDownloadChunk,
   enqueueSystemDownload,
   isSystemDownloadManagerAvailable,
   querySystemDownload,
@@ -16,7 +17,7 @@ import {
 import { downloadUpdateInBackground } from '../src/feature/update/backgroundApkDownload';
 import {
   BACKGROUND_DOWNLOAD_SETTING_KEY,
-  buildDestinationSubPath,
+  buildDownloadChunkSubPath,
   serializePendingBackgroundDownload,
   type PendingBackgroundDownload,
 } from '../src/feature/update/backgroundDownloadState';
@@ -29,6 +30,7 @@ jest.mock('react-native-fs', () => ({
     mkdir: jest.fn(async () => undefined),
     unlink: jest.fn(async () => undefined),
     moveFile: jest.fn(async () => undefined),
+    stat: jest.fn(),
     hash: jest.fn(async () => 'a'.repeat(64)),
     exists: jest.fn(async () => false),
     downloadFile: jest.fn(),
@@ -45,6 +47,7 @@ jest.mock('../src/platform/systemDownloadManager', () => ({
   enqueueSystemDownload: jest.fn(),
   querySystemDownload: jest.fn(),
   removeSystemDownload: jest.fn(),
+  appendSystemDownloadChunk: jest.fn(),
 }));
 
 jest.mock('../src/feature/update/androidUpdater', () => ({
@@ -57,16 +60,24 @@ jest.mock('../src/feature/update/androidUpdater', () => ({
   verifyDownloadedApkAndInstall: jest.fn(),
 }));
 
+const TOTAL_BYTES = 1000;
+
 const RELEASE: ReleaseInformation = {
   tagName: 'v0.6.2',
   versionCode: 27,
   versionName: '0.6.2',
+  abi: 'arm64-v8a',
   apkDownloadUrl:
     'https://github.com/shenyunhang/Error-Workbench/releases/download/v0.6.2/error-workbench-0.6.2.apk',
+  apkSizeBytes: TOTAL_BYTES,
   sha256: 'a'.repeat(64),
   releaseNotes: '',
   publishedAt: '2026-12-03T00:00:00Z',
 };
+
+const CHUNK_PATH = '/external/files/update/error-workbench-0.6.2.chunk.apk';
+const PARTIAL_PATH = '/external/files/update/error-workbench-0.6.2.part.apk';
+const FOREGROUND_APK_PATH = '/external/files/update/error-workbench-0.6.2.apk';
 
 function readyToInstall(apkPath: string = INSTALLABLE_UPDATE_APK_PATH) {
   return {
@@ -87,8 +98,6 @@ const verifyOnly = verifyDownloadedApk as jest.MockedFunction<
 const verifyAndInstall = verifyDownloadedApkAndInstall as jest.MockedFunction<
   typeof verifyDownloadedApkAndInstall
 >;
-const downloadedApkPath =
-  '/external/files/update/error-workbench-0.6.2.apk';
 const available = isSystemDownloadManagerAvailable as jest.MockedFunction<
   typeof isSystemDownloadManagerAvailable
 >;
@@ -101,8 +110,18 @@ const query = querySystemDownload as jest.MockedFunction<
 const remove = removeSystemDownload as jest.MockedFunction<
   typeof removeSystemDownload
 >;
+const appendChunk = appendSystemDownloadChunk as jest.MockedFunction<
+  typeof appendSystemDownloadChunk
+>;
 const readSetting = getSetting as jest.MockedFunction<typeof getSetting>;
 const writeSetting = setSetting as jest.MockedFunction<typeof setSetting>;
+
+/** 极简的内存文件系统：只记录每个路径的字节数，够断点续传的逻辑用。 */
+const fileSizes = new Map<string, number>();
+
+function pathFromSubPath(subPath: string): string {
+  return `/external/files/${subPath}`;
+}
 
 function makePending(
   overrides: Partial<PendingBackgroundDownload> = {},
@@ -110,40 +129,79 @@ function makePending(
   return {
     downloadId: 77,
     release: RELEASE,
-    destinationSubPath: buildDestinationSubPath(RELEASE.apkDownloadUrl),
+    destinationSubPath: buildDownloadChunkSubPath(RELEASE.apkDownloadUrl),
     wifiOnly: true,
     enqueuedAt: 1_800_000_000_000,
     ...overrides,
   };
 }
 
-function successfulStatus() {
-  return { state: 'successful' as const, bytesWritten: 100, totalBytes: 100, reason: '' };
+function statusOf(state: 'successful' | 'failed', bytesWritten: number) {
+  return {
+    state,
+    bytesWritten,
+    totalBytes: TOTAL_BYTES,
+    reason: state === 'failed' ? '存储空间不足' : '',
+  };
 }
 
-function failedStatus() {
-  return {
-    state: 'failed' as const,
-    bytesWritten: 0,
-    totalBytes: 0,
-    reason: '存储空间不足',
-  };
+/** 模拟一次下载：系统下载器把 downloadedBytes 字节写进分片文件。 */
+function simulateDownload(downloadedBytes: number): void {
+  if (downloadedBytes > 0) {
+    fileSizes.set(CHUNK_PATH, downloadedBytes);
+  } else {
+    fileSizes.delete(CHUNK_PATH);
+  }
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
+  fileSizes.clear();
   available.mockReturnValue(true);
   readSetting.mockReturnValue(null);
-  enqueue.mockResolvedValue(123);
-  query.mockResolvedValue(successfulStatus());
   remove.mockResolvedValue(true);
   verifiedInstallable.mockResolvedValue(false);
   verifyOnly.mockResolvedValue(null);
   verifyAndInstall.mockResolvedValue({ status: 'installed' });
-  foreground.mockResolvedValue(readyToInstall(downloadedApkPath));
+  foreground.mockResolvedValue(readyToInstall(FOREGROUND_APK_PATH));
+
+  // 默认：一次入队就把 Range 起点之后的所有字节下完。
+  enqueue.mockImplementation(async options => {
+    simulateDownload(TOTAL_BYTES - options.rangeStart);
+    return 123;
+  });
+  query.mockResolvedValue(statusOf('successful', TOTAL_BYTES));
+
+  appendChunk.mockImplementation(async (sourceSubPath, targetSubPath) => {
+    const sourcePath = pathFromSubPath(sourceSubPath);
+    const targetPath = pathFromSubPath(targetSubPath);
+    const merged =
+      (fileSizes.get(targetPath) ?? 0) + (fileSizes.get(sourcePath) ?? 0);
+    fileSizes.delete(sourcePath);
+    fileSizes.set(targetPath, merged);
+    return merged;
+  });
+
   (RNFS.mkdir as jest.Mock).mockResolvedValue(undefined);
-  (RNFS.unlink as jest.Mock).mockResolvedValue(undefined);
-  (RNFS.moveFile as jest.Mock).mockResolvedValue(undefined);
+  (RNFS.stat as jest.Mock).mockImplementation(async (path: string) => {
+    const size = fileSizes.get(path);
+    if (size === undefined) {
+      throw new Error(`ENOENT: ${path}`);
+    }
+    return { size };
+  });
+  (RNFS.unlink as jest.Mock).mockImplementation(async (path: string) => {
+    fileSizes.delete(path);
+  });
+  (RNFS.moveFile as jest.Mock).mockImplementation(
+    async (from: string, to: string) => {
+      const size = fileSizes.get(from);
+      fileSizes.delete(from);
+      if (size !== undefined) {
+        fileSizes.set(to, size);
+      }
+    },
+  );
 });
 
 describe('系统下载器接管更新包下载，下载完成只停在待确认', () => {
@@ -155,43 +213,37 @@ describe('系统下载器接管更新包下载，下载完成只停在待确认'
         wifiOnly: true,
         onProgress,
       }),
-    ).toEqual(readyToInstall(downloadedApkPath));
+    ).toEqual(readyToInstall(FOREGROUND_APK_PATH));
     expect(foreground).toHaveBeenCalledWith(RELEASE, onProgress);
     expect(enqueue).not.toHaveBeenCalled();
     expect(verifyAndInstall).not.toHaveBeenCalled();
   });
 
   test('首次入队后成功：先搬迁、再移除记录、最后只校验，绝不唤起安装器', async () => {
-    const onProgress = jest.fn();
     expect(
-      await downloadUpdateInBackground(RELEASE, {
-        wifiOnly: true,
-        onProgress,
-      }),
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: true }),
     ).toEqual(readyToInstall());
 
     expect(enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
         url: RELEASE.apkDownloadUrl,
-        destinationSubPath: 'update/error-workbench-0.6.2.apk',
+        destinationSubPath: 'update/error-workbench-0.6.2.chunk.apk',
         wifiOnly: true,
+        rangeStart: 0,
         description: '下载完成后回到 App 会提示确认安装',
       }),
     );
     expect(query).toHaveBeenCalledWith(123);
-    // DownloadManager.remove() 会删掉自己写的文件：搬迁必须发生在 remove 之前，
-    // 校验必须发生在 remove 之后，否则校验的是一个已经被删掉的包。
+    // DownloadManager.remove() 会删掉自己写的文件：搬迁必须发生在 remove 之后
+    // 也无所谓——半成品文件不归系统下载器管——但校验必须对着最终路径做。
     expect(RNFS.moveFile).toHaveBeenCalledWith(
-      downloadedApkPath,
+      PARTIAL_PATH,
       INSTALLABLE_UPDATE_APK_PATH,
     );
-    expect((RNFS.moveFile as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan(
-      remove.mock.invocationCallOrder[0],
-    );
+    expect(remove).toHaveBeenCalledWith(123);
     expect(remove.mock.invocationCallOrder[0]).toBeLessThan(
       verifyOnly.mock.invocationCallOrder[0],
     );
-    expect(remove).toHaveBeenCalledWith(123);
     expect(verifyOnly).toHaveBeenCalledWith(
       INSTALLABLE_UPDATE_APK_PATH,
       RELEASE.sha256,
@@ -203,13 +255,12 @@ describe('系统下载器接管更新包下载，下载完成只停在待确认'
     );
   });
 
-  test('搬迁失败时不移除系统下载记录，直接从原路径进入待确认', async () => {
+  test('搬迁失败时直接从半成品路径进入待确认', async () => {
     (RNFS.moveFile as jest.Mock).mockRejectedValue(new Error('搬迁失败'));
     expect(
       await downloadUpdateInBackground(RELEASE, { wifiOnly: true }),
-    ).toEqual(readyToInstall(downloadedApkPath));
-    expect(remove).not.toHaveBeenCalled();
-    expect(verifyOnly).toHaveBeenCalledWith(downloadedApkPath, RELEASE.sha256);
+    ).toEqual(readyToInstall(PARTIAL_PATH));
+    expect(verifyOnly).toHaveBeenCalledWith(PARTIAL_PATH, RELEASE.sha256);
     expect(verifyAndInstall).not.toHaveBeenCalled();
   });
 
@@ -224,7 +275,6 @@ describe('系统下载器接管更新包下载，下载完成只停在待确认'
     expect(enqueue).not.toHaveBeenCalled();
     expect(RNFS.moveFile).not.toHaveBeenCalled();
     expect(verifyOnly).not.toHaveBeenCalled();
-    expect(verifyAndInstall).not.toHaveBeenCalled();
     expect(remove).toHaveBeenCalledWith(77);
     expect(writeSetting).toHaveBeenLastCalledWith(
       BACKGROUND_DOWNLOAD_SETTING_KEY,
@@ -236,6 +286,8 @@ describe('系统下载器接管更新包下载，下载完成只停在待确认'
     readSetting.mockReturnValue(
       serializePendingBackgroundDownload(makePending({ downloadId: 77 })),
     );
+    // 进程被回收前系统已经把分片下完了。
+    simulateDownload(TOTAL_BYTES);
     expect(
       await downloadUpdateInBackground(RELEASE, { wifiOnly: false }),
     ).toEqual(readyToInstall());
@@ -245,12 +297,18 @@ describe('系统下载器接管更新包下载，下载完成只停在待确认'
     expect(verifyAndInstall).not.toHaveBeenCalled();
   });
 
-  test('挂起的是旧版本时取消旧任务、删掉旧版本包并重新入队', async () => {
+  test('挂起的是旧版本时取消旧任务、删掉旧版本的分片与半成品再重新入队', async () => {
+    const olderRelease: ReleaseInformation = {
+      ...RELEASE,
+      versionCode: 26,
+      apkDownloadUrl:
+        'https://github.com/shenyunhang/Error-Workbench/releases/download/v0.6.1/error-workbench-0.6.1.apk',
+    };
     readSetting.mockReturnValue(
       serializePendingBackgroundDownload(
         makePending({
-          release: { ...RELEASE, versionCode: 26 },
-          destinationSubPath: 'update/error-workbench-0.6.1.apk',
+          release: olderRelease,
+          destinationSubPath: 'update/error-workbench-0.6.1.chunk.apk',
         }),
       ),
     );
@@ -259,10 +317,12 @@ describe('系统下载器接管更新包下载，下载完成只停在待确认'
     ).toEqual(readyToInstall());
     expect(remove).toHaveBeenCalledWith(77);
     expect(RNFS.unlink).toHaveBeenCalledWith(
-      '/external/files/update/error-workbench-0.6.1.apk',
+      '/external/files/update/error-workbench-0.6.1.chunk.apk',
+    );
+    expect(RNFS.unlink).toHaveBeenCalledWith(
+      '/external/files/update/error-workbench-0.6.1.part.apk',
     );
     expect(enqueue).toHaveBeenCalledTimes(1);
-    expect(verifyAndInstall).not.toHaveBeenCalled();
   });
 
   test('下载完成但 SHA-256 不匹配时返回失败，不进入待确认', async () => {
@@ -278,34 +338,112 @@ describe('系统下载器接管更新包下载，下载完成只停在待确认'
     expect(verifyAndInstall).not.toHaveBeenCalled();
   });
 
-  test('系统下载连续失败时最多重新入队两次，然后返回失败', async () => {
-    query.mockResolvedValue(failedStatus());
+  test('入队抛异常时退回 RNFS，不让自动更新停摆', async () => {
+    enqueue.mockRejectedValue(new Error('DownloadManager 不可用'));
+    expect(
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: false }),
+    ).toEqual(readyToInstall(FOREGROUND_APK_PATH));
+    expect(foreground).toHaveBeenCalled();
+  });
+});
+
+describe('断点续传：失败不丢进度，下一次从已下载的字节继续', () => {
+  test('中途失败后保留半成品，并带 Range 从断点继续下载', async () => {
+    query
+      .mockResolvedValueOnce(statusOf('failed', 400))
+      .mockResolvedValue(statusOf('successful', 600));
     enqueue
-      .mockResolvedValueOnce(111)
-      .mockResolvedValueOnce(222)
-      .mockResolvedValueOnce(333);
-    const result = await downloadUpdateInBackground(RELEASE, {
-      wifiOnly: false,
+      .mockImplementationOnce(async () => {
+        simulateDownload(400);
+        return 111;
+      })
+      .mockImplementationOnce(async options => {
+        simulateDownload(TOTAL_BYTES - options.rangeStart);
+        return 222;
+      });
+
+    const onProgress = jest.fn();
+    expect(
+      await downloadUpdateInBackground(RELEASE, {
+        wifiOnly: false,
+        onProgress,
+      }),
+    ).toEqual(readyToInstall());
+
+    expect(enqueue).toHaveBeenCalledTimes(2);
+    expect(enqueue).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ rangeStart: 0 }),
+    );
+    // 关键：第二次从 400 字节处续传，而不是从 0 重下。
+    expect(enqueue).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        rangeStart: 400,
+        description: '从断点继续下载，完成后回到 App 会提示确认安装',
+      }),
+    );
+    // 失败分片里的 400 字节被并进半成品，没有被删掉。
+    expect(appendChunk).toHaveBeenCalledWith(
+      'update/error-workbench-0.6.2.chunk.apk',
+      'update/error-workbench-0.6.2.part.apk',
+    );
+    expect(RNFS.unlink).not.toHaveBeenCalledWith(PARTIAL_PATH);
+  });
+
+  test('服务端忽略 Range 回整包时整体替换半成品，不拼成双倍长度', async () => {
+    query
+      .mockResolvedValueOnce(statusOf('failed', 400))
+      .mockResolvedValue(statusOf('successful', TOTAL_BYTES));
+    enqueue
+      .mockImplementationOnce(async () => {
+        simulateDownload(400);
+        return 111;
+      })
+      .mockImplementationOnce(async () => {
+        // 忽略 Range：又把整包发了一遍。
+        simulateDownload(TOTAL_BYTES);
+        return 222;
+      });
+
+    expect(
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: false }),
+    ).toEqual(readyToInstall());
+    expect(appendChunk).toHaveBeenCalledTimes(1);
+    expect(RNFS.moveFile).toHaveBeenCalledWith(CHUNK_PATH, PARTIAL_PATH);
+    expect(fileSizes.get(INSTALLABLE_UPDATE_APK_PATH)).toBe(TOTAL_BYTES);
+  });
+
+  test('连续三次一个字节都没下到才放弃，并保留失败原因', async () => {
+    query.mockResolvedValue(statusOf('failed', 0));
+    enqueue.mockImplementation(async () => {
+      simulateDownload(0);
+      return 111;
     });
-    expect(result).toEqual({
+
+    expect(
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: false }),
+    ).toEqual({
       status: 'download-failed',
       message: '系统下载失败：存储空间不足',
     });
     expect(enqueue).toHaveBeenCalledTimes(3);
-    // 失败留下的半包必须先删掉，否则系统下载器重新入队时可能拒绝覆盖。
-    expect(RNFS.unlink).toHaveBeenCalledWith(downloadedApkPath);
     expect(writeSetting).toHaveBeenLastCalledWith(
       BACKGROUND_DOWNLOAD_SETTING_KEY,
       '',
     );
   });
 
-  test('入队抛异常时退回 RNFS，不让自动更新停摆', async () => {
-    enqueue.mockRejectedValue(new Error('DownloadManager 不可用'));
+  test('半成品已经攒够完整长度时直接定稿，不再入队', async () => {
+    fileSizes.set(PARTIAL_PATH, TOTAL_BYTES);
     expect(
-      await downloadUpdateInBackground(RELEASE, { wifiOnly: false }),
-    ).toEqual(readyToInstall(downloadedApkPath));
-    expect(foreground).toHaveBeenCalled();
-    expect(verifyAndInstall).not.toHaveBeenCalled();
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: true }),
+    ).toEqual(readyToInstall());
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(query).not.toHaveBeenCalled();
+    expect(RNFS.moveFile).toHaveBeenCalledWith(
+      PARTIAL_PATH,
+      INSTALLABLE_UPDATE_APK_PATH,
+    );
   });
 });

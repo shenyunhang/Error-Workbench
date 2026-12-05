@@ -79,6 +79,15 @@ def releaseKeyPassword = System.getenv('ERROR_WORKBENCH_KEY_PASSWORD')
 def releaseVersionCode = System.getenv('ERROR_WORKBENCH_VERSION_CODE')
 def releaseVersionName = System.getenv('ERROR_WORKBENCH_VERSION_NAME')
 
+/**
+ * 当前要构建的 ABI 列表，取自 gradle.properties 的 reactNativeArchitectures，
+ * 可用 -PreactNativeArchitectures=x86_64 在命令行覆盖（例如本地跑模拟器）。
+ */
+def targetAbiList() {
+    def value = project.getProperties().get("reactNativeArchitectures")
+    return value ? value.split(",").collect { it.trim() }.findAll { it } : ["armeabi-v7a", "arm64-v8a"]
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
@@ -92,6 +101,21 @@ android {
         versionCode releaseVersionCode ? releaseVersionCode.toInteger() : 1
         versionName releaseVersionName ?: "1.0"
     }
+    splits {
+        abi {
+            // 按 ABI 拆包：原先的四合一通用包里 93% 的体积是四份原生库，
+            // 单架构包只有 28~36 MiB，是国内网络下能否下完更新的关键。
+            enable true
+            reset()
+            include(*targetAbiList())
+            // 不再产出通用包。需要一个任意机型都能装的包时，
+            // 用 -PreactNativeArchitectures 指定单一架构构建即可。
+            universalApk false
+        }
+    }
+    // 刻意不设置 output.versionCodeOverride：各 split 共用同一个 versionCode。
+    // 自更新逻辑依赖「versionCode 严格递增」来判断是否有新版本，
+    // 一旦给架构加偏移，换架构安装就会出现 versionCode 倒退。
     signingConfigs {
         debug {
             storeFile file('debug.keystore')

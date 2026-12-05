@@ -25,7 +25,7 @@ npm test -- --runInBand
 npm run android
 ```
 
-`.github/workflows/verify.yml` 在推送与 PR 时跑类型检查、lint 和测试。`release-android.yml` 在 tag `v*` 时构建签名 APK，并把 APK、`version.json` 与 SHA-256 校验文件附到 GitHub Release。4 个 Secrets（`ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD`）齐备时使用正式 release keystore；未配置时退化到仓库内公开的 `debug.keystore`，同一签名在后续未配置 Secrets 的构建间保持一致，因此覆盖升级仍然成立。**首个版本是在未配置 Secrets 的状态下用该公开密钥签名的**；之后若切换为正式 keystore，已安装的旧版本无法覆盖升级，必须卸载重装且本地数据会丢失。App 内检查 `/releases/latest`，用 ETag 条件请求控制频率，下载后校验哈希并唤起系统安装器。
+`.github/workflows/verify.yml` 在推送与 PR 时跑类型检查、lint 和测试。`release-android.yml` 在 tag `v*` 时构建签名 APK，按 ABI 拆成 `arm64-v8a` 与 `armeabi-v7a` 两个包，并把两个 APK、各自的 SHA-256 校验文件与一份 `version.json` 附到 GitHub Release。4 个 Secrets（`ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD`）齐备时使用正式 release keystore；未配置时退化到仓库内公开的 `debug.keystore`，同一签名在后续未配置 Secrets 的构建间保持一致，因此覆盖升级仍然成立。**首个版本是在未配置 Secrets 的状态下用该公开密钥签名的**；之后若切换为正式 keystore，已安装的旧版本无法覆盖升级，必须卸载重装且本地数据会丢失。App 内检查 `/releases/latest`，用 ETag 条件请求控制频率，下载后校验哈希并唤起系统安装器。
 
 ## 首期功能
 
@@ -44,7 +44,7 @@ npm run android
 | 手动 IP 连接 | 同步页显示本机局域网 IP 与端口，mDNS 发现失败时可手动输入对端 `IP:端口` 连接；手动连上的设备并入自动同步 |
 | 去手写（实验） | 设置页配置 OpenAI 兼容 `images/edits` 图像编辑模型（地址与 Key 可沿用识别模型）；详情页「生成空白题图」把本题按题界裁出、擦掉作答与批改痕迹，结果作为空白题图保存并随同步传播，组卷可选用 |
 | 局域网同步 | 协议 v2：首次六位 PIN 配对一次后持久化 256 位长期密钥，两端前台时每 10 秒自动免码双向同步；PBKDF2 + AES-256-GCM、字段级 LWW + 墓碑 + 游标、两轮全量收敛、附件按哈希补齐；大模型配置与 API Key 默认随数据同步；进后台暂停、回前台恢复 |
-| 自更新 | 冷启动 / 回前台 / 前台定时自动检查 `GET /releases/latest`（ETag 条件请求 + 12 小时节流，失败 1 小时重试），发现新版后交给系统 `DownloadManager` 后台下载，退出 App / 锁屏也继续；仅 WiFi 由系统约束、回前台自动续传、SHA-256 校验后停在「待确认」卡片，**用户点「立即安装」才由 `FileProvider` 唤起系统安装器**；可关闭自动下载、配置仅 WiFi、跳过指定版本；已校验的 APK 会复用不重复下载 |
+| 自更新 | 冷启动 / 回前台 / 前台定时自动检查 `GET /releases/latest`（ETag 条件请求 + 12 小时节流，失败 1 小时重试），按本机 ABI 挑对应架构的安装包（约 28~37 MiB，不再是四合一的 114 MiB），交给系统 `DownloadManager` 后台下载，退出 App / 锁屏也继续；带 `Range` 请求头断点续传，中途失败不丢已下载的字节；仅 WiFi 由系统约束、SHA-256 校验后停在「待确认」卡片，**用户点「立即安装」才由 `FileProvider` 唤起系统安装器**；待确认状态落盘，每次打开 App 都重新提醒直到安装或跳过；可关闭自动下载、配置仅 WiFi、跳过指定版本；已校验的 APK 会复用不重复下载 |
 | 备份 | 导出/导入单文件 JSON 归档（记录 + 附件 base64 + 整包 SHA-256），导入按 LWW 合并而非整库覆盖 |
 | 云端模型诊断 | 设置页「测试模型连通性」发一条极短文本请求，展示成功/失败、耗时、HTTP 状态、请求与返回模型、结束原因、返回内容摘要及失败分类（401/403/404/429/5xx、超时、网络不可达、响应格式异常）；判定依据是「HTTP 200 + 合法 chat/completions 结构」，推理型模型返回空 content 也算连通；不上传图片、不写业务数据、15 秒超时 |
 | 举一反三 | 题目详情按原题与错因生成 3 道变式题，写入 `generated_variation` 并关联原题；可填写作答并标记答对/答错/仅记录，作答写入 append-only 的 `variation_attempt` |
@@ -95,15 +95,33 @@ npm run android
 
 ## 后台下载更新包与确认安装
 
-自动检查的触发点不变：冷启动、回到前台、前台每 5 分钟轮询，是否真的请求 GitHub 由 12 小时节流决定。检查到新版且 `shouldDownloadAutomatically()` 放行后，下载交给 Android 系统 `DownloadManager`，而不是留在 App 进程里：`UpdateDownloadManagerModule.kt` 提供 `enqueue` / `query` / `remove`，用 `setDestinationInExternalFilesDir(context, "update", "<apk>")` 把包写到与 `RNFS.ExternalDirectoryPath/update` 和 `FileProvider` 一致的位置。目录必须放在 `dirType` 参数、`subPath` 只能传文件名：系统内部用 `Uri.withAppendedPath` 拼接整个 `subPath`，含 `/` 会被编码成 `%2F` 而不会形成子目录。`wifiOnly` 时 `setAllowedNetworkTypes(NETWORK_WIFI)`，切到蜂窝网络由系统自动暂停。下载由系统进程承担，App 里没有前台服务，也不需要 `FOREGROUND_SERVICE` 或 `POST_NOTIFICATIONS` 授权；进度与完成通知由系统下载器显示。
+自动检查的触发点不变：冷启动、回到前台、前台每 5 分钟轮询，是否真的请求 GitHub 由 12 小时节流决定。检查到新版且 `shouldDownloadAutomatically()` 放行后，下载交给 Android 系统 `DownloadManager`，而不是留在 App 进程里：`UpdateDownloadManagerModule.kt` 提供 `enqueue` / `query` / `remove` / `appendFile` / `supportedAbis`，用 `setDestinationInExternalFilesDir(context, "update", "<apk>")` 把包写到与 `RNFS.ExternalDirectoryPath/update` 和 `FileProvider` 一致的位置。目录必须放在 `dirType` 参数、`subPath` 只能传文件名：系统内部用 `Uri.withAppendedPath` 拼接整个 `subPath`，含 `/` 会被编码成 `%2F` 而不会形成子目录。`wifiOnly` 时 `setAllowedNetworkTypes(NETWORK_WIFI)`，切到蜂窝网络由系统自动暂停。下载由系统进程承担，App 里没有前台服务，也不需要 `FOREGROUND_SERVICE` 或 `POST_NOTIFICATIONS` 授权；进度与完成通知由系统下载器显示。
 
-挂起任务记在 `local_background_update_download`（`local_` 前缀不参与局域网同步）：下载 id、Release 信息、目标相对路径、`wifiOnly` 与入队时间。解析时严格校验字段类型、下载 id 与路径前缀，坏 JSON 或含路径穿越的状态一律丢弃。冷启动和回前台时 `useAutomaticUpdate` 先读这个状态再走常规检查：同一版本直接附着既有下载不重复入队，换了版本就取消旧任务重新入队，失败最多重新入队两次；单次前台轮询最多等 1 小时，超时返回「后台下载中」但保留挂起状态，下次回前台继续。
+挂起任务记在 `local_background_update_download`（`local_` 前缀不参与局域网同步）：下载 id、Release 信息、目标相对路径、`wifiOnly` 与入队时间。解析时严格校验字段类型、下载 id 与路径前缀，坏 JSON 或含路径穿越的状态一律丢弃；`abi` 与 `apkSizeBytes` 是 v0.8.6 新增字段，旧状态缺了也能恢复，只是退化成「架构未知、长度未知」。冷启动和回前台时 `useAutomaticUpdate` 先读这个状态再走常规检查：同一版本直接附着既有下载不重复入队，换了版本就取消旧任务、删掉旧分片与旧半成品再重新入队；单次前台轮询最多等 1 小时，超时返回「后台下载中」但保留挂起状态，下次回前台继续。
+
+断点续传的做法是把一次完整下载拆成多个分片。系统下载器每次只写 `update/<包名>.chunk.apk`，这一轮结束后——无论成功还是失败——都用原生 `appendFile` 把分片里已经拿到的字节追加进 `update/<包名>.part.apk` 并删掉分片，下一轮入队带上 `Range: bytes=<已有字节>-` 从断点继续。半成品文件由 App 自己维护，`DownloadManager.remove()` 碰不到它，所以进度能跨越多次入队、多次进程重启保留下来。之所以不能直接依赖系统下载器自己的重试，是因为 `github.com/.../releases/download/...` 会 302 到一条约一小时过期的签名直链，断线重连必须换一条新直链。半成品长度达到 Release 资产的 `size` 后定稿，搬到安装路径再校验 SHA-256。重试额度只被「一个字节都没前进」的尝试消耗，连续 3 次毫无进展才判定失败：弱网下只要每次能往前挪一点，就会一直续下去。服务端忽略 `Range` 直接回整包时，分片长度会等于整包长度，此时整体替换半成品而不是追加，避免拼出一个双倍长度的垃圾文件；真拼错了 SHA-256 也会拦住，删包后下一轮从零重下。
 
 系统下载器报告成功后，App 会重新算一次 SHA-256，然后停在设置页的「更新包已就绪，等待确认」卡片，**不会自动唤起安装器**；进程在下载途中被回收也不影响这一步。`DownloadManager.remove()` 明确会删除已下载文件（部分或完整），且文件清理由系统服务异步执行，所以顺序是：先用 `RNFS.moveFile()` 把包从 `update/<版本>.apk` 搬到 `update/error-workbench-install.apk`（系统下载器不再管理、仍在 `FileProvider` 允许的目录内），再 `remove()` 清掉系统下载记录，最后用 `verifyDownloadedApk()` 校验。搬迁失败时跳过 `remove()`、直接从原路径校验，宁可保留一条系统下载记录也不把包删掉。入队前会清掉目标路径上的残留包，避免系统下载器拒绝覆盖；原生模块缺失或入队抛异常时自动退回原来的 RNFS 前台下载，不会让自动更新停摆。
 
-下载完成、复用已校验包、回前台恢复挂起下载、手动点「下载更新包」四条路径的终点完全一致：返回 `ready-to-install`，由 `useAutomaticUpdate` 把待确认包放在内存里，设置页显示版本号、校验结果与「立即安装 / 稍后再说」两个按钮。只有 `confirmInstall` 会调用 `installDownloadedApplicationUpdate()` → `verifyDownloadedApkAndInstall()`，它重新校验 SHA-256、检查「安装未知应用」权限、再 `installApk()` 唤起系统安装器；下载链路里没有任何一处调用安装。缺少安装权限时确认卡保留，开启权限回来再点一次即可；校验不通过会删包并清掉确认卡。
+下载完成、复用已校验包、回前台恢复挂起下载、手动点「下载更新包」四条路径的终点完全一致：返回 `ready-to-install`，由 `useAutomaticUpdate` 把待确认包同时放进内存 state 与 `app_setting`，设置页显示版本号、校验结果与「立即安装 / 稍后再说」两个按钮。只有 `confirmInstall` 会调用 `installDownloadedApplicationUpdate()` → `verifyDownloadedApkAndInstall()`，它重新校验 SHA-256、检查「安装未知应用」权限、再 `installApk()` 唤起系统安装器；下载链路里没有任何一处调用安装。缺少安装权限时确认卡保留，开启权限回来再点一次即可；校验不通过会删包并清掉确认卡。
 
-待确认状态**只存在内存里**，不写 `app_setting`：退出 App 或进程被回收后不会自动安装，也不会残留一个没人确认的安装动作。磁盘上的 APK 仍由 `hasVerifiedInstallableUpdateApk()` 复用，下次检查或点「下载更新包」会直接回到确认卡，不重复下载上百 MB。「稍后再说」只清内存状态并保留安装包；「跳过此版本」同时清掉确认卡。
+待确认状态写进 `local_pending_update_confirmation`（`local_` 前缀不参与局域网同步：另一台设备上并没有这个 APK 文件）。冷启动时 `useAutomaticUpdate` 先恢复它，**不受 12 小时检查节流的限制**——包已经躺在磁盘上，每次打开 App 都应该被问一次要不要装。恢复前会重新算一遍 SHA-256，包被清理过、被换过或根本不是这个版本时就丢弃记录；用户已经「跳过此版本」的也不再提醒。持久化的只是「有个包等你确认」，不是安装动作本身：退出 App 或进程被回收都不会自动安装。「稍后再说」只关掉本次会话的确认卡、记录保留，下次打开继续提醒；「立即安装」成功、校验失败或「跳过此版本」才清掉记录。
+
+## 安装包按 ABI 拆分
+
+v0.8.5 的 APK 是 114.3 MiB 的四合一通用包，其中四份原生库压缩后占 105.7 MiB、整整 93%，非 `lib/` 的 dex、assets、res 加起来只有 7.9 MiB。真正能把体积降一个数量级的只有按 ABI 拆包，开 R8 最多再省两三兆还要冒 RN 反射被裁的风险，不值得。
+
+`gradle.properties` 的 `reactNativeArchitectures` 只保留 `armeabi-v7a,arm64-v8a`（x86 / x86_64 只有模拟器用得上，发行版不分发），`app/build.gradle` 开 `splits.abi` 且 `universalApk false`，每个版本产出两个包：
+
+| 产物 | 体积 |
+| --- | --- |
+| `error-workbench-<version>-arm64-v8a.apk` | 约 36 MiB |
+| `error-workbench-<version>-armeabi-v7a.apk` | 约 27 MiB |
+| 原先的四合一通用包 | 114.3 MiB |
+
+两个 split **共用同一个 `versionCode`**：刻意不设 `output.versionCodeOverride`，因为自更新靠「`versionCode` 严格递增」判断有没有新版，一旦给架构加偏移，换架构安装就会出现版本号倒退。本地要跑模拟器时用 `-PreactNativeArchitectures=x86_64` 在命令行覆盖即可。
+
+`version.json` 用 `variants` 列出全部产物（`abi` / `apkFileName` / `sha256`），顶层的 `apkFileName` 与 `sha256` 仍然指向 arm64-v8a 包——v0.8.5 及更早的客户端不认识 `variants`，只会读这两个顶层字段。新客户端通过原生 `supportedAbis()` 拿到 `Build.SUPPORTED_ABIS`，按系统给出的优先级顺序在 `variants` 里取第一个匹配项；拿不到设备架构或元数据没有 `variants` 时回落到顶层包，有 `variants` 却一个架构都对不上时如实报「与本机架构不匹配」，不下发一个装上就崩的包。安装包字节数取自 GitHub 资产的 `size` 字段，断点续传据此判断下完没有。发版流水线还有一道闸门：任何单包超过 70 MiB 就直接失败，防止 `splits.abi` 哪天失效又悄悄退回通用包。
 
 ## 一次配对与前台实时同步
 

@@ -1,6 +1,7 @@
 import RNFS from 'react-native-fs';
 import { getSetting, setSetting } from '../../data/database/repository';
 import {
+  appendSystemDownloadChunk,
   enqueueSystemDownload,
   isSystemDownloadManagerAvailable,
   querySystemDownload,
@@ -21,7 +22,8 @@ import {
   BACKGROUND_DOWNLOAD_MAXIMUM_WAIT_MILLISECONDS,
   BACKGROUND_DOWNLOAD_POLL_INTERVAL_MILLISECONDS,
   BACKGROUND_DOWNLOAD_SETTING_KEY,
-  buildDestinationSubPath,
+  buildDownloadChunkSubPath,
+  buildPartialDownloadSubPath,
   describeBackgroundDownloadFailure,
   isBackgroundDownloadActive,
   parsePendingBackgroundDownload,
@@ -35,6 +37,14 @@ export interface BackgroundDownloadOptions {
   wifiOnly: boolean;
   onProgress?: (progress: UpdateProgress) => void;
 }
+
+/** 一次分片下载的终局。 */
+type ChunkDownloadOutcome =
+  | { kind: 'successful' }
+  | { kind: 'failed'; message: string }
+  /** 本次前台轮询窗口用尽，下载仍在系统里跑着。 */
+  | { kind: 'still-running' }
+  | { kind: 'query-failed'; message: string };
 
 export function readPendingBackgroundDownload(): PendingBackgroundDownload | null {
   return parsePendingBackgroundDownload(
@@ -57,18 +67,18 @@ function delay(milliseconds: number): Promise<void> {
   });
 }
 
-function reportProgress(
-  status: SystemDownloadStatus,
-  onProgress?: (progress: UpdateProgress) => void,
-): void {
-  onProgress?.({
-    bytesWritten: status.bytesWritten,
-    totalBytes: status.totalBytes,
-  });
-}
-
 function pathFromDestinationSubPath(destinationSubPath: string): string {
   return `${RNFS.ExternalDirectoryPath}/${destinationSubPath}`;
+}
+
+async function readFileSizeInBytes(path: string): Promise<number> {
+  try {
+    const information = await RNFS.stat(path);
+    const size = Number(information.size);
+    return Number.isFinite(size) && size > 0 ? size : 0;
+  } catch {
+    return 0;
+  }
 }
 
 /**
@@ -90,10 +100,16 @@ async function relocateApkForInstallation(
 
 /**
  * 发现新版后把下载交给系统 DownloadManager，只下载、不安装。
+ *
+ * 断点续传的做法：系统下载器每次只负责一个分片，下完或失败后把分片里拿到的
+ * 字节追加进 `<包名>.part.apk`，下一次入队带上 `Range: bytes=<已有字节>-`
+ * 从断点继续。之所以不能靠 DownloadManager 自己的重试，是因为 GitHub 的
+ * 下载直链会 302 到一个约一小时过期的签名地址，断线重连必须换一条新直链。
+ *
  * - 同一版本已有挂起任务时直接附着，不重复入队；
- * - 下载期间可以退出 App，回来后从挂起状态恢复、继续轮询；
- * - 完成后先把包挪出系统下载器管理的路径（remove() 会删文件），
- *   再移除系统下载记录，重新校验 SHA-256，最后返回待用户确认的包；
+ * - 下载期间可以退出 App，回来后从挂起状态与半成品文件恢复、继续往下下；
+ * - 只有「一个字节都没前进」的尝试才消耗重试额度，弱网下会一直续传；
+ * - 完成后把半成品挪到安装路径，重新校验 SHA-256，最后返回待用户确认的包；
  * - 已校验的安装包会被复用，权限引导或重试不需要重新下载；
  * - 原生模块缺失或入队失败时退回原来的 RNFS 前台下载；
  * - 任何成功分支都不调用 installApk：安装只发生在用户点「立即安装」之后。
@@ -123,113 +139,217 @@ export async function downloadUpdateInBackground(
     return downloadUpdateInForeground(release, options.onProgress);
   }
 
-  const destinationSubPath = buildDestinationSubPath(release.apkDownloadUrl);
-  const apkPath = pathFromDestinationSubPath(destinationSubPath);
-  let pending = readPendingBackgroundDownload();
+  const chunkSubPath = buildDownloadChunkSubPath(release.apkDownloadUrl);
+  const partialSubPath = buildPartialDownloadSubPath(release.apkDownloadUrl);
+  const chunkPath = pathFromDestinationSubPath(chunkSubPath);
+  const partialPath = pathFromDestinationSubPath(partialSubPath);
+  const expectedTotalBytes = release.apkSizeBytes;
 
-  const ensureDownloadId = async (): Promise<number | null> => {
-    if (pending !== null && shouldReusePendingDownload(pending, release)) {
-      return pending.downloadId;
+  await RNFS.mkdir(UPDATE_DIRECTORY).catch(() => undefined);
+
+  let pending = readPendingBackgroundDownload();
+  if (pending !== null && !shouldReusePendingDownload(pending, release)) {
+    // 版本换了：旧任务、旧分片和旧半成品都没有价值了。
+    await removeSystemDownload(pending.downloadId);
+    writePendingBackgroundDownload(null);
+    await RNFS.unlink(
+      pathFromDestinationSubPath(pending.destinationSubPath),
+    ).catch(() => undefined);
+    await RNFS.unlink(
+      pathFromDestinationSubPath(
+        buildPartialDownloadSubPath(pending.release.apkDownloadUrl),
+      ),
+    ).catch(() => undefined);
+    pending = null;
+  }
+
+  /** 半成品下完整了：挪到安装路径并校验，停在待确认。 */
+  const finalizeDownload = async (): Promise<UpdateInstallationResult> => {
+    await RNFS.unlink(chunkPath).catch(() => undefined);
+    const relocated = await relocateApkForInstallation(partialPath);
+    const installablePath = relocated ? INSTALLABLE_UPDATE_APK_PATH : partialPath;
+    // 校验不过时 verifyDownloadedApk 会删掉这个文件，下一轮自然从零重下。
+    const verification = await verifyDownloadedApk(
+      installablePath,
+      release.sha256,
+    );
+    if (verification !== null) {
+      return verification;
     }
-    if (pending !== null) {
-      // 版本换了：旧任务与旧的那个版本包都不再需要。
-      await removeSystemDownload(pending.downloadId);
-      writePendingBackgroundDownload(null);
-      await RNFS.unlink(pathFromDestinationSubPath(pending.destinationSubPath))
-        .catch(() => undefined);
-      pending = null;
-    }
+    return {
+      status: 'ready-to-install',
+      downloadedUpdate: { apkPath: installablePath, release },
+    };
+  };
+
+  const enqueueChunkDownload = async (
+    rangeStart: number,
+  ): Promise<PendingBackgroundDownload | null> => {
     try {
       // 目标文件若还在，系统下载器可能拒绝覆盖；入队前一律清掉。
-      await RNFS.unlink(apkPath).catch(() => undefined);
+      await RNFS.unlink(chunkPath).catch(() => undefined);
       await RNFS.mkdir(UPDATE_DIRECTORY);
       const downloadId = await enqueueSystemDownload({
         url: release.apkDownloadUrl,
-        destinationSubPath,
+        destinationSubPath: chunkSubPath,
         wifiOnly: options.wifiOnly,
         title: `错题工作台 ${release.versionName} 更新包`,
-        description: '下载完成后回到 App 会提示确认安装',
+        description:
+          rangeStart > 0
+            ? '从断点继续下载，完成后回到 App 会提示确认安装'
+            : '下载完成后回到 App 会提示确认安装',
+        rangeStart,
       });
       const next: PendingBackgroundDownload = {
         downloadId,
         release,
-        destinationSubPath,
+        destinationSubPath: chunkSubPath,
         wifiOnly: options.wifiOnly,
         enqueuedAt: Date.now(),
       };
       writePendingBackgroundDownload(next);
-      pending = next;
-      return downloadId;
+      return next;
     } catch {
       return null;
     }
   };
 
-  let downloadId = await ensureDownloadId();
-  if (downloadId === null) {
-    return downloadUpdateInForeground(release, options.onProgress);
-  }
+  const reportProgress = (
+    status: SystemDownloadStatus,
+    alreadyDownloadedBytes: number,
+  ): void => {
+    const bytesWritten = alreadyDownloadedBytes + status.bytesWritten;
+    options.onProgress?.({
+      bytesWritten,
+      totalBytes:
+        expectedTotalBytes > 0
+          ? expectedTotalBytes
+          : alreadyDownloadedBytes + status.totalBytes,
+    });
+  };
+
+  const pollChunkDownload = async (
+    downloadId: number,
+    alreadyDownloadedBytes: number,
+    deadline: number,
+  ): Promise<ChunkDownloadOutcome> => {
+    while (Date.now() < deadline) {
+      let status: SystemDownloadStatus;
+      try {
+        status = await querySystemDownload(downloadId);
+      } catch (error) {
+        return {
+          kind: 'query-failed',
+          message:
+            error instanceof Error ? error.message : '查询系统下载状态失败',
+        };
+      }
+      if (status.state === 'successful') {
+        return { kind: 'successful' };
+      }
+      if (isBackgroundDownloadActive(status.state)) {
+        reportProgress(status, alreadyDownloadedBytes);
+        await delay(BACKGROUND_DOWNLOAD_POLL_INTERVAL_MILLISECONDS);
+        continue;
+      }
+      return {
+        kind: 'failed',
+        message: describeBackgroundDownloadFailure(status.state, status.reason),
+      };
+    }
+    return { kind: 'still-running' };
+  };
+
+  /**
+   * 把分片并进半成品，返回半成品的新长度。
+   * 服务端忽略 Range 直接回整包时，分片本身就是完整文件，此时整体替换而不是追加，
+   * 否则会拼出一个长度翻倍的垃圾文件。
+   */
+  const mergeChunkIntoPartialFile = async (
+    alreadyDownloadedBytes: number,
+  ): Promise<number> => {
+    const chunkBytes = await readFileSizeInBytes(chunkPath);
+    if (chunkBytes === 0) {
+      await RNFS.unlink(chunkPath).catch(() => undefined);
+      return alreadyDownloadedBytes;
+    }
+    if (
+      alreadyDownloadedBytes > 0 &&
+      expectedTotalBytes > 0 &&
+      chunkBytes >= expectedTotalBytes
+    ) {
+      await RNFS.unlink(partialPath).catch(() => undefined);
+      try {
+        await RNFS.moveFile(chunkPath, partialPath);
+      } catch {
+        return alreadyDownloadedBytes;
+      }
+      return readFileSizeInBytes(partialPath);
+    }
+    try {
+      return await appendSystemDownloadChunk(chunkSubPath, partialSubPath);
+    } catch {
+      await RNFS.unlink(chunkPath).catch(() => undefined);
+      return alreadyDownloadedBytes;
+    }
+  };
 
   const deadline = Date.now() + BACKGROUND_DOWNLOAD_MAXIMUM_WAIT_MILLISECONDS;
-  let retries = 0;
+  let attemptsWithoutProgress = 0;
+  let lastFailureMessage = '系统下载未能完成';
+
   while (Date.now() < deadline) {
-    let status: SystemDownloadStatus;
-    try {
-      status = await querySystemDownload(downloadId);
-    } catch (error) {
-      return {
-        status: 'download-failed',
-        message:
-          error instanceof Error ? error.message : '查询系统下载状态失败',
-      };
+    const alreadyDownloadedBytes = await readFileSizeInBytes(partialPath);
+    if (expectedTotalBytes > 0 && alreadyDownloadedBytes >= expectedTotalBytes) {
+      return finalizeDownload();
     }
 
-    if (status.state === 'successful') {
-      // remove() 会连同已下载文件一起删除，且清理可能异步发生。先把包挪到
-      // 系统下载器不再管理的安装路径，再移除系统下载记录，最后校验后停在待确认。
-      const relocated = await relocateApkForInstallation(apkPath);
-      const installablePath = relocated ? INSTALLABLE_UPDATE_APK_PATH : apkPath;
-      if (relocated) {
-        await removeSystemDownload(downloadId);
+    if (pending === null) {
+      pending = await enqueueChunkDownload(alreadyDownloadedBytes);
+      if (pending === null) {
+        return downloadUpdateInForeground(release, options.onProgress);
       }
-      writePendingBackgroundDownload(null);
-      const verification = await verifyDownloadedApk(
-        installablePath,
-        release.sha256,
-      );
-      if (verification !== null) {
-        return verification;
-      }
-      return {
-        status: 'ready-to-install',
-        downloadedUpdate: { apkPath: installablePath, release },
-      };
     }
 
-    if (isBackgroundDownloadActive(status.state)) {
-      reportProgress(status, options.onProgress);
-      await delay(BACKGROUND_DOWNLOAD_POLL_INTERVAL_MILLISECONDS);
-      continue;
-    }
-
-    const message = describeBackgroundDownloadFailure(
-      status.state,
-      status.reason,
+    const outcome = await pollChunkDownload(
+      pending.downloadId,
+      alreadyDownloadedBytes,
+      deadline,
     );
-    await removeSystemDownload(downloadId);
+    if (outcome.kind === 'still-running') {
+      // 仍在后台下载（例如等待 WiFi）。挂起状态保留，回前台或下次轮询会重新附着。
+      return { status: 'background-pending' };
+    }
+    if (outcome.kind === 'query-failed') {
+      return { status: 'download-failed', message: outcome.message };
+    }
+    if (outcome.kind === 'failed') {
+      lastFailureMessage = outcome.message;
+    }
+
+    // 成功与失败都要走这一步：失败时分片里往往已经有一段合法的字节前缀，
+    // 把它并进半成品，这段进度就不会因为重试而白下。
+    const mergedBytes = await mergeChunkIntoPartialFile(alreadyDownloadedBytes);
+    await removeSystemDownload(pending.downloadId);
     writePendingBackgroundDownload(null);
     pending = null;
-    await RNFS.unlink(apkPath).catch(() => undefined);
-    if (retries >= BACKGROUND_DOWNLOAD_MAXIMUM_RETRIES) {
-      return { status: 'download-failed', message };
+
+    if (
+      outcome.kind === 'successful' &&
+      (expectedTotalBytes === 0 || mergedBytes >= expectedTotalBytes)
+    ) {
+      return finalizeDownload();
     }
-    retries += 1;
-    downloadId = await ensureDownloadId();
-    if (downloadId === null) {
-      return downloadUpdateInForeground(release, options.onProgress);
+
+    if (mergedBytes > alreadyDownloadedBytes) {
+      attemptsWithoutProgress = 0;
+    } else {
+      attemptsWithoutProgress += 1;
+      if (attemptsWithoutProgress > BACKGROUND_DOWNLOAD_MAXIMUM_RETRIES) {
+        return { status: 'download-failed', message: lastFailureMessage };
+      }
     }
   }
 
-  // 仍在后台下载（例如等待 WiFi）。挂起状态保留，回前台或下次轮询会重新附着。
   return { status: 'background-pending' };
 }

@@ -39,8 +39,10 @@ const RELEASE: ReleaseInformation = {
   tagName: 'v0.7.2',
   versionCode: 33,
   versionName: '0.7.2',
+  abi: 'arm64-v8a',
   apkDownloadUrl:
     'https://github.com/shenyunhang/Error-Workbench/releases/download/v0.7.2/error-workbench-0.7.2.apk',
+  apkSizeBytes: 37_000_000,
   sha256: 'd'.repeat(64),
   releaseNotes: '',
   publishedAt: '2026-12-04T00:00:00Z',

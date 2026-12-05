@@ -12,10 +12,15 @@ import type {
   UpdateInstallationResult,
   UpdateProgress,
 } from '../feature/update/androidUpdater';
+import { hasVerifiedApk } from '../feature/update/androidUpdater';
 import {
   downloadUpdateInBackground,
   readPendingBackgroundDownload,
 } from '../feature/update/backgroundApkDownload';
+import {
+  readPendingUpdateConfirmation,
+  writePendingUpdateConfirmation,
+} from '../feature/update/pendingUpdateConfirmation';
 import type { ReleaseInformation } from '../feature/update/releaseClient';
 import {
   checkForApplicationUpdate,
@@ -45,8 +50,9 @@ export interface AutomaticUpdateViewState {
   progressPercent: number | null;
   isBusy: boolean;
   /**
-   * 下载完成、等待用户确认的更新包。只存在内存里，不写 app_setting：
-   * 退出 App 或进程被回收后不再恢复，磁盘上的 APK 仍会被复用，但必须重新确认。
+   * 下载完成、等待用户确认的更新包。会写进 app_setting：
+   * 「稍后再说」只关掉本次会话的提示，下一次打开 App 仍然会重新提醒，
+   * 直到用户真的安装或点了「跳过此版本」。
    */
   pendingConfirmation: DownloadedUpdate | null;
   checkNow: () => void;
@@ -90,16 +96,27 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
   const busyRef = useRef(false);
   const releaseRef = useRef<ReleaseInformation | null>(null);
   const confirmationRef = useRef<DownloadedUpdate | null>(null);
+  const hasRestoredConfirmationRef = useRef(false);
 
   const setCurrentRelease = useCallback((next: ReleaseInformation | null) => {
     releaseRef.current = next;
     setRelease(next);
   }, []);
 
+  /**
+   * forget 决定是否连持久化记录一起清掉：
+   * - 装上了、校验失败、下载失败：记录作废，forget 为真；
+   * - 用户点「稍后再说」：只关本次会话的卡片，记录留着，下次打开继续提醒。
+   */
   const setCurrentConfirmation = useCallback(
-    (next: DownloadedUpdate | null) => {
+    (next: DownloadedUpdate | null, forget = true) => {
       confirmationRef.current = next;
       setPendingConfirmation(next);
+      if (next !== null) {
+        writePendingUpdateConfirmation(next);
+      } else if (forget) {
+        writePendingUpdateConfirmation(null);
+      }
     },
     [],
   );
@@ -243,13 +260,58 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     [applyDownloadResult, enabled, run, setCurrentRelease],
   );
 
+  /**
+   * 冷启动时把上次「下载完成、等待确认」的状态恢复出来，不受 12 小时检查节流限制：
+   * 包已经在磁盘上，用户每次打开 App 都应该被问一次要不要装。
+   * 恢复前重新校验 SHA-256——包可能被清理过，也可能根本不是这个版本的。
+   * 返回 true 表示已经恢复出确认卡，本次启动不必再跑检查。
+   */
+  const restorePendingConfirmation = useCallback(async (): Promise<boolean> => {
+    if (hasRestoredConfirmationRef.current) {
+      return false;
+    }
+    hasRestoredConfirmationRef.current = true;
+    const stored = readPendingUpdateConfirmation();
+    if (stored === null) {
+      return false;
+    }
+    if (
+      readAutomaticUpdatePreferences().skippedVersionCode >=
+      stored.release.versionCode
+    ) {
+      // 用户已经明确跳过这个版本，不再提醒。
+      writePendingUpdateConfirmation(null);
+      return false;
+    }
+    if (!(await hasVerifiedApk(stored.apkPath, stored.release.sha256))) {
+      writePendingUpdateConfirmation(null);
+      return false;
+    }
+    confirmationRef.current = stored;
+    setPendingConfirmation(stored);
+    setCurrentRelease(stored.release);
+    setPhase('awaiting-confirmation');
+    setMessage(
+      `${stored.release.versionName} 更新包已下载并通过 SHA-256 校验，点「立即安装」才会唤起系统安装器`,
+    );
+    return true;
+  }, [setCurrentRelease]);
+
   useEffect(() => {
     if (!enabled) {
       return undefined;
     }
-    resume(false).catch(error => {
-      setMessage(error instanceof Error ? error.message : '自动更新流程异常');
-    });
+    let cancelled = false;
+    restorePendingConfirmation()
+      .then(restored => {
+        if (cancelled || restored) {
+          return undefined;
+        }
+        return resume(false);
+      })
+      .catch(error => {
+        setMessage(error instanceof Error ? error.message : '自动更新流程异常');
+      });
     const subscription = AppState.addEventListener('change', nextState => {
       if (nextState === 'active') {
         resume(false).catch(() => undefined);
@@ -259,10 +321,11 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       resume(false).catch(() => undefined);
     }, FOREGROUND_POLL_INTERVAL_MILLISECONDS);
     return () => {
+      cancelled = true;
       subscription.remove();
       clearInterval(timer);
     };
-  }, [enabled, resume]);
+  }, [enabled, restorePendingConfirmation, resume]);
 
   const checkNow = useCallback(() => {
     if (confirmationRef.current !== null) {
@@ -336,16 +399,19 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       });
   }, [setCurrentConfirmation, setCurrentRelease]);
 
-  /** 「稍后再说」只清内存状态：APK 仍在磁盘，不会自动安装，也不会立刻重新下载。 */
+  /**
+   * 「稍后再说」只关掉本次会话的确认卡：APK 仍在磁盘，持久化记录也留着，
+   * 下次打开 App 会再问一次。彻底不想被提醒要点「跳过此版本」。
+   */
   const dismissConfirmation = useCallback(() => {
     const target = confirmationRef.current;
     if (target === null) {
       return;
     }
-    setCurrentConfirmation(null);
+    setCurrentConfirmation(null, false);
     setPhase('idle');
     setMessage(
-      `${target.release.versionName} 更新包已保留在本机，暂不安装。之后可在「立即检查 GitHub 最新版本」或「下载更新包」后重新确认；退出 App 不会自动安装。`,
+      `${target.release.versionName} 更新包已保留在本机，暂不安装。下次打开 App 会再次提醒；不想再被提醒请点「跳过此版本」。`,
     );
   }, [setCurrentConfirmation]);
 

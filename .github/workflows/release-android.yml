@@ -96,21 +96,57 @@ jobs:
           ERROR_WORKBENCH_VERSION_NAME: ${{ env.ERROR_WORKBENCH_VERSION_NAME }}
         run: bash ./gradlew assembleRelease --no-daemon --stacktrace
 
+      # 按 ABI 拆包后每个版本产出两个 APK。version.json 用 variants 描述全部产物，
+      # 同时保留顶层 apkFileName / sha256 指向 arm64-v8a 包——v0.8.5 及更早的客户端
+      # 不认识 variants，只会读这两个顶层字段。
       - name: Prepare release assets
         env:
           ERROR_WORKBENCH_VERSION_CODE: ${{ env.ERROR_WORKBENCH_VERSION_CODE }}
           ERROR_WORKBENCH_VERSION_NAME: ${{ env.ERROR_WORKBENCH_VERSION_NAME }}
         run: |
-          SOURCE_APK=android/app/build/outputs/apk/release/app-release.apk
-          APK_NAME="error-workbench-${ERROR_WORKBENCH_VERSION_NAME}.apk"
-          cp "$SOURCE_APK" "$APK_NAME"
-          sha256sum "$APK_NAME" > "${APK_NAME}.sha256"
-          SHA256=$(cut -d ' ' -f 1 < "${APK_NAME}.sha256")
-          printf '{"versionCode":%s,"versionName":"%s","apkFileName":"%s","sha256":"%s"}\n' \
+          set -euo pipefail
+          OUTPUT_DIR=android/app/build/outputs/apk/release
+          ls -l "$OUTPUT_DIR"
+          # 列表顺序即顶层字段的取值优先级：第一个是给老客户端兜底的包。
+          ABIS="arm64-v8a armeabi-v7a"
+          # 单架构包实测 28~37 MiB。一旦 abi split 配置失效退回四合一通用包，
+          # 体积会跳到 114 MiB 以上，这个闸门用来在发版前拦住这种回归。
+          MAXIMUM_APK_BYTES=$((70 * 1024 * 1024))
+          VARIANTS=""
+          PRIMARY_APK_NAME=""
+          PRIMARY_SHA256=""
+          for ABI in $ABIS; do
+            SOURCE_APK="$OUTPUT_DIR/app-${ABI}-release.apk"
+            if [ ! -f "$SOURCE_APK" ]; then
+              echo "::error::缺少 $SOURCE_APK，abi split 未按预期产出"
+              exit 1
+            fi
+            APK_NAME="error-workbench-${ERROR_WORKBENCH_VERSION_NAME}-${ABI}.apk"
+            cp "$SOURCE_APK" "$APK_NAME"
+            sha256sum "$APK_NAME" > "${APK_NAME}.sha256"
+            SHA256=$(cut -d ' ' -f 1 < "${APK_NAME}.sha256")
+            SIZE=$(stat -c %s "$APK_NAME")
+            echo "$APK_NAME $((SIZE / 1024 / 1024)) MiB"
+            if [ "$SIZE" -gt "$MAXIMUM_APK_BYTES" ]; then
+              echo "::error::$APK_NAME 为 $SIZE 字节，超过单包上限 $MAXIMUM_APK_BYTES 字节"
+              exit 1
+            fi
+            VARIANT=$(printf '{"abi":"%s","apkFileName":"%s","sha256":"%s","size":%s}' \
+              "$ABI" "$APK_NAME" "$SHA256" "$SIZE")
+            if [ -z "$VARIANTS" ]; then
+              VARIANTS="$VARIANT"
+              PRIMARY_APK_NAME="$APK_NAME"
+              PRIMARY_SHA256="$SHA256"
+            else
+              VARIANTS="${VARIANTS},${VARIANT}"
+            fi
+          done
+          printf '{"versionCode":%s,"versionName":"%s","apkFileName":"%s","sha256":"%s","variants":[%s]}\n' \
             "$ERROR_WORKBENCH_VERSION_CODE" \
             "$ERROR_WORKBENCH_VERSION_NAME" \
-            "$APK_NAME" \
-            "$SHA256" > version.json
+            "$PRIMARY_APK_NAME" \
+            "$PRIMARY_SHA256" \
+            "$VARIANTS" > version.json
           cat version.json
 
       - name: Publish GitHub Release

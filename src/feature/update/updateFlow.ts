@@ -1,5 +1,6 @@
 import { getSetting, setSetting } from '../../data/database/repository';
 import { getInstalledVersionCode } from '../../platform/androidInstaller';
+import { getSupportedDeviceAbis } from '../../platform/systemDownloadManager';
 import {
   verifyDownloadedApkAndInstall,
   type DownloadedUpdate,
@@ -29,9 +30,14 @@ export async function refreshInstalledVersionCode(): Promise<number> {
   return Number(getSetting('current_version_code') ?? '1');
 }
 
+/**
+ * 同一版本会发布多个架构的安装包，检查更新时把本机 ABI 一起带上，
+ * 让 releaseClient 挑出能装的那个；取不到 ABI 时回落到元数据的顶层包。
+ */
 export async function checkForApplicationUpdate(): Promise<ReleaseCheckResult> {
   const configuration = await readReleaseCheckConfiguration();
-  const result = await checkLatestRelease(configuration);
+  const supportedAbis = await getSupportedDeviceAbis();
+  const result = await checkLatestRelease({ ...configuration, supportedAbis });
   if (result.status !== 'check-failed' && result.etag !== null) {
     setSetting('release_etag', result.etag);
   }

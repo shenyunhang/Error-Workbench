@@ -6,7 +6,14 @@ export interface ReleaseInformation {
   tagName: string;
   versionCode: number;
   versionName: string;
+  /** 本次选中的安装包架构；空串表示元数据没有分架构信息，用的是顶层兜底包。 */
+  abi: string;
   apkDownloadUrl: string;
+  /**
+   * 安装包字节数，取自 GitHub 资产的 size 字段。0 表示未知，
+   * 断点续传会退化成「下完才知道总长」，但 SHA-256 校验仍然兜底。
+   */
+  apkSizeBytes: number;
   sha256: string;
   releaseNotes: string;
   publishedAt: string;
@@ -17,6 +24,11 @@ export interface ReleaseCheckOptions {
   repository: string;
   currentVersionCode: number;
   cachedEtag?: string;
+  /**
+   * 本机支持的 ABI，顺序即优先级（Build.SUPPORTED_ABIS）。
+   * 为空表示拿不到设备架构，此时回落到元数据的顶层安装包。
+   */
+  supportedAbis?: string[];
   fetchImplementation?: typeof fetch;
 }
 
@@ -28,6 +40,7 @@ export type ReleaseCheckResult =
 interface GitHubReleaseAsset {
   name: string;
   browser_download_url: string;
+  size?: number;
 }
 
 interface GitHubReleaseResponse {
@@ -37,15 +50,53 @@ interface GitHubReleaseResponse {
   assets?: GitHubReleaseAsset[];
 }
 
-interface ReleaseMetadata {
-  versionCode: number;
-  versionName: string;
+/** version.json 里一个架构对应的安装包。 */
+export interface ReleaseVariant {
+  abi: string;
   apkFileName: string;
   sha256: string;
 }
 
+interface ReleaseMetadata {
+  versionCode: number;
+  versionName: string;
+  /** 顶层安装包，指向 arm64-v8a 包，供不认识 variants 的老客户端使用。 */
+  apkFileName: string;
+  sha256: string;
+  /** 分架构安装包列表；v0.8.5 及更早的 version.json 没有这个字段。 */
+  variants: ReleaseVariant[];
+}
+
 function buildReleasesUrl(owner: string, repository: string): string {
   return `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repository)}/releases/latest`;
+}
+
+function parseReleaseVariants(value: unknown): ReleaseVariant[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const variants: ReleaseVariant[] = [];
+  for (const entry of value) {
+    if (entry === null || typeof entry !== 'object') {
+      continue;
+    }
+    const candidate = entry as Record<string, unknown>;
+    if (
+      typeof candidate.abi === 'string' &&
+      candidate.abi.length > 0 &&
+      typeof candidate.apkFileName === 'string' &&
+      candidate.apkFileName.length > 0 &&
+      typeof candidate.sha256 === 'string' &&
+      candidate.sha256.length > 0
+    ) {
+      variants.push({
+        abi: candidate.abi,
+        apkFileName: candidate.apkFileName,
+        sha256: candidate.sha256,
+      });
+    }
+  }
+  return variants;
 }
 
 function parseReleaseMetadata(value: unknown): ReleaseMetadata | null {
@@ -66,6 +117,42 @@ function parseReleaseMetadata(value: unknown): ReleaseMetadata | null {
     versionName: candidate.versionName,
     apkFileName: candidate.apkFileName,
     sha256: candidate.sha256,
+    variants: parseReleaseVariants(candidate.variants),
+  };
+}
+
+export type ReleaseVariantSelection =
+  | { status: 'selected'; variant: ReleaseVariant }
+  | { status: 'incompatible'; availableAbis: string[] };
+
+/**
+ * 按本机 ABI 的优先级顺序挑一个安装包。
+ * - 元数据没有 variants（v0.8.5 及更早的发版）：用顶层字段，它就是唯一的包；
+ * - 拿不到设备 ABI：同样回落到顶层字段，宁可装 arm64-v8a 也不要卡死更新；
+ * - 有 variants 且知道设备 ABI 却一个都不匹配：如实判定为不兼容，
+ *   装错架构的包会直接崩在启动上，比不更新更糟。
+ */
+export function selectReleaseVariant(
+  metadata: Pick<ReleaseMetadata, 'apkFileName' | 'sha256' | 'variants'>,
+  supportedAbis: string[],
+): ReleaseVariantSelection {
+  const fallback: ReleaseVariant = {
+    abi: '',
+    apkFileName: metadata.apkFileName,
+    sha256: metadata.sha256,
+  };
+  if (metadata.variants.length === 0 || supportedAbis.length === 0) {
+    return { status: 'selected', variant: fallback };
+  }
+  for (const abi of supportedAbis) {
+    const matched = metadata.variants.find(variant => variant.abi === abi);
+    if (matched !== undefined) {
+      return { status: 'selected', variant: matched };
+    }
+  }
+  return {
+    status: 'incompatible',
+    availableAbis: metadata.variants.map(variant => variant.abi),
   };
 }
 
@@ -172,12 +259,23 @@ export async function checkLatestRelease(
     };
   }
 
-  const apkAsset = assets.find(asset => asset.name === metadata.apkFileName);
+  const selection = selectReleaseVariant(metadata, options.supportedAbis ?? []);
+  if (selection.status === 'incompatible') {
+    return {
+      status: 'check-failed',
+      reason: 'no-compatible-release',
+      message: `最新 Release 只提供 ${selection.availableAbis.join('、')} 安装包，与本机架构不匹配`,
+    };
+  }
+
+  const apkAsset = assets.find(
+    asset => asset.name === selection.variant.apkFileName,
+  );
   if (apkAsset === undefined) {
     return {
       status: 'check-failed',
       reason: 'no-compatible-release',
-      message: `最新 Release 缺少 ${metadata.apkFileName}`,
+      message: `最新 Release 缺少 ${selection.variant.apkFileName}`,
     };
   }
 
@@ -192,8 +290,15 @@ export async function checkLatestRelease(
       tagName: payload.tag_name,
       versionCode: metadata.versionCode,
       versionName: metadata.versionName,
+      abi: selection.variant.abi,
       apkDownloadUrl: apkAsset.browser_download_url,
-      sha256: metadata.sha256,
+      apkSizeBytes:
+        typeof apkAsset.size === 'number' &&
+        Number.isFinite(apkAsset.size) &&
+        apkAsset.size > 0
+          ? apkAsset.size
+          : 0,
+      sha256: selection.variant.sha256,
       releaseNotes: payload.body ?? '',
       publishedAt: payload.published_at ?? '',
     },
