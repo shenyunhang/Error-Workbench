@@ -210,7 +210,7 @@ export default function SettingsScreen({
       const serialized = await readProviderConfigurationTransfer();
       Clipboard.setString(serialized);
       setLocalMessage(
-        '大模型配置（含 API Key 明文）已复制到剪贴板；剪贴板是系统共享区域，请注意不要粘贴到不受信任的地方',
+        '服务地址、模型名称与 API Key（明文）已复制到剪贴板；剪贴板是系统共享区域，请注意不要粘贴到不受信任的地方',
       );
       onMessage('大模型配置已复制到剪贴板');
     } catch (error) {
@@ -423,7 +423,7 @@ export default function SettingsScreen({
         />
       </View>
       <MessageText isDarkMode={isDarkMode}>
-        导出内容是包含 API Key 明文的 JSON，可用系统剪贴板粘到另一台设备再导入；剪贴板由所有应用共享，用完建议复制其它内容覆盖。局域网同步也会把配置与凭据一起经加密信封发给已配对设备。
+        导出内容只有服务地址、模型名称和 API Key 明文三项（不含温度与系统提示词），可用系统剪贴板粘到另一台设备再导入，导入时对方原有的温度与提示词保持不变；剪贴板由所有应用共享，用完建议复制其它内容覆盖。局域网同步也会把配置与凭据一起经加密信封发给已配对设备。
       </MessageText>
 
       <SectionTitle isDarkMode={isDarkMode}>去手写（实验）</SectionTitle>

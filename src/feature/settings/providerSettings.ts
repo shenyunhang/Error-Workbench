@@ -61,7 +61,7 @@ export async function saveCloudProviderSettings(
   }
 }
 
-/** 读取当前生效的完整配置（含钥匙串里的 API Key 明文），用于剪贴板导出。 */
+/** 读取服务地址、模型名称与钥匙串里的 API Key 明文，用于剪贴板导出；其余配置不导出。 */
 export async function readProviderConfigurationTransfer(): Promise<string> {
   const provider = getEnabledProviderConfiguration();
   const identifier = provider?.identifier ?? DEFAULT_PROVIDER_IDENTIFIER;
@@ -74,29 +74,28 @@ export async function readProviderConfigurationTransfer(): Promise<string> {
   const transfer: ProviderConfigurationTransfer = {
     baseUrl: provider?.baseUrl ?? '',
     modelName: provider?.modelName ?? '',
-    temperature: provider?.temperature ?? 0.2,
-    promptTemplate:
-      provider?.promptTemplate ?? STRUCTURE_PROBLEM_SYSTEM_PROMPT,
     apiKey,
   };
   return serializeProviderConfiguration(transfer);
 }
 
-/** 校验剪贴板文本后落库；API Key 为空时不覆盖已有凭据。 */
+/**
+ * 校验剪贴板文本后只改服务地址、模型名称与 API Key；本机原有的温度与系统提示词保持不变。
+ * API Key 为空时不覆盖已有凭据。
+ */
 export async function applyProviderConfigurationTransfer(
   text: string,
 ): Promise<ProviderConfigurationTransfer> {
   const transfer = parseProviderConfiguration(text);
-  const identifier =
-    getEnabledProviderConfiguration()?.identifier ??
-    DEFAULT_PROVIDER_IDENTIFIER;
+  const existing = getEnabledProviderConfiguration();
+  const identifier = existing?.identifier ?? DEFAULT_PROVIDER_IDENTIFIER;
   saveProviderConfiguration({
     identifier,
     providerName: 'OpenAI-compatible',
     baseUrl: transfer.baseUrl,
     modelName: transfer.modelName,
-    temperature: transfer.temperature,
-    promptTemplate: transfer.promptTemplate,
+    temperature: existing?.temperature ?? 0.2,
+    promptTemplate: existing?.promptTemplate ?? STRUCTURE_PROBLEM_SYSTEM_PROMPT,
     isEnabled: true,
   });
   if (transfer.apiKey.trim().length > 0) {

@@ -89,7 +89,7 @@ npm run android
 
 设置页的 API Key 输入框去掉 `secureTextEntry`，进入页面时从 `react-native-keychain` 读回明文回填，保存后仍保持明文可见。配置本体存在 `ai_provider_config` 表并参与局域网同步，Key 只存钥匙串、不写 SQLite、不写同步日志。
 
-剪贴板交换用 `src/feature/settings/providerConfigTransfer.ts` 的纯格式层：固定 `format = error-workbench-provider-configuration` / `version = 1`，载荷包含 baseUrl、modelName、temperature、promptTemplate 与明文 apiKey；解析时校验 HTTPS、非空模型名、温度 0..2，拒绝未知版本与缺字段。设置页「复制配置到剪贴板」与「从剪贴板导入配置」调用 `readProviderConfigurationTransfer()` / `applyProviderConfigurationTransfer()`，导入时若 Key 为空则不覆盖已有凭据。剪贴板是系统共享区域，UI 明确提示用完覆盖。
+剪贴板交换用 `src/feature/settings/providerConfigTransfer.ts` 的纯格式层：导出内容只有三项 `{ "baseUrl", "modelName", "apiKey" }`（apiKey 为明文），温度与系统提示词不导出；解析时校验 HTTPS、非空模型名与三项均为文本，并兼容 0.8.2 及更早版本带 `format = error-workbench-provider-configuration` 外壳的旧格式（只取其中三项）。设置页「复制配置到剪贴板」与「从剪贴板导入配置」调用 `readProviderConfigurationTransfer()` / `applyProviderConfigurationTransfer()`；导入只改这三项，本机原有温度与提示词保持不变，Key 为空则不覆盖已有凭据。剪贴板是系统共享区域，UI 明确提示用完覆盖。
 
 ## 后台下载更新包与确认安装
 
