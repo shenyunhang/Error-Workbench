@@ -198,7 +198,7 @@ error-workbench/
     └── release-android.yml         # tag v*：签名 APK → Gitee Release
 ```
 
-代码同时托管在 Gitee 与 GitHub，`origin` 配了两个 pushurl，一次 `git push` 同步两边。构建在 GitHub Actions，分发在 Gitee Release，理由见 6.5。
+代码只托管在 GitHub，`origin` 指向 GitHub，Gitee 仓库里不放源码（`main` 只有一份指回 GitHub 的说明 README，tag 也只留托着 Release 的那一个）。构建在 GitHub Actions，分发在 Gitee Release，理由见 6.5。
 
 iPad 阶段没有对应的流水线文件：iOS 构建必须在 macOS + Xcode 上进行，详见 6.6。
 
