@@ -89,10 +89,24 @@ describe('首页录入主行', () => {
     expect(applicationStyles.capturePhotoAccessory.flexDirection).toBe('row');
   });
 
-  test('拍照、选照片、手动录入三个入口分别接到对应回调', () => {
-    expect(homeSource).toContain("onCapture('camera', captureScope)");
-    expect(homeSource).toContain("onCapture('library', captureScope)");
-    expect(homeSource).toContain("onManualCapture('camera', captureScope)");
+  test('拍照、选照片、手动录入三个入口都打开录入页并预选对应方式', () => {
+    expect(homeSource).toContain("onOpenCapture('camera')");
+    expect(homeSource).toContain("onOpenCapture('library')");
+    expect(homeSource).toContain("onOpenCapture('manual')");
+  });
+
+  test('识别范围与识别进度已搬到录入页，首页不再出现', () => {
+    for (const fragment of [
+      '识别范围',
+      'captureScope',
+      '<ProgressBar',
+      'isCapturing',
+      'capturePhase',
+      '取消识别',
+      'readCaptureTimeoutSeconds',
+    ]) {
+      expect(homeSource).not.toContain(fragment);
+    }
   });
 
   test('整个快捷录入区与快速入库都已移除，不留 UI 入口与编排分支', () => {

@@ -6,6 +6,7 @@
  * 写死的目标页。栈退空后先回首页 tab，再按一次才允许退出。
  */
 import type { CaptureCandidateBatch } from '../feature/capture/capturePipeline';
+import type { CaptureEntryMethod } from './captureEntry';
 import {
   DIMENSION_SUMMARY_TABS,
   TAB_DEFINITIONS,
@@ -23,6 +24,7 @@ export interface ImageViewerTarget {
 export type NavigationRoute =
   | { kind: 'synchronization' }
   | { kind: 'dimensions' }
+  | { kind: 'capture'; method: CaptureEntryMethod }
   | { kind: 'capture-review'; batch: CaptureCandidateBatch }
   | { kind: 'problem-detail'; problemIdentifier: string }
   | {
@@ -51,6 +53,7 @@ export const EXIT_CONFIRMATION_MESSAGE = '再按一次返回键退出';
 
 /** 这些页面会盖住底部导航与摘要条；抽屉只是覆盖层，不影响底下的布局。 */
 const OVERLAY_ROUTE_KINDS: readonly NavigationRoute['kind'][] = [
+  'capture',
   'capture-review',
   'problem-detail',
   'ai-chat',
@@ -67,6 +70,14 @@ export function topRoute(state: NavigationState): NavigationRoute | null {
 
 export function hasVisibleOverlay(state: NavigationState): boolean {
   return state.stack.some(route => OVERLAY_ROUTE_KINDS.includes(route.kind));
+}
+
+/**
+ * 全局提示条默认被覆盖层盖住；录入页例外，打开相机失败、识别失败等提示
+ * 要在用户还停留在录入页时就看到。
+ */
+export function shouldShowGlobalMessage(state: NavigationState): boolean {
+  return !hasVisibleOverlay(state) || topRoute(state)?.kind === 'capture';
 }
 
 export function isDimensionDrawerOpen(state: NavigationState): boolean {
@@ -155,6 +166,8 @@ function describeRouteLabel(route: NavigationRoute): string {
       return '题目详情';
     case 'ai-chat':
       return '讲解对话';
+    case 'capture':
+      return '录入错题';
     case 'capture-review':
       return '录入校对';
     case 'dimensions':

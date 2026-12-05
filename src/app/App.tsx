@@ -35,6 +35,7 @@ import { MessageText, usePalette } from './components';
 import { RADIUS, SPACING } from './styles';
 import AiChatScreen from './screens/AiChatScreen';
 import CaptureReviewScreen from './screens/CaptureReviewScreen';
+import CaptureScreen from './screens/CaptureScreen';
 import DimensionManagementScreen from './screens/DimensionManagementScreen';
 import HomeScreen from './screens/HomeScreen';
 import ImageViewerScreen from './screens/ImageViewerScreen';
@@ -48,6 +49,7 @@ import ReviewScreen from './screens/ReviewScreen';
 import SettingsScreen from './screens/SettingsScreen';
 import SynchronizationScreen from './screens/SynchronizationScreen';
 import { TAB_DEFINITIONS } from './navigationStructure';
+import type { CaptureEntryMethod, CapturePhase } from './captureEntry';
 import {
   EXIT_CONFIRMATION_MESSAGE,
   EXIT_CONFIRMATION_WINDOW_MS,
@@ -60,8 +62,10 @@ import {
   resolveBackAction,
   resolveHighlightedTab,
   shouldShowDimensionSummary,
+  shouldShowGlobalMessage,
   switchToTab,
   topRoute,
+  type BackAction,
   type ImageViewerTarget,
   type NavigationState,
 } from './navigationStack';
@@ -83,9 +87,7 @@ export default function WorkbenchApp() {
   const [isCapturing, setIsCapturing] = useState(false);
   const [captureElapsedSeconds, setCaptureElapsedSeconds] = useState(0);
   const [canCancelCapture, setCanCancelCapture] = useState(false);
-  const [capturePhase, setCapturePhase] = useState<
-    'idle' | 'camera' | 'cloud'
-  >('idle');
+  const [capturePhase, setCapturePhase] = useState<CapturePhase>('idle');
   const captureControllerRef = useRef<AbortController | null>(null);
   const navigationRef = useRef(navigation);
   const lastExitPressAtRef = useRef(0);
@@ -197,14 +199,26 @@ export default function WorkbenchApp() {
     return () => clearInterval(timer);
   }, [isCapturing]);
 
+  /** 离开录入页等于放弃这次识别：中止云端请求，不写入任何题目。 */
+  const abortCaptureWhenLeaving = useCallback((action: BackAction) => {
+    if (
+      action.kind === 'pop' &&
+      action.closed.kind === 'capture' &&
+      captureControllerRef.current !== null
+    ) {
+      captureControllerRef.current.abort();
+    }
+  }, []);
+
   /** 系统返回键与 App 内返回按钮共用：逐层弹栈，根页不在这里退出。 */
   const goBack = useCallback(() => {
     lastExitPressAtRef.current = 0;
+    abortCaptureWhenLeaving(resolveBackAction(navigationRef.current));
     setNavigation(current => {
       const action = resolveBackAction(current);
       return action.kind === 'exit-prompt' ? current : action.next;
     });
-  }, []);
+  }, [abortCaptureWhenLeaving]);
 
   // 全项目唯一的返回键订阅。抽屉不再自己注册，避免两个订阅者抢事件。
   useEffect(() => {
@@ -221,6 +235,7 @@ export default function WorkbenchApp() {
         const action = resolveBackAction(navigationRef.current);
         if (action.kind !== 'exit-prompt') {
           lastExitPressAtRef.current = 0;
+          abortCaptureWhenLeaving(action);
           setNavigation(action.next);
           setMessage(current =>
             current === EXIT_CONFIRMATION_MESSAGE ? null : current,
@@ -253,7 +268,7 @@ export default function WorkbenchApp() {
         exitMessageTimerRef.current = null;
       }
     };
-  }, []);
+  }, [abortCaptureWhenLeaving]);
 
   const handleCancelCapture = useCallback(() => {
     const controller = captureControllerRef.current;
@@ -264,43 +279,52 @@ export default function WorkbenchApp() {
     setMessage('正在取消识别…');
   }, []);
 
+  /** 校对页叠在录入页之上：从校对页返回会回到录入页，可以直接重拍。 */
   const openCaptureReview = useCallback((batch: CaptureCandidateBatch) => {
     setNavigation(current =>
-      openRoute(current, { kind: 'capture-review', batch }),
+      topRoute(current)?.kind === 'capture'
+        ? openRoute(current, { kind: 'capture-review', batch })
+        : current,
     );
+  }, []);
+
+  const handleOpenCapture = useCallback((method: CaptureEntryMethod) => {
+    setNavigation(current => openRoute(current, { kind: 'capture', method }));
+    setMessage(null);
   }, []);
 
   const handleCapture = useCallback(
     async (source: CaptureSource, scope: CaptureScope) => {
       setIsCapturing(true);
       setCapturePhase('camera');
+      setMessage(null);
       const controller = new AbortController();
       captureControllerRef.current = controller;
       setCanCancelCapture(true);
       try {
         // 配置检查放在打开相机之前：没配置时不再让用户白拍一张。
         const cloudStatus = await inspectCloudConfiguration();
+        if (controller.signal.aborted) {
+          return;
+        }
         if (!cloudStatus.isReady) {
+          // 录入页已经用警告条说明会退回手动录入，这里不再弹提示。
           setCanCancelCapture(false);
-          setMessage('正在打开相机…将进入手动录入（照片会保留）');
           const batch = await captureManualProblemCandidates(
             source,
             scope,
             dimensions.captureAssignment,
           );
           openCaptureReview(batch);
-          setMessage(null);
           return;
         }
         setCapturePhase('cloud');
-        setMessage('正在调用云端模型分割并识别题目…');
         const batch = await captureProblemCandidates(source, undefined, {
           scope,
           signal: controller.signal,
           assignment: dimensions.captureAssignment,
         });
         openCaptureReview(batch);
-        setMessage(null);
       } catch (error) {
         setMessage(error instanceof Error ? error.message : '录入失败');
       } finally {
@@ -317,7 +341,7 @@ export default function WorkbenchApp() {
     async (source: CaptureSource, scope: CaptureScope) => {
       setIsCapturing(true);
       setCapturePhase('camera');
-      setMessage('正在打开相机…手动录入不会调用云端模型');
+      setMessage(null);
       try {
         const batch = await captureManualProblemCandidates(
           source,
@@ -325,7 +349,6 @@ export default function WorkbenchApp() {
           dimensions.captureAssignment,
         );
         openCaptureReview(batch);
-        setMessage(null);
       } catch (error) {
         setMessage(error instanceof Error ? error.message : '录入失败');
       } finally {
@@ -335,6 +358,23 @@ export default function WorkbenchApp() {
     },
     [dimensions.captureAssignment, openCaptureReview],
   );
+
+  const handleStartCapture = useCallback(
+    (method: CaptureEntryMethod, scope: CaptureScope) => {
+      if (method === 'manual') {
+        handleManualCapture('camera', scope);
+        return;
+      }
+      handleCapture(method, scope);
+    },
+    [handleCapture, handleManualCapture],
+  );
+
+  /** 录入页里「去设置云端模型」：先放弃进行中的识别，再切到设置页。 */
+  const handleOpenSettingsFromCapture = useCallback(() => {
+    captureControllerRef.current?.abort();
+    setNavigation(current => switchToTab(current, 'settings'));
+  }, []);
 
   const handleOpenAiChat = useCallback(
     (problemIdentifier: string, conversationIdentifier: string | null) => {
@@ -421,6 +461,23 @@ export default function WorkbenchApp() {
             backLabel={backLabel}
             onBack={goBack}
             onMessage={setMessage}
+          />
+        );
+      }
+      if (route.kind === 'capture') {
+        return (
+          <CaptureScreen
+            isDarkMode={isDarkMode}
+            initialMethod={route.method}
+            backLabel={backLabel}
+            onBack={goBack}
+            isCapturing={isCapturing}
+            captureElapsedSeconds={captureElapsedSeconds}
+            capturePhase={capturePhase}
+            canCancelCapture={canCancelCapture}
+            onCancelCapture={handleCancelCapture}
+            onStart={handleStartCapture}
+            onOpenSettings={handleOpenSettingsFromCapture}
           />
         );
       }
@@ -554,14 +611,8 @@ export default function WorkbenchApp() {
         return (
           <HomeScreen
             isDarkMode={isDarkMode}
-            isCapturing={isCapturing}
-            captureElapsedSeconds={captureElapsedSeconds}
-            capturePhase={capturePhase}
-            canCancelCapture={canCancelCapture}
-            onCancelCapture={handleCancelCapture}
             refreshVersion={refreshVersion}
-            onCapture={handleCapture}
-            onManualCapture={handleManualCapture}
+            onOpenCapture={handleOpenCapture}
             onMessage={setMessage}
           />
         );
@@ -581,7 +632,7 @@ export default function WorkbenchApp() {
           {initializationError}
         </MessageText>
       ) : null}
-      {message !== null && !isOverlayVisible ? (
+      {message !== null && shouldShowGlobalMessage(navigation) ? (
         <TouchableOpacity
           style={{
             marginHorizontal: SPACING.large,

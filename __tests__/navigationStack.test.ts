@@ -15,6 +15,7 @@ import {
   resolveBackAction,
   resolveHighlightedTab,
   shouldShowDimensionSummary,
+  shouldShowGlobalMessage,
   switchToTab,
   topRoute,
   type NavigationState,
@@ -57,6 +58,7 @@ const captureReviewRoute: NavigationRoute = {
     studentId: null,
   } as unknown as CaptureCandidateBatch,
 };
+const captureRoute: NavigationRoute = { kind: 'capture', method: 'camera' };
 
 const imageViewerRoute: NavigationRoute = {
   kind: 'image-viewer',
@@ -126,12 +128,29 @@ describe('逐层回退到真实来处', () => {
     expect(pressBack(state)).toEqual(atTab('library'));
   });
 
-  test('校对页是覆盖层，取消录入回到首页', () => {
-    const state = openRoute(atTab('home'), captureReviewRoute);
-    expect(hasVisibleOverlay(state)).toBe(true);
-    expect(shouldShowDimensionSummary(state)).toBe(false);
-    expect(describeBackTargetLabel(state)).toBe('返回首页');
+  test('首页 → 录入页 → 校对页：取消校对回录入页，再返回回首页', () => {
+    const capturePage = openRoute(atTab('home'), captureRoute);
+    expect(hasVisibleOverlay(capturePage)).toBe(true);
+    expect(shouldShowDimensionSummary(capturePage)).toBe(false);
+    expect(describeBackTargetLabel(capturePage)).toBe('返回首页');
+
+    let state = openRoute(capturePage, captureReviewRoute);
+    expect(describeBackTargetLabel(state)).toBe('返回录入错题');
+    state = pressBack(state);
+    expect(topRoute(state)).toEqual(captureRoute);
     expect(pressBack(state)).toEqual(atTab('home'));
+  });
+
+  test('全局提示条在录入页可见，在其它覆盖层与校对页仍隐藏', () => {
+    expect(shouldShowGlobalMessage(atTab('home'))).toBe(true);
+    const capturePage = openRoute(atTab('home'), captureRoute);
+    expect(shouldShowGlobalMessage(capturePage)).toBe(true);
+    expect(
+      shouldShowGlobalMessage(openRoute(capturePage, captureReviewRoute)),
+    ).toBe(false);
+    expect(
+      shouldShowGlobalMessage(openRoute(atTab('library'), detailRoute)),
+    ).toBe(false);
   });
 
   test('题目详情与 AI 对话都会盖住底部导航', () => {
@@ -205,8 +224,11 @@ describe('二级页与底部高亮', () => {
     expect(switchToTab(state, 'review')).toEqual(atTab('review'));
   });
 
-  test('录入提交后直接落到错题库，栈被清空', () => {
-    const state = openRoute(atTab('home'), captureReviewRoute);
+  test('录入提交后直接落到错题库，录入页与校对页一起出栈', () => {
+    const state = openRoute(
+      openRoute(atTab('home'), captureRoute),
+      captureReviewRoute,
+    );
     expect(switchToTab(state, 'library')).toEqual(atTab('library'));
   });
 });
@@ -217,6 +239,7 @@ describe('返回裁决不会误退出', () => {
       { kind: 'synchronization' },
       { kind: 'dimensions' },
       { kind: 'dimension-drawer' },
+      captureRoute,
       captureReviewRoute,
       detailRoute,
       chatRoute,
