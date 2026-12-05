@@ -1,11 +1,11 @@
 import type { AutomaticUpdateViewState } from './useAutomaticUpdate';
 
-/** 更新状态文案只属于设置页的「Gitee 自更新」区块，其它 tab 不重复展示。 */
+/** 更新状态文案只属于设置页的「GitHub 自更新」区块，其它 tab 不重复展示。 */
 export function describeAutomaticUpdatePhase(
   automaticUpdate: AutomaticUpdateViewState,
 ): string {
   if (automaticUpdate.phase === 'checking') {
-    return '正在检查 Gitee 最新版本…';
+    return '正在检查 GitHub 最新版本…';
   }
   if (automaticUpdate.phase === 'downloading') {
     return automaticUpdate.progressPercent === null

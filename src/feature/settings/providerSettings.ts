@@ -13,10 +13,9 @@ import {
 } from './providerConfigTransfer';
 
 export const DEFAULT_PROVIDER_IDENTIFIER = 'default-cloud-provider';
-/** Gitee 上的账号是 shenyunhang01，与原 GitHub 账号 shenyunhang 不同名。 */
-export const DEFAULT_GITEE_OWNER = 'shenyunhang01';
-/** 用规范大小写可避免 API 请求走 301 重定向。 */
-export const DEFAULT_GITEE_REPOSITORY = 'Error-Workbench';
+export const DEFAULT_GITHUB_OWNER = 'shenyunhang';
+/** 仓库已改名为 Error-Workbench；用规范大小写可避免 API 请求走 301 重定向。 */
+export const DEFAULT_GITHUB_REPOSITORY = 'Error-Workbench';
 
 export interface ProviderSettingsInput {
   baseUrl: string;
@@ -105,22 +104,17 @@ export async function applyProviderConfigurationTransfer(
   return transfer;
 }
 
-/*
- * 设置键从 github_repository_* 改成了 gitee_repository_*，不做数据迁移是故意的：
- * 旧键里存的是 GitHub 账号 shenyunhang，迁到 Gitee 后这个 owner 根本不存在，
- * 迁过来只会让自更新一直 404。换新键相当于让已安装的旧版本回落到 Gitee 默认值。
- */
 export function saveRepositorySettings(owner: string, repository: string): void {
-  setSetting('gitee_repository_owner', owner.trim());
-  setSetting('gitee_repository_name', repository.trim());
+  setSetting('github_repository_owner', owner.trim());
+  setSetting('github_repository_name', repository.trim());
 }
 
 export function readRepositorySettings(): { owner: string; repository: string } {
   return {
     owner:
-      getSetting('gitee_repository_owner') ?? DEFAULT_GITEE_OWNER,
+      getSetting('github_repository_owner') ?? DEFAULT_GITHUB_OWNER,
     repository:
-      getSetting('gitee_repository_name') ?? DEFAULT_GITEE_REPOSITORY,
+      getSetting('github_repository_name') ?? DEFAULT_GITHUB_REPOSITORY,
   };
 }
 

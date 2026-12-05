@@ -1,21 +1,3 @@
-# 发版流水线：构建在 GitHub，分发在 Gitee。
-#
-# 为什么是这种组合：
-#   - 分发必须在 Gitee。GitHub Release 的下载会 302 到
-#     release-assets.githubusercontent.com，该域名在国内被阻断，App 内自更新
-#     （走 Android DownloadManager，不经任何代理）下载必然失败。api.github.com
-#     相对可达，所以表现是「能检查到新版本，但下不下来」。
-#   - 构建留在 GitHub。GitHub Actions 对公开仓库免费且成熟，Gitee Go 的免费额度
-#     有限（单仓库 200 分钟 + 账号每月 500 分钟），将来 iPad 链路还需要 macOS
-#     runner，而 Gitee Go 没有 macOS 构建资源。
-#
-# 这里只负责准备环境，真正的步骤都在 scripts/ 下，保证换 CI 平台时逻辑不用重写。
-#
-# 需要在仓库 Settings → Secrets and variables → Actions 配置：
-#   GITEE_ACCESS_TOKEN  Gitee 私人令牌，需 projects 权限，用于建 Release 与传附件
-# 可选，四个一起配才生效，否则退回仓库内的 debug.keystore：
-#   ERROR_WORKBENCH_KEYSTORE_BASE64 / _KEYSTORE_PASSWORD / _KEY_ALIAS / _KEY_PASSWORD
-#   注意 v0.8.5 及之前的线上包都是 debug.keystore 签的，中途换密钥老用户无法覆盖安装。
 name: release-android
 
 on:
@@ -23,7 +5,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: read
+  contents: write
 
 # 同一个 tag 被强推重建时会触发多个 run；它们会抢着覆盖同一 Release 的
 # APK / .sha256 / version.json，后结束的 run 可能留下互相不匹配的三件套。
@@ -36,38 +18,106 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      # fetch-depth: 0 有两个用处：versionCode 取提交数要完整历史；
-      # scripts/ci-build-release.sh 还要靠 tag 推断版本名。
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
-
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '17'
+      - run: npm ci
 
-      # 补 SDK 组件、配签名、assembleRelease、产出三件资产，全在这一个脚本里。
-      # 脚本开头的 Node 自举会检测到 runner 已有 Node 22 而直接跳过。
+      # RN 0.88.1 的 libs.versions.toml 固定 compileSdk=37 / build-tools=37.0.0 /
+      # ndkVersion=27.1.12297006；API 37 平台目前在 SDK 预览通道，包名是 android-37.0。
+      # Nitro Modules、op-sqlite、quick-crypto 都有 C++ 代码，NDK 必须就位。
+      # react-native-image-picker 在自身 build.gradle 里硬编码 compileSdkVersion 35，
+      # 不读根项目 ext，因此还必须显式装 platforms;android-35，否则 AGP 会在
+      # 解析 :react-native-image-picker:compileReleaseJavaWithJavac 依赖时失败。
+      # 其余库通过 safeExtGet / getExtOrDefault 读取根项目 ext 的 compileSdkVersion=37。
+      - name: Ensure Android SDK packages
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$ANDROID_HOME/tools/bin/sdkmanager"
+          fi
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            "$SDKMANAGER" --channel=3 --install \
+              "platforms;android-37.0" \
+              "platforms;android-35" \
+              "build-tools;37.0.0" \
+              "ndk;27.1.12297006" > /dev/null || true
+          else
+            echo "未找到 sdkmanager，交给 Android Gradle Plugin 自动下载缺失组件"
+          fi
+          ls -1 "$ANDROID_HOME/platforms" || true
+
+      # 首个版本允许在没有 release keystore Secrets 的情况下出包：
+      # 退化到仓库内的 debug keystore，签名在后续版本间保持一致。
+      # 配置好 4 个 Secrets 后会自动切换为正式 release keystore。
+      - name: Configure release signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ERROR_WORKBENCH_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ERROR_WORKBENCH_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ERROR_WORKBENCH_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ERROR_WORKBENCH_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/release.keystore
+            {
+              echo "ERROR_WORKBENCH_KEYSTORE_FILE=release.keystore"
+              echo "ERROR_WORKBENCH_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD"
+              echo "ERROR_WORKBENCH_KEY_ALIAS=$KEY_ALIAS"
+              echo "ERROR_WORKBENCH_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "使用正式 release keystore 签名"
+          else
+            echo "ERROR_WORKBENCH_KEYSTORE_FILE=" >> "$GITHUB_ENV"
+            echo "::warning::未提供完整的 release keystore Secrets，本次使用仓库内 debug keystore 签名。该密钥公开，仅供首个版本引导；正式分发前请配置 ERROR_WORKBENCH_KEYSTORE_BASE64 / ERROR_WORKBENCH_KEYSTORE_PASSWORD / ERROR_WORKBENCH_KEY_ALIAS / ERROR_WORKBENCH_KEY_PASSWORD。"
+          fi
+
+      - name: Compute monotonically increasing version code
+        run: |
+          echo "ERROR_WORKBENCH_VERSION_CODE=$(git rev-list --count HEAD)" >> "$GITHUB_ENV"
+          echo "ERROR_WORKBENCH_VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+
       - name: Build signed release APK
+        working-directory: android
         env:
-          ERROR_WORKBENCH_KEYSTORE_BASE64: ${{ secrets.ERROR_WORKBENCH_KEYSTORE_BASE64 }}
-          ERROR_WORKBENCH_KEYSTORE_PASSWORD: ${{ secrets.ERROR_WORKBENCH_KEYSTORE_PASSWORD }}
-          ERROR_WORKBENCH_KEY_ALIAS: ${{ secrets.ERROR_WORKBENCH_KEY_ALIAS }}
-          ERROR_WORKBENCH_KEY_PASSWORD: ${{ secrets.ERROR_WORKBENCH_KEY_PASSWORD }}
-        run: bash scripts/ci-build-release.sh
+          ERROR_WORKBENCH_KEYSTORE_FILE: ${{ env.ERROR_WORKBENCH_KEYSTORE_FILE }}
+          ERROR_WORKBENCH_KEYSTORE_PASSWORD: ${{ env.ERROR_WORKBENCH_KEYSTORE_PASSWORD }}
+          ERROR_WORKBENCH_KEY_ALIAS: ${{ env.ERROR_WORKBENCH_KEY_ALIAS }}
+          ERROR_WORKBENCH_KEY_PASSWORD: ${{ env.ERROR_WORKBENCH_KEY_PASSWORD }}
+          ERROR_WORKBENCH_VERSION_CODE: ${{ env.ERROR_WORKBENCH_VERSION_CODE }}
+          ERROR_WORKBENCH_VERSION_NAME: ${{ env.ERROR_WORKBENCH_VERSION_NAME }}
+        run: bash ./gradlew assembleRelease --no-daemon --stacktrace
 
-      # APK 必须小于 Gitee 的单附件上限，否则上传会被拒。放在上传前拦一道，
-      # 失败时能立刻看出是体积问题，而不是去猜 API 报错。
-      - name: Check asset size against Gitee limit
-        run: bash scripts/check-release-asset-size.sh
-
-      - name: Publish to Gitee Release
+      - name: Prepare release assets
         env:
-          GITEE_ACCESS_TOKEN: ${{ secrets.GITEE_ACCESS_TOKEN }}
-        run: python3 scripts/publish_gitee_release.py "${GITHUB_REF_NAME}"
+          ERROR_WORKBENCH_VERSION_CODE: ${{ env.ERROR_WORKBENCH_VERSION_CODE }}
+          ERROR_WORKBENCH_VERSION_NAME: ${{ env.ERROR_WORKBENCH_VERSION_NAME }}
+        run: |
+          SOURCE_APK=android/app/build/outputs/apk/release/app-release.apk
+          APK_NAME="error-workbench-${ERROR_WORKBENCH_VERSION_NAME}.apk"
+          cp "$SOURCE_APK" "$APK_NAME"
+          sha256sum "$APK_NAME" > "${APK_NAME}.sha256"
+          SHA256=$(cut -d ' ' -f 1 < "${APK_NAME}.sha256")
+          printf '{"versionCode":%s,"versionName":"%s","apkFileName":"%s","sha256":"%s"}\n' \
+            "$ERROR_WORKBENCH_VERSION_CODE" \
+            "$ERROR_WORKBENCH_VERSION_NAME" \
+            "$APK_NAME" \
+            "$SHA256" > version.json
+          cat version.json
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            error-workbench-*.apk
+            error-workbench-*.apk.sha256
+            version.json

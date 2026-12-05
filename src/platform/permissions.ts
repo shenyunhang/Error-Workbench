@@ -108,7 +108,7 @@ async function readInstallPermission(): Promise<PermissionDescriptor> {
     return buildDescriptor(
       'installUnknownSources',
       '安装未知来源应用',
-      '从 Gitee 下载新版 APK 后唤起系统安装器',
+      '从 GitHub 下载新版 APK 后唤起系统安装器',
       'not-applicable',
       '仅 Android 需要。iPad 通过 TestFlight 分发。',
     );
@@ -122,7 +122,7 @@ async function readInstallPermission(): Promise<PermissionDescriptor> {
   return buildDescriptor(
     'installUnknownSources',
     '安装未知来源应用',
-    '从 Gitee 下载新版 APK 后唤起系统安装器',
+    '从 GitHub 下载新版 APK 后唤起系统安装器',
     granted ? 'enabled' : 'action-needed',
     granted
       ? '已允许本应用安装更新包。系统安装弹窗仍需你亲自确认，Android 不允许静默安装。'
@@ -185,7 +185,7 @@ export async function readPermissionReport(): Promise<PermissionReport> {
       buildDescriptor(
         'installUnknownSources',
         '安装未知来源应用',
-        '从 Gitee 下载新版 APK 后唤起系统安装器',
+        '从 GitHub 下载新版 APK 后唤起系统安装器',
         'action-needed',
         `权限状态读取失败：${error instanceof Error ? error.message : '未知原因'}。可到系统设置里检查。`,
       ),
@@ -210,7 +210,7 @@ export async function readPermissionReport(): Promise<PermissionReport> {
     buildDescriptor(
       'networkAndWifi',
       '网络与 WiFi 状态',
-      '检查 Gitee 更新、判断仅 WiFi 下载、局域网服务发现',
+      '检查 GitHub 更新、判断仅 WiFi 下载、局域网服务发现',
       'system-managed',
       'INTERNET / ACCESS_NETWORK_STATE / ACCESS_WIFI_STATE / CHANGE_WIFI_MULTICAST_STATE 都是普通权限，安装时自动授予，无需手动开启。',
     ),

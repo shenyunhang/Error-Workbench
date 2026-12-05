@@ -1,6 +1,6 @@
 # 错题工作台
 
-基于 React Native 的 AI 错题工作台。首期交付 Android：拍照录入后由云端多模态模型结构化，题干、答案、解析与复习排程存本地 SQLite；同一 WiFi 下两台设备配对一次后在前台自动保持同步；Android 从 Gitee Releases 自更新，iPad 后续通过 TestFlight 分发。
+基于 React Native 的 AI 错题工作台。首期交付 Android：拍照录入后由云端多模态模型结构化，题干、答案、解析与复习排程存本地 SQLite；同一 WiFi 下两台设备配对一次后在前台自动保持同步；Android 从 GitHub Releases 自更新，iPad 后续通过 TestFlight 分发。
 
 架构、数据模型、同步协议、更新链路、实现偏差与约束见 [docs/architecture-design.md](docs/architecture-design.md)。
 
@@ -25,34 +25,7 @@ npm test -- --runInBand
 npm run android
 ```
 
-**构建在 GitHub，分发在 Gitee。**
-
-- <https://github.com/shenyunhang/Error-Workbench> — 源码与构建，唯一的代码仓库
-- <https://gitee.com/shenyunhang01/Error-Workbench> — 只承载 Release 附件，不放源码
-
-分发必须在 Gitee：GitHub Release 的下载会 302 到 `release-assets.githubusercontent.com`，该域名在国内被阻断，而 App 内自更新走 Android `DownloadManager`，不经任何代理，下载必然失败。`api.github.com` 相对可达，所以症状是「能检查到新版本，但下不下来」。公共反代（`gh-proxy` 一类）会限流或关停，自动更新静默失效后极难排查，不作为依赖。
-
-构建留在 GitHub：Actions 对公开仓库免费且成熟，将来 iPad 链路还要 macOS runner，这里现成就有。
-
-Gitee 那边只承载 Release，不放源码——源码的唯一出处是 GitHub，两边各有一份只会多一份维护。
-
-发版流水线只负责准备环境，三个步骤各对应一支脚本：
-
-| 脚本 | 职责 |
-| --- | --- |
-| `ci-build-release.sh` | 补 SDK 组件、配签名、`assembleRelease`、产出三件资产 |
-| `check-release-asset-size.sh` | 上传前按 Gitee 的 100MB 上限拦截超大资产 |
-| `publish_gitee_release.py` | 调 Gitee 开放 API 建 Release 并上传附件 |
-
-`version.json` 排在最后上传：客户端是先找它、再按其中的 `apkFileName` 找 APK，它等价于「这个 Release 已就绪」的标志位，而几十 MB 的 APK 跨境传输要好几分钟。
-
-**APK 只构建 `arm64-v8a`。** v0.8.5 的包有 114.3 MiB，其中 `lib/` 下的 native 库占 105.7 MiB（x86_64 29.7、x86 28.3、arm64-v8a 28.2、armeabi-v7a 19.5），非 lib 的 dex、assets、资源加起来只有 7.9 MiB —— Hermes、op-sqlite、Nitro Modules、quick-crypto 各带一套 C++ 库，有几个 ABI 就乘几遍。而 Gitee 的单个附件上限是 100MB，那个包传不上去。砍到只剩 arm64-v8a 后约 36 MiB，同时满足上限并显著改善国内下载体验。代价是 32 位设备装不上；真有设备装不了就改回 `arm64-v8a,armeabi-v7a`（约 56 MiB，仍在限制内）。Gitee 另有仓库总附件 1GB 的限制，按 36 MiB 算约能存 26 个版本，之后需要清理旧 Release 的附件。
-
-签名沿用仓库内公开的 `android/app/debug.keystore`：线上 v0.8.5 的签名证书 `fac61745…` 与它完全一致，说明历史上所有发布包都用的这把密钥。在 GitHub 仓库的 Secrets 里配齐 `ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD` 四项后会切换为正式 release keystore，但**换密钥后已安装的旧版本无法覆盖升级，必须卸载重装且本地数据会丢失**。发布还需要一个带 `projects` 权限的 Gitee 私人令牌，配成 Secret `GITEE_ACCESS_TOKEN`。
-
-App 内检查 `https://gitee.com/api/v5/repos/{owner}/{repo}/releases/latest`，用 ETag 条件请求控制频率（Gitee 匿名调用同样是每小时 60 次），下载后校验哈希并唤起系统安装器。Gitee 会把源码压缩包自动塞进 `assets`，所以客户端按文件名精确匹配 `version.json` 与 APK，不做模糊匹配。
-
-本地无法在 Windows 上出包：AGP 为 prefab 生成的 `prefab_command.bat` 用的是裸 LF 换行，cmd 的 `^` 续行符因此失效（`--enable-native-access` 会被截成 `able-native-access`）；就算改成 CRLF，脚本里以 UTF-8 写入的中文仓库路径还会被 cmd 按 GBK 读成乱码。出包一律走 GitHub Actions，或在 Linux 上直接执行 `scripts/ci-build-release.sh`。
+`.github/workflows/verify.yml` 在推送与 PR 时跑类型检查、lint 和测试。`release-android.yml` 在 tag `v*` 时构建签名 APK，并把 APK、`version.json` 与 SHA-256 校验文件附到 GitHub Release。4 个 Secrets（`ERROR_WORKBENCH_KEYSTORE_BASE64`、`ERROR_WORKBENCH_KEYSTORE_PASSWORD`、`ERROR_WORKBENCH_KEY_ALIAS`、`ERROR_WORKBENCH_KEY_PASSWORD`）齐备时使用正式 release keystore；未配置时退化到仓库内公开的 `debug.keystore`，同一签名在后续未配置 Secrets 的构建间保持一致，因此覆盖升级仍然成立。**首个版本是在未配置 Secrets 的状态下用该公开密钥签名的**；之后若切换为正式 keystore，已安装的旧版本无法覆盖升级，必须卸载重装且本地数据会丢失。App 内检查 `/releases/latest`，用 ETag 条件请求控制频率，下载后校验哈希并唤起系统安装器。
 
 ## 首期功能
 
@@ -122,7 +95,7 @@ App 内检查 `https://gitee.com/api/v5/repos/{owner}/{repo}/releases/latest`，
 
 ## 后台下载更新包与确认安装
 
-自动检查的触发点不变：冷启动、回到前台、前台每 5 分钟轮询，是否真的请求 Gitee 由 12 小时节流决定。检查到新版且 `shouldDownloadAutomatically()` 放行后，下载交给 Android 系统 `DownloadManager`，而不是留在 App 进程里：`UpdateDownloadManagerModule.kt` 提供 `enqueue` / `query` / `remove`，用 `setDestinationInExternalFilesDir(context, "update", "<apk>")` 把包写到与 `RNFS.ExternalDirectoryPath/update` 和 `FileProvider` 一致的位置。目录必须放在 `dirType` 参数、`subPath` 只能传文件名：系统内部用 `Uri.withAppendedPath` 拼接整个 `subPath`，含 `/` 会被编码成 `%2F` 而不会形成子目录。`wifiOnly` 时 `setAllowedNetworkTypes(NETWORK_WIFI)`，切到蜂窝网络由系统自动暂停。下载由系统进程承担，App 里没有前台服务，也不需要 `FOREGROUND_SERVICE` 或 `POST_NOTIFICATIONS` 授权；进度与完成通知由系统下载器显示。
+自动检查的触发点不变：冷启动、回到前台、前台每 5 分钟轮询，是否真的请求 GitHub 由 12 小时节流决定。检查到新版且 `shouldDownloadAutomatically()` 放行后，下载交给 Android 系统 `DownloadManager`，而不是留在 App 进程里：`UpdateDownloadManagerModule.kt` 提供 `enqueue` / `query` / `remove`，用 `setDestinationInExternalFilesDir(context, "update", "<apk>")` 把包写到与 `RNFS.ExternalDirectoryPath/update` 和 `FileProvider` 一致的位置。目录必须放在 `dirType` 参数、`subPath` 只能传文件名：系统内部用 `Uri.withAppendedPath` 拼接整个 `subPath`，含 `/` 会被编码成 `%2F` 而不会形成子目录。`wifiOnly` 时 `setAllowedNetworkTypes(NETWORK_WIFI)`，切到蜂窝网络由系统自动暂停。下载由系统进程承担，App 里没有前台服务，也不需要 `FOREGROUND_SERVICE` 或 `POST_NOTIFICATIONS` 授权；进度与完成通知由系统下载器显示。
 
 挂起任务记在 `local_background_update_download`（`local_` 前缀不参与局域网同步）：下载 id、Release 信息、目标相对路径、`wifiOnly` 与入队时间。解析时严格校验字段类型、下载 id 与路径前缀，坏 JSON 或含路径穿越的状态一律丢弃。冷启动和回前台时 `useAutomaticUpdate` 先读这个状态再走常规检查：同一版本直接附着既有下载不重复入队，换了版本就取消旧任务重新入队，失败最多重新入队两次；单次前台轮询最多等 1 小时，超时返回「后台下载中」但保留挂起状态，下次回前台继续。
 
@@ -160,7 +133,7 @@ App 内检查 `https://gitee.com/api/v5/repos/{owner}/{repo}/releases/latest`，
 
 界面令牌集中在 `src/app/theme.ts`（主色 `#6C4CF1`、浅底 `#F1ECFF`；图形填充色成功 `#10B981`、警示 `#EF5350`、暖橙 `#F59E0B`、信息 `#3B82F6`；浅底上的语义文字色是加深版 `#0A7353` / `#C93B3B` / `#A1600A` / `#2159C7`，间距 4/8/12/16/20/28，圆角 8/12/16/20/pill，卡片与浮层两级阴影），`src/app/styles.ts` 保留原有 `applicationStyles` 属性名并 re-export 令牌，`src/app/components.tsx` 提供品牌 Logo、页头、统计卡、语义 pill、提示条、进度条、空状态与快捷入口等组件。
 
-首页为品牌头 + 「录入错题」按钮 + 四格统计 + 统计与导出，不再重复展示权限、云端配置、版本更新与本机信息，也不再有独立的统计 tab。录入只有一个整宽的「＋ 录入错题」按钮，打开 `CaptureScreen`（录入错题页）；拍照识别 / 相册识别 / 手动录入三种方式、识别范围与识别进度都在那一页，原来的「拍照录入 + ▧ 选照片 + 手动录入」三个入口已合并；原来的快捷录入区（从相册、手动录入、快速入库、其它录入方式）整块删除；`captureAndStoreAllProblems()` 作为底层不经校对直接入库的能力仍保留，但当前界面不再提供入口。首页上半部只保留一套四格指标（累计错题、今日待练、已掌握、今日复习），下半部 `HomeStatisticsSections` 用一行紧凑总览（累计作答 · 答对 · 正确率 · 涉及题目）+ 语义色 pill 与进度条展示知识点、难度、学科、学生与最近 14 天的正确率，薄弱点总结与 Markdown 导出也一起平铺在首页，避免再放第二套四格卡。首页 / 错题库 / 复习三个主 tab 顶部共用 `DimensionSummaryBar` 顶栏（圆形菜单按钮，大字当前学生，小字当前学科与同步状态，整行点击打开侧滑抽屉），不再在这些页面放置可点选的学生 / 学科 chip，录入校对、题目详情、同步、档案管理等 overlay 页连顶栏也不显示；设置页的「学科与学生」入口或侧滑抽屉「＋ 新增科目」进入 `DimensionManagementScreen`，从设置页进入时底部仍高亮「设置」，返回目标按来处生成。底部导航四项（首页 / 错题库 / 复习 / 设置），局域网同步入口收进设置页；设置页承载明文 API Key、剪贴板配置交换、Gitee 自更新与权限中心（只列「已开启 / 需要开启」）。`docs/ui-preview.html` 是十五屏静态预览（首页录入入口、错题库、首页 · 统计与导出、校对、学科与学生档案、设置与更新、局域网同步、学科与学生抽屉、档案图标与配色、更新包待确认、复习三档、组卷打印、原图查看与空白题图、每日提醒与去手写设置、录入错题）与色板，直接用浏览器打开即可查看，不需要编译 App。页面位置由 `src/app/navigationStack.ts` 的一条路由栈统一管理，Android 返回键与页内返回按钮共用 `goBack()`，逐层回到真实来处；返回按钮文案按来处生成（从复习 tab 进题目详情显示「返回复习」），局域网同步页也补上了返回按钮。栈退空后非首页 tab 先回首页，已在首页时两秒内再按一次返回键才退出，并提示「再按一次返回键退出」。
+首页为品牌头 + 「录入错题」按钮 + 四格统计 + 统计与导出，不再重复展示权限、云端配置、版本更新与本机信息，也不再有独立的统计 tab。录入只有一个整宽的「＋ 录入错题」按钮，打开 `CaptureScreen`（录入错题页）；拍照识别 / 相册识别 / 手动录入三种方式、识别范围与识别进度都在那一页，原来的「拍照录入 + ▧ 选照片 + 手动录入」三个入口已合并；原来的快捷录入区（从相册、手动录入、快速入库、其它录入方式）整块删除；`captureAndStoreAllProblems()` 作为底层不经校对直接入库的能力仍保留，但当前界面不再提供入口。首页上半部只保留一套四格指标（累计错题、今日待练、已掌握、今日复习），下半部 `HomeStatisticsSections` 用一行紧凑总览（累计作答 · 答对 · 正确率 · 涉及题目）+ 语义色 pill 与进度条展示知识点、难度、学科、学生与最近 14 天的正确率，薄弱点总结与 Markdown 导出也一起平铺在首页，避免再放第二套四格卡。首页 / 错题库 / 复习三个主 tab 顶部共用 `DimensionSummaryBar` 顶栏（圆形菜单按钮，大字当前学生，小字当前学科与同步状态，整行点击打开侧滑抽屉），不再在这些页面放置可点选的学生 / 学科 chip，录入校对、题目详情、同步、档案管理等 overlay 页连顶栏也不显示；设置页的「学科与学生」入口或侧滑抽屉「＋ 新增科目」进入 `DimensionManagementScreen`，从设置页进入时底部仍高亮「设置」，返回目标按来处生成。底部导航四项（首页 / 错题库 / 复习 / 设置），局域网同步入口收进设置页；设置页承载明文 API Key、剪贴板配置交换、GitHub 自更新与权限中心（只列「已开启 / 需要开启」）。`docs/ui-preview.html` 是十五屏静态预览（首页录入入口、错题库、首页 · 统计与导出、校对、学科与学生档案、设置与更新、局域网同步、学科与学生抽屉、档案图标与配色、更新包待确认、复习三档、组卷打印、原图查看与空白题图、每日提醒与去手写设置、录入错题）与色板，直接用浏览器打开即可查看，不需要编译 App。页面位置由 `src/app/navigationStack.ts` 的一条路由栈统一管理，Android 返回键与页内返回按钮共用 `goBack()`，逐层回到真实来处；返回按钮文案按来处生成（从复习 tab 进题目详情显示「返回复习」），局域网同步页也补上了返回按钮。栈退空后非首页 tab 先回首页，已在首页时两秒内再按一次返回键才退出，并提示「再按一次返回键退出」。
 
 Android 15+ 强制 edge-to-edge，内容默认画到状态栏下面。根布局用 `react-native-safe-area-context` 的 `SafeAreaProvider` + `SafeAreaView` 处理上下左右 inset（顶部避开状态栏、底部避开系统手势条），`StatusBar` 的图标配色跟随系统深浅色；诊断页不依赖这个原生组件，用 `react-native` 自带的 `StatusBar.currentHeight` 做纯 JS 顶部留白。`react-native` 内置的 `SafeAreaView` 在 Android 上只是普通 `View`，不能替代。
 
@@ -275,7 +248,7 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 - 附件走加密 JSON 的 base64 通道，单次同步最多补齐 200 个附件。同步前快照只存记录、不存附件（附件按 SHA-256 存储，回滚不会删文件），快照文件在应用私有目录 `synchronization-snapshots/`，卸载 App 会一起清掉；需要长期保留请从设置页导出备份。
 - 手动 IP 连接只接受 IPv4；对端必须停留在同步页让临时服务保持运行，路由器开启 AP 隔离时手动连接同样不通。
 - Android 不允许静默安装：下载完成后必须先在设置页点「立即安装」，之后才会校验并唤起系统安装器，系统弹窗里仍需再确认一次；回前台不会自动安装。更新包须与已装版本使用同一签名；首个版本由仓库内公开的 `debug.keystore` 签名，后续若切换正式 keystore 会导致旧版本无法覆盖升级、必须卸载重装且本地数据丢失。
-- 后台下载覆盖的是「已经发现的新版」这一阶段，App 完全没打开时不会主动检查 Gitee；检查仍依赖冷启动 / 回前台 / 前台轮询。系统下载器会在通知栏显示进度，若用户在系统下载管理里手动删掉任务，下次回前台会提示「下载记录已丢失」并重新入队。仅 WiFi 时若一直不连 WiFi，下载会保持暂停，不会改走蜂窝流量。极少数情况下把包搬到安装路径失败，App 会跳过 `remove()`、直接校验系统下载器原路径下的包再进入待确认，通知栏可能因此留下一条已完成的下载记录。
+- 后台下载覆盖的是「已经发现的新版」这一阶段，App 完全没打开时不会主动检查 GitHub；检查仍依赖冷启动 / 回前台 / 前台轮询。系统下载器会在通知栏显示进度，若用户在系统下载管理里手动删掉任务，下次回前台会提示「下载记录已丢失」并重新入队。仅 WiFi 时若一直不连 WiFi，下载会保持暂停，不会改走蜂窝流量。极少数情况下把包搬到安装路径失败，App 会跳过 `remove()`、直接校验系统下载器原路径下的包再进入待确认，通知栏可能因此留下一条已完成的下载记录。
 - 发版 tag 必须打在 main 的最新提交上；品牌形状改动后先跑 `python scripts/generate_brand_assets.py` 重新生成全部图标，再提交、打 tag。`versionCode` 取 tag 所在提交的 `git rev-list --count HEAD`，`/releases/latest` 只认非 draft / 非 prerelease 的 Release，发布途中查询可能读到旧结果，等资产上传完成再验。
 - Android 15+ / `targetSdk 36` 强制 edge-to-edge，`android:statusBarColor` 与 `setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留状态栏空间；状态栏区域背景由根容器绘制，图标颜色由 `StatusBar barStyle` 设置。安全区失效时表现为品牌头被状态栏图标压住，回归约束见 `__tests__/safeAreaLayout.test.ts`。
 - 返回键依赖 RN 的 `BackHandler`：`AndroidManifest.xml` 未启用 `android:enableOnBackInvokedCallback`，系统返回因此走 `onBackPressed` → `hardwareBackPress` 事件；若后续 targetSdk 升级后系统强制 predictive back，需另行适配 `OnBackInvokedCallback`，否则返回键可能重新变回直接退出。真机手势返回与首页二次退出的观感仍待复核。
