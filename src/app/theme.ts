@@ -32,6 +32,13 @@ export const SPACING = {
   section: 28,
 } as const;
 
+/**
+ * 底部导航栏的固定高度（dp，不含系统手势条安全区）。
+ * 定值而不是让 flex 撑：栏里只有一行图标加一行文字，撑开只会让栏随系统字体
+ * 放大变高，把滚动页最后一块内容顶到屏幕外。滚动内容的下边缘内边距直接复用它。
+ */
+export const BOTTOM_TAB_BAR_HEIGHT = 64;
+
 export const RADIUS = {
   small: 8,
   medium: 12,

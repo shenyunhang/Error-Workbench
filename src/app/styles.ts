@@ -1,5 +1,6 @@
 import { StyleSheet } from 'react-native';
 import {
+  BOTTOM_TAB_BAR_HEIGHT,
   BRAND_COLORS,
   CARD_SHADOW,
   FLOATING_SHADOW,
@@ -26,7 +27,9 @@ export const applicationStyles = StyleSheet.create({
   content: {
     paddingHorizontal: SPACING.large,
     paddingTop: SPACING.medium,
-    paddingBottom: 48,
+    // 底部导航栏浮在滚动内容之上：内边距必须不小于栏高，
+    // 否则滚到底时最后一块内容会永远压在栏下面（按钮点不到）。
+    paddingBottom: BOTTOM_TAB_BAR_HEIGHT + SPACING.large,
     gap: SPACING.medium,
   },
   title: {
@@ -231,6 +234,7 @@ export const applicationStyles = StyleSheet.create({
 
   // 底部导航
   tabBar: {
+    height: BOTTOM_TAB_BAR_HEIGHT,
     flexDirection: 'row',
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: SPACING.small,

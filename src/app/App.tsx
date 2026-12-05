@@ -707,6 +707,7 @@ export default function WorkbenchApp() {
                     },
                   ]}>
                   <Text
+                    allowFontScaling={false}
                     style={[
                       applicationStyles.tabIcon,
                       {
@@ -718,6 +719,7 @@ export default function WorkbenchApp() {
                   </Text>
                 </View>
                 <Text
+                  allowFontScaling={false}
                   style={[
                     applicationStyles.tabLabel,
                     {
