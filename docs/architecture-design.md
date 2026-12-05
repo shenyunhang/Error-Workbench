@@ -451,6 +451,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **安全区与状态栏**：Android 15+ / `targetSdk 36` 强制 edge-to-edge，内容默认绘制到状态栏与系统导航栏下面，`android:statusBarColor`、`setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留空间。`Root.tsx` 在 `StartupErrorBoundary` 内放 `SafeAreaProvider`（`initialMetrics={initialWindowMetrics}`、`style=applicationStyles.container`），`App.tsx` 根容器换成 `react-native-safe-area-context` 的 `SafeAreaView` 并显式 `edges={['top','right','bottom','left']}`；`RNCSafeAreaView` 从 `WindowInsets` 施加 padding，顶部让品牌头避开状态栏、底部让四项导航避开系统手势条。`StatusBar barStyle` 按 `useColorScheme()` 在 `light-content` / `dark-content` 间切换，状态栏区域的背景由根容器 `palette.background` 填充。`react-native` 内置 `SafeAreaView` 只在 iOS 生效，Android 上是普通 `View`。`FatalErrorScreen` 不经过 Provider、不 import 第三方原生模块，用 `StatusBar.currentHeight`（Android）做纯 JS 顶部留白，保证原生组件异常时诊断页仍可读。`__tests__/safeAreaLayout.test.ts` 锁住这些边界。
 
+**底部导航栏与滚动内容的下沿**：四项导航栏是布局里的固定一行（不在滚动内容之上浮动），所以滚动页滚到底时，最后一块内容紧贴栏的上沿，不需要额外避让。v0.8.5 之前栏高由 flex 撑开、没有定值，`applicationStyles.content` 又把 `paddingBottom` 写死成 48：系统字体放大时栏里的图标与标签行高跟着涨，实测栏高 183dp（1080x2400、density 420、AS2.2 默认字号的模拟器上），而 48 的底部内边距仍按原尺寸留白，导致每张滚动页的最后一块永远滚不到栏上方——设置页「保存模型配置」「复制配置到剪贴板」「从剪贴板导入配置」三个按钮完全点不到（dump 里按钮 y 从 2351 开始，而导航栏从 2154 起）。修法是给栏一个固定高度 `BOTTOM_TAB_BAR_HEIGHT = 64`（`src/app/theme.ts`），栏内图标与标签显式 `allowFontScaling={false}`（栏里只有一行图标加一行四字标签，不缩放不影响可达性），`content` 的 `paddingBottom` 改为 `BOTTOM_TAB_BAR_HEIGHT + SPACING.large`；两者从同一常量派生，改栏高不会漏改内边距。`__tests__/bottomTabBarLayout.test.ts` 静态断言这三条。
+
 ### 6.13 学科与学生划分（schema 4 / 5）
 
 **产品口径**：「学生」是多档案 + 当前学生全局切换，不是仅作标签；首页、错题库、复习、首页统计区与 Markdown 导出默认按当前学生隔离，可切到「全部学生」或「未分配学生」。「学科」复用既有 `subject` 档案表而非自由文本，`problem.subject_id` 指向档案 id。两个维度正交，可同时使用。
