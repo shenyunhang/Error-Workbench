@@ -29,8 +29,8 @@ import {
   Banner,
   Card,
   ChoiceChip,
+  CircularPageHeader,
   MessageText,
-  PageHeader,
   Pill,
   SectionTitle,
   TextField,
@@ -222,10 +222,11 @@ export default function PrintComposerScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <ActionButton label={backLabel} onPress={onBack} tone="secondary" />
-      <PageHeader
+      <CircularPageHeader
         title="组卷打印"
         subtitle={`已选 ${details.length} 题 · 生成 A4 练习卷或错题本`}
+        backLabel={backLabel}
+        onBack={onBack}
         isDarkMode={isDarkMode}
       />
 

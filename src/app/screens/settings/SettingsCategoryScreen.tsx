@@ -1,10 +1,6 @@
 import React from 'react';
 import { ScrollView } from 'react-native';
-import {
-  ActionButton,
-  PageHeader,
-  usePalette,
-} from '../../components';
+import { CircularPageHeader, usePalette } from '../../components';
 import { applicationStyles } from '../../styles';
 import {
   SETTINGS_ENTRIES,
@@ -75,15 +71,11 @@ export default function SettingsCategoryScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <ActionButton
-        label={backLabel}
-        onPress={onBack}
-        tone="secondary"
-        isDarkMode={isDarkMode}
-      />
-      <PageHeader
+      <CircularPageHeader
         title={definition?.title ?? '设置'}
         subtitle={definition?.description}
+        backLabel={backLabel}
+        onBack={onBack}
         isDarkMode={isDarkMode}
       />
       {renderContent()}

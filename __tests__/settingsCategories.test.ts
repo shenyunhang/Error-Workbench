@@ -89,8 +89,9 @@ describe('每个分类都有自己的二级页', () => {
   });
 
   test('二级页外壳统一放返回按钮与页头，App 按分类渲染它', () => {
-    expect(shellSource).toContain('label={backLabel}');
-    expect(shellSource).toContain('onPress={onBack}');
+    expect(shellSource).toContain('<CircularPageHeader');
+    expect(shellSource).toContain('backLabel={backLabel}');
+    expect(shellSource).toContain('onBack={onBack}');
     expect(shellSource).toContain('title={definition?.title');
     expect(applicationSource).toContain("route.kind === 'settings-category'");
     expect(applicationSource).toContain('category={route.category}');

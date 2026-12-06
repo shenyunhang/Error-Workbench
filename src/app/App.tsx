@@ -498,6 +498,8 @@ export default function WorkbenchApp() {
           <CaptureReviewScreen
             isDarkMode={isDarkMode}
             batch={route.batch}
+            backLabel={backLabel}
+            onBack={goBack}
             onCancel={goBack}
             onCommitted={handleCaptureCommitted}
           />

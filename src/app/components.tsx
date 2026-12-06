@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import {
   applicationStyles,
+  BRAND_COLORS,
   RADIUS,
   resolvePalette,
   SPACING,
@@ -331,6 +332,8 @@ interface CircularBackButtonProps {
   label: string;
   onPress: () => void;
   isDarkMode?: boolean;
+  /** 固定深色底的页面用白色圆底深箭头；默认跟随主题。 */
+  tone?: 'surface' | 'light';
 }
 
 /**
@@ -341,17 +344,30 @@ export function CircularBackButton({
   label,
   onPress,
   isDarkMode,
+  tone = 'surface',
 }: CircularBackButtonProps) {
   const systemIsDarkMode = useColorScheme() === 'dark';
   const palette = usePalette(isDarkMode ?? systemIsDarkMode);
+  const appearance =
+    tone === 'light'
+      ? {
+          backgroundColor: BRAND_COLORS.white,
+          borderColor: BRAND_COLORS.white,
+          arrowColor: BRAND_COLORS.ink,
+        }
+      : {
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          arrowColor: palette.text,
+        };
   const { scale, handlePressIn, handlePressOut } = usePressScale();
   return (
     <AnimatedTouchableOpacity
       style={[
         applicationStyles.circularBackButton,
         {
-          backgroundColor: palette.surface,
-          borderColor: palette.border,
+          backgroundColor: appearance.backgroundColor,
+          borderColor: appearance.borderColor,
           transform: [{ scale }],
         },
       ]}
@@ -361,10 +377,62 @@ export function CircularBackButton({
       activeOpacity={0.82}
       accessibilityRole="button"
       accessibilityLabel={label}>
-      <Text style={[applicationStyles.circularBackArrow, { color: palette.text }]}>
+      <Text
+        style={[
+          applicationStyles.circularBackArrow,
+          { color: appearance.arrowColor },
+        ]}>
         ‹
       </Text>
     </AnimatedTouchableOpacity>
+  );
+}
+
+interface CircularPageHeaderProps {
+  title: string;
+  /** 真实来处，传给圆形按钮作无障碍标签。 */
+  backLabel: string;
+  onBack: () => void;
+  subtitle?: string;
+  isDarkMode?: boolean;
+}
+
+/** 二级页统一页头：左上角圆形返回箭头 + 同排居中标题 + 可选居中副标题。 */
+export function CircularPageHeader({
+  title,
+  backLabel,
+  onBack,
+  subtitle,
+  isDarkMode,
+}: CircularPageHeaderProps) {
+  const systemIsDarkMode = useColorScheme() === 'dark';
+  const palette = usePalette(isDarkMode ?? systemIsDarkMode);
+  return (
+    <View style={applicationStyles.circularHeaderGroup}>
+      <View style={applicationStyles.circularHeaderRow}>
+        <CircularBackButton
+          label={backLabel}
+          onPress={onBack}
+          isDarkMode={isDarkMode}
+        />
+        <Text
+          style={[applicationStyles.circularHeaderTitle, { color: palette.text }]}
+          numberOfLines={1}>
+          {title}
+        </Text>
+        <View style={applicationStyles.circularHeaderSpacer} />
+      </View>
+      {subtitle !== undefined ? (
+        <Text
+          style={[
+            applicationStyles.subtitle,
+            applicationStyles.circularHeaderSubtitle,
+            { color: palette.mutedText },
+          ]}>
+          {subtitle}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 

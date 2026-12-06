@@ -12,8 +12,8 @@ import {
 import {
   ActionButton,
   Card,
+  CircularPageHeader,
   MessageText,
-  PageHeader,
   SectionTitle,
   StatusLine,
   TextField,
@@ -257,13 +257,12 @@ export default function SynchronizationScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <ActionButton
-        label={backLabel}
-        onPress={onBack}
-        tone="secondary"
+      <CircularPageHeader
+        title="局域网同步"
+        backLabel={backLabel}
+        onBack={onBack}
         isDarkMode={isDarkMode}
       />
-      <PageHeader title="局域网同步" isDarkMode={isDarkMode} />
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
         首次在同一 WiFi 下输入一次六位配对码，之后两台设备只要都在前台就会自动保持同步。大模型配置（含 API Key 明文）随数据一起同步；App 进入后台会暂停，回到前台自动恢复，不占用后台常驻服务。数据不经过任何服务器。
       </Text>

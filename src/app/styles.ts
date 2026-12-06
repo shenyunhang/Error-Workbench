@@ -371,7 +371,6 @@ export const applicationStyles = StyleSheet.create({
     paddingHorizontal: SPACING.medium,
     paddingVertical: SPACING.small,
   },
-  imageViewerToolbarButton: { paddingVertical: 6, paddingRight: SPACING.small },
   imageViewerToolbarText: { color: '#F8FAFC', fontSize: FONT_SIZE.body, fontWeight: '600' },
   imageViewerTitle: {
     flex: 1,
@@ -380,7 +379,7 @@ export const applicationStyles = StyleSheet.create({
     textAlign: 'center',
   },
   imageViewerScale: {
-    minWidth: 48,
+    minWidth: 44,
     color: '#94A3B8',
     fontSize: FONT_SIZE.note,
     textAlign: 'right',

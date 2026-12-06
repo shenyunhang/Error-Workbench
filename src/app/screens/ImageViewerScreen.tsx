@@ -27,6 +27,7 @@ import {
   type ZoomTransform,
 } from '../../feature/image_viewer/zoomGeometry';
 import type { ImageViewerTarget } from '../navigationStack';
+import { CircularBackButton } from '../components';
 import { applicationStyles } from '../styles';
 
 interface ImageViewerScreenProps {
@@ -246,12 +247,11 @@ export default function ImageViewerScreen({
     <View style={applicationStyles.imageViewerRoot}>
       <StatusBar barStyle="light-content" />
       <View style={applicationStyles.imageViewerToolbar}>
-        <TouchableOpacity
+        <CircularBackButton
+          label={backLabel}
           onPress={onBack}
-          accessibilityRole="button"
-          style={applicationStyles.imageViewerToolbarButton}>
-          <Text style={applicationStyles.imageViewerToolbarText}>{`‹ ${backLabel}`}</Text>
-        </TouchableOpacity>
+          tone="light"
+        />
         <Text style={applicationStyles.imageViewerTitle} numberOfLines={1}>
           {target.title}
         </Text>

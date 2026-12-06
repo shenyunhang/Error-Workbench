@@ -22,9 +22,9 @@ import {
 import {
   ActionButton,
   Card,
+  CircularPageHeader,
   CompactButton,
   MessageText,
-  PageHeader,
   SectionTitle,
   StatusLine,
   TextField,
@@ -237,10 +237,11 @@ export default function AiChatScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <ActionButton label={backLabel} onPress={onBack} tone="secondary" />
-      <PageHeader
+      <CircularPageHeader
         title="AI 讲解对话"
         subtitle="流式讲解 · 会话可中断恢复"
+        backLabel={backLabel}
+        onBack={onBack}
         isDarkMode={isDarkMode}
       />
       <Card isDarkMode={isDarkMode}>

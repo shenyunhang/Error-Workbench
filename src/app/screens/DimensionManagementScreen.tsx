@@ -24,9 +24,9 @@ import {
   Banner,
   Card,
   ChoiceChip,
+  CircularPageHeader,
   CompactButton,
   EmptyState,
-  PageHeader,
   SectionTitle,
   StatusLine,
   TextField,
@@ -497,15 +497,11 @@ export default function DimensionManagementScreen({
         { backgroundColor: palette.background },
       ]}
       contentContainerStyle={applicationStyles.content}>
-      <ActionButton
-        label={backLabel}
-        onPress={onBack}
-        tone="secondary"
-        isDarkMode={isDarkMode}
-      />
-      <PageHeader
+      <CircularPageHeader
         title="档案划分"
         subtitle="学生档案 · 学科档案"
+        backLabel={backLabel}
+        onBack={onBack}
         isDarkMode={isDarkMode}
       />
 

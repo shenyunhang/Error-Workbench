@@ -312,8 +312,9 @@ describe('返回键接线只有一个订阅者', () => {
       dimensionsSource,
       synchronizationSource,
     ]) {
-      expect(source).toContain('backLabel');
-      expect(source).toContain('onPress={onBack}');
+      expect(source).toContain('<CircularPageHeader');
+      expect(source).toContain('backLabel={backLabel}');
+      expect(source).toContain('onBack={onBack}');
     }
     expect(detailSource).not.toContain('label="返回错题库"');
     expect(chatSource).not.toContain('label="返回题目详情"');
@@ -325,11 +326,14 @@ describe('返回键接线只有一个订阅者', () => {
     expect(navigationSource).not.toContain("| 'dimensions'");
   });
 
-  test('静态预览的同步屏补了返回入口，页脚写明按来处生成', () => {
+  test('静态预览的同步屏用圆形返回箭头，页脚写明文案作无障碍标签', () => {
     const previewSource = readSource('docs/ui-preview.html');
-    expect(previewSource).toContain('返回按钮文案由导航栈按来处生成');
+    expect(previewSource).toContain('文案由导航栈按来处生成、只作无障碍标签');
     const synchronizationSection =
       previewSource.split('07 / 局域网同步')[1] ?? '';
-    expect(synchronizationSection.slice(0, 1200)).toContain('返回设置');
+    expect(synchronizationSection.slice(0, 1200)).toContain('circular-back');
+    expect(synchronizationSection.slice(0, 1200)).toContain(
+      'circular-title">局域网同步',
+    );
   });
 });

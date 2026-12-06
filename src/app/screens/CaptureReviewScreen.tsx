@@ -45,9 +45,9 @@ import {
   ActionButton,
   Card,
   ChoiceChip,
+  CircularPageHeader,
   CompactButton,
   MessageText,
-  PageHeader,
   SectionTitle,
   TextField,
   usePalette,
@@ -57,6 +57,9 @@ import { applicationStyles } from '../styles';
 interface CaptureReviewScreenProps {
   isDarkMode: boolean;
   batch: CaptureCandidateBatch;
+  /** 由导航栈按真实来处生成。 */
+  backLabel: string;
+  onBack: () => void;
   onCancel: () => void;
   onCommitted: (problemCount: number) => void;
 }
@@ -80,6 +83,8 @@ function buildBox(start: Point, end: Point): NormalizedBoundingBox {
 export default function CaptureReviewScreen({
   isDarkMode,
   batch,
+  backLabel,
+  onBack,
   onCancel,
   onCommitted,
 }: CaptureReviewScreenProps) {
@@ -412,9 +417,11 @@ export default function CaptureReviewScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <PageHeader
+      <CircularPageHeader
         title={batch.mode === 'manual' ? '手动录入校对' : '识别结果校对'}
         subtitle="逐题确认题干、答案与题界后再入库"
+        backLabel={backLabel}
+        onBack={onBack}
         isDarkMode={isDarkMode}
       />
       {batch.notice !== null ? (

@@ -28,9 +28,9 @@ import { cloudClient } from '../../feature/artificial_intelligence/cloudClient';
 import {
   ActionButton,
   Card,
+  CircularPageHeader,
   CompactButton,
   MessageText,
-  PageHeader,
   Pill,
   ProgressBar,
   SectionTitle,
@@ -404,8 +404,12 @@ export default function ProblemDetailScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <ActionButton label={backLabel} onPress={onBack} tone="secondary" />
-      <PageHeader title="题目详情" isDarkMode={isDarkMode} />
+      <CircularPageHeader
+        title="题目详情"
+        backLabel={backLabel}
+        onBack={onBack}
+        isDarkMode={isDarkMode}
+      />
 
       {detail === null || fields === null ? (
         <MessageText isDarkMode={isDarkMode}>题目不存在或已删除</MessageText>
