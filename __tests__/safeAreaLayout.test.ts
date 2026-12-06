@@ -12,6 +12,7 @@ function readSource(relativePath: string): string {
 const applicationSource = readSource('src/app/App.tsx');
 const rootSource = readSource('src/app/Root.tsx');
 const fatalErrorSource = readSource('src/app/FatalErrorScreen.tsx');
+const drawerSource = readSource('src/app/DimensionDrawer.tsx');
 const packageManifest = JSON.parse(readSource('package.json')) as {
   dependencies?: Record<string, string>;
 };
@@ -64,5 +65,34 @@ describe('Android edge-to-edge 安全区布局', () => {
     expect(fatalErrorSource).toContain('StatusBar.currentHeight');
     expect(fatalErrorSource).toContain('paddingTop: STATUS_BAR_TOP_INSET');
     expect(fatalErrorSource).not.toContain('react-native-safe-area-context');
+  });
+
+  /**
+   * 根容器的安全区是 padding，而绝对定位元素按父级的 padding box 定位，
+   * `top: 0` 会盖住那块留白。抽屉是全工程唯一的全屏绝对定位覆盖层，
+   * 必须自己把 inset 加回来，否则标题会顶到状态栏的时间上。
+   */
+  test('侧滑抽屉自己补回安全区，不靠根容器的 padding', () => {
+    expect(drawerSource).toContain(
+      "import { useSafeAreaInsets } from 'react-native-safe-area-context';",
+    );
+    expect(drawerSource).toContain('useSafeAreaInsets()');
+    expect(drawerSource).toContain(
+      'paddingTop: SPACING.large + safeAreaInsets.top',
+    );
+    expect(drawerSource).toContain(
+      'paddingBottom: SPACING.medium + safeAreaInsets.bottom',
+    );
+    expect(drawerSource).toContain(
+      'paddingLeft: SPACING.large + safeAreaInsets.left',
+    );
+  });
+
+  test('抽屉面板不再用会被 paddingLeft 覆盖的 paddingHorizontal', () => {
+    const panelStyle = drawerSource.match(
+      /position: 'absolute',[\s\S]*?FLOATING_SHADOW/,
+    );
+    expect(panelStyle).not.toBeNull();
+    expect(panelStyle?.[0]).not.toContain('paddingHorizontal');
   });
 });

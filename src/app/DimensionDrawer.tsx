@@ -6,8 +6,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { countProblems } from '../data/database/repository';
-import {
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { countProblems } from '../data/database/repository';import {
   describeDrawerProblemCount,
   describeDrawerSynchronization,
   type DrawerSynchronizationTone,
@@ -203,6 +203,12 @@ export function DimensionDrawer({
   } = useDimensions();
 
   const [problemCount, setProblemCount] = useState(0);
+  /**
+   * 抽屉是绝对定位的覆盖层，而外层 SafeAreaView 的安全区是用 padding 实现的；
+   * 绝对定位元素按父级的 padding box 定位，`top: 0` 会盖住那块留白，内容直接
+   * 顶到状态栏的时间上。所以这里自己把 inset 加回来。
+   */
+  const safeAreaInsets = useSafeAreaInsets();
   const synchronization = describeDrawerSynchronization(
     hasPairedPeers,
     lastSyncedAt,
@@ -239,9 +245,12 @@ export function DimensionDrawer({
           left: 0,
           width: '80%',
           backgroundColor: DRAWER_COLORS.background,
-          paddingHorizontal: SPACING.large,
-          paddingTop: SPACING.large,
-          paddingBottom: SPACING.medium,
+          // 面板背景仍铺满整条边，只把内容推进安全区，这样状态栏下方不会露出
+          // 一道背景色断层。左侧 inset 针对刘海横屏，底部针对手势条。
+          paddingLeft: SPACING.large + safeAreaInsets.left,
+          paddingRight: SPACING.large,
+          paddingTop: SPACING.large + safeAreaInsets.top,
+          paddingBottom: SPACING.medium + safeAreaInsets.bottom,
           ...FLOATING_SHADOW,
         }}>
         <View
