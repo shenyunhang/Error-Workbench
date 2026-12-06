@@ -444,7 +444,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **题界精度后处理**：`capture/boundingBoxValidation.ts` 是不含原生依赖的纯逻辑层，`MAXIMUM_REASONABLE_BOX_AREA = 0.06`、`MAXIMUM_BOX_OVERLAP_RATIO = 0.25`。`findSuspiciousBoundingBoxIndexes()` 标出面积超过整页 6% 或与另一框重叠超过较小框 25% 的框；`capturePipeline.ts` 的 `markSuspiciousBoundingBoxes()` 在 `splitCombinedResults()` 之后把它们置为 `boundingBoxIsEstimated`，与自动拆分的估算框共用同一标记。只标记、不改坐标、不丢弃题目，校对页提示「重画题界」在照片上拖一次即可修正，避免用启发式去猜正确框。`__tests__/boundingBoxValidation.test.ts` 锁住阈值、null 框与接入点。
 
-**离线题界评测**：`scripts/evaluate_bounding_boxes.py` 从 `prompts.ts` 读 `PROMPT_VERSION` 与两段提示词、从 `capturePipeline.ts` 读图片参数，复刻 `normalizeCloudBoundingBox()` 与上述可疑框判定，请求体与 `cloudClient.ts` 对齐；把 `samples/` 里的原始照片按同一参数缩放后逐个模型请求，输出题目数、可疑框数、面积中位数与最大值、耗时与 token 用量到 `bounding-box-report.json`。样本与报告由 `.gitignore` 排除，`OPENROUTER_API_KEY` 只从环境变量读。第八版提示词那轮离线评测未覆盖题界精度，`seed2mini` 的跨行框正是由真机截图发现的，因此这一轮补上可比对的口径。
+**离线题界评测**：`scripts/evaluate_bounding_boxes.py` 从 `prompts.ts` 读 `PROMPT_VERSION` 与两段提示词、从 `capturePipeline.ts` 读图片参数，复刻 `normalizeCloudBoundingBox()` 与上述可疑框判定，请求体与 `cloudClient.ts` 对齐；把 `samples/` 里的原始照片按同一参数缩放后逐个模型请求，输出题目数、可疑框数、面积中位数与最大值、耗时与 token 用量到 `bounding-box-report.json`。样本与报告由 `.gitignore` 排除，`OPENROUTER_API_KEY` 只从环境变量读。第八版提示词那轮离线评测未覆盖题界精度，`seed2mini` 的跨行框正是由真机截图发现的，因此这一轮补上可比对的口径。实测结果见 README「题界精度实测」：整页口径下 `qwen4-35b-a3b` 与 `kimi-k3.1-pro` 在三张样本上都给足题数且没有可疑框，`seed-2.0-mini` 的框面积与高度约为前两者两倍，在密集格样本有 6 个可疑框、在倒置样本少给 3 题并有 4 个可疑框；只收错题口径下 `qwen4-35b-a3b` 仍偏保守。可疑框是面积/重叠的启发式阈值，样本没有人工标注真值框，不给 IoU 或像素精度。
 
 **人工重框**：校对页每道候选仍有「重画题界」「清除题界」。点「重画题界」进入 `BoundingBoxDrawMode = { kind: 'redraw', targetIdentifier }`，下一次在照片上拖拽替换该题的 `boundingBox` 并清掉「估算」标记，题干、答案、解析全部保留；不需要删除候选再重新填写。倾斜或翻拍照片里视觉模型定位本身不精确，这一步是必需的兜底，不承诺自动题界等于版面还原。
 
