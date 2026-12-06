@@ -183,7 +183,10 @@ export async function checkLatestRelease(
     return {
       status: 'check-failed',
       reason: 'network-error',
-      message: error instanceof Error ? error.message : '网络请求失败',
+      // 带上环节名：检查更新要连 api.github.com 和 github.com 两个域名，
+      // 其中一个被挡住时两边报的都是「Network request failed」，不写清楚
+      // 是哪一步，拿到这句话也没法判断该查什么。
+      message: `连接 api.github.com 失败：${error instanceof Error ? error.message : '网络请求失败'}`,
     };
   }
 
@@ -246,7 +249,9 @@ export async function checkLatestRelease(
     return {
       status: 'check-failed',
       reason: 'metadata-invalid',
-      message: error instanceof Error ? error.message : '版本元数据解析失败',
+      // 资产走的是 github.com，和 api.github.com 是两条独立的链路：
+      // 实测存在 API 通、资产域名全超时的网络，这一步必须能单独认出来。
+      message: `下载 ${RELEASE_METADATA_ASSET_NAME} 失败：${error instanceof Error ? error.message : '版本元数据解析失败'}`,
     };
   }
 

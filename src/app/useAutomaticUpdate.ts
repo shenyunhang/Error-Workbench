@@ -193,7 +193,11 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
             break;
           case 'check-failed':
             setPhase('failed');
-            setMessage(`自动检查失败：${outcome.message}`);
+            // forced 是用户自己点的「立即检查」，再说成「自动检查」会让人
+            // 以为失败的是后台那一次，和刚点的按钮无关。
+            setMessage(
+              `${forced ? '检查更新失败' : '自动检查失败'}：${outcome.message}`,
+            );
             break;
           case 'skipped':
             setPhase('idle');

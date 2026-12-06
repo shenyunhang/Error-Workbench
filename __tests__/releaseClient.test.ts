@@ -75,6 +75,50 @@ describe('GitHub Releases 版本检查', () => {
     }
   });
 
+  // 实测遇到过 api.github.com 通、github.com 资产域名全超时的网络，
+  // 两步抛的都是 okhttp 的「Network request failed」。消息里不写明环节，
+  // 真机上拿到这句话根本没法判断该查哪一段链路。
+  test('两步请求失败时消息能认出是哪一步：第一步连 api.github.com', async () => {
+    const result = await checkLatestRelease({
+      owner: 'owner',
+      repository: 'error-workbench',
+      currentVersionCode: 10,
+      fetchImplementation: (async () => {
+        throw new Error('Network request failed');
+      }) as unknown as typeof fetch,
+    });
+
+    expect(result.status).toBe('check-failed');
+    if (result.status === 'check-failed') {
+      expect(result.reason).toBe('network-error');
+      expect(result.message).toBe(
+        '连接 api.github.com 失败：Network request failed',
+      );
+    }
+  });
+
+  test('两步请求失败时消息能认出是哪一步：第二步下载 version.json', async () => {
+    const fetchImplementation = jest
+      .fn()
+      .mockResolvedValueOnce(buildResponse(200, RELEASE_PAYLOAD, '"new-etag"'))
+      .mockRejectedValueOnce(new Error('Network request failed'));
+
+    const result = await checkLatestRelease({
+      owner: 'owner',
+      repository: 'error-workbench',
+      currentVersionCode: 10,
+      fetchImplementation: fetchImplementation as unknown as typeof fetch,
+    });
+
+    expect(result.status).toBe('check-failed');
+    if (result.status === 'check-failed') {
+      expect(result.reason).toBe('metadata-invalid');
+      expect(result.message).toBe(
+        `下载 ${RELEASE_METADATA_ASSET_NAME} 失败：Network request failed`,
+      );
+    }
+  });
+
   test('发现更高 versionCode 时返回更新信息', async () => {
     const fetchImplementation = jest
       .fn()
