@@ -329,6 +329,8 @@ error-workbench/
 
 **旧挂起状态的作废**：v0.8.8 及更早写下的 `destinationSubPath` 指向 `.chunk.apk`，那个文件只是整包的一段。新版本读到挂起状态时除了比对版本，还比对目标路径是否等于 `buildDownloadSubPath()`，对不上就当旧任务取消并删文件、重新入队整包；遗留的 `.chunk.apk` / `.part.apk` 不在清理白名单里，冷启动自然清掉。
 
+**挂起下载的作废**：`local_background_update_download` 存在本机，App 升级或用户「跳过此版本」之后不会自动消失。`useAutomaticUpdate` 的 `resume()` 直接拿记录里的 `release` 续下载，不作废就会把一个不比当前版本新的包下完，再弹出一张装不上的降级确认卡。冷启动因此先调 `discardObsoletePendingDownload()`：纯函数 `isPendingDownloadObsolete()` 判断 `versionCode <= 已装版本` 或 `versionCode <= skippedVersionCode`，命中就 `discardPendingBackgroundDownload()` 取消系统任务、清状态、删残包。顺序是「恢复待确认 → 作废挂起下载 → 清理目录 → 必要时 resume」，清理排在最后才好把前两步判定没用的包一起带走。
+
 **下载目录清理**：`update/` 目录只在冷启动时清一次，由 `pruneStaleUpdateDownloads()` 算出保留名单后交给 `pruneStaleUpdateApks()` 执行，保留的只有待确认安装包与在途下载正在写的那个文件，其余 `.apk` 一律删除。采用白名单而不是「删除旧版本」，是因为按版本号猜会把正在下载的包误删。清理点选在冷启动且排在待确认状态恢复之后：恢复过程可能判定记录作废（版本已被跳过、包已损坏），那个包这时才算没用。这条链路是真机实测补上的——前台回退下载 `downloadUpdateInForeground()` 按「一个版本一个文件名」写盘，装完也不删，设备上实测堆到过 494 MiB。
 
 **下载与确认安装**：APK 落到 `getExternalFilesDir(null)/update/`（Android 10+ 无需存储权限，卸载自动清理）；两条下载路径完成后共用 `verifyDownloadedApk()` 只算 SHA-256，返回 `ready-to-install`，绝不安装。`DownloadManager.remove()` 会删除它自己写入的文件且清理异步发生，所以后台下载成功后先经 `relocateApkForInstallation()` 把包搬到 `update/error-workbench-install.apk`（仍在 `FileProvider` 的 `external-files-path` 范围内），再 `remove()` 清系统记录，最后才校验；搬迁失败时跳过 `remove()` 并从原路径校验。已校验的安装包由 `hasVerifiedInstallableUpdateApk()` 复用，避免权限引导或重试重复下载；入队前会清掉目标路径上的残留包。

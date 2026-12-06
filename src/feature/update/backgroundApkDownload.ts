@@ -68,6 +68,17 @@ function pathFromDestinationSubPath(destinationSubPath: string): string {
   return `${RNFS.ExternalDirectoryPath}/${destinationSubPath}`;
 }
 
+/** 取消系统下载任务、清空挂起状态并删掉它落下的文件。 */
+export async function discardPendingBackgroundDownload(
+  pending: PendingBackgroundDownload,
+): Promise<void> {
+  await removeSystemDownload(pending.downloadId);
+  writePendingBackgroundDownload(null);
+  await RNFS.unlink(
+    pathFromDestinationSubPath(pending.destinationSubPath),
+  ).catch(() => undefined);
+}
+
 /**
  * DownloadManager.remove() 会删掉它自己写入的文件，而且文件清理由系统服务异步完成。
  * 因此成功后先把 APK 挪到系统下载器不再管理的安装路径，再移除下载记录。
@@ -132,16 +143,6 @@ export async function downloadUpdateInBackground(
 
   await RNFS.mkdir(UPDATE_DIRECTORY).catch(() => undefined);
 
-  const discardPendingDownload = async (
-    pending: PendingBackgroundDownload,
-  ): Promise<void> => {
-    await removeSystemDownload(pending.downloadId);
-    writePendingBackgroundDownload(null);
-    await RNFS.unlink(
-      pathFromDestinationSubPath(pending.destinationSubPath),
-    ).catch(() => undefined);
-  };
-
   let pending = readPendingBackgroundDownload();
   if (
     pending !== null &&
@@ -150,7 +151,7 @@ export async function downloadUpdateInBackground(
     (!shouldReusePendingDownload(pending, release) ||
       pending.destinationSubPath !== downloadSubPath)
   ) {
-    await discardPendingDownload(pending);
+    await discardPendingBackgroundDownload(pending);
     pending = null;
   }
 
@@ -227,7 +228,7 @@ export async function downloadUpdateInBackground(
   }
   if (outcome.kind === 'failed') {
     // 系统已经把它自己的重试走完了，这里不再另起炉灶，交给下一轮自动检查。
-    await discardPendingDownload(pending);
+    await discardPendingBackgroundDownload(pending);
     return { status: 'download-failed', message: outcome.message };
   }
 

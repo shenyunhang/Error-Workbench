@@ -26,6 +26,7 @@ import {
   checkForApplicationUpdate,
   downloadApplicationUpdate,
   installDownloadedApplicationUpdate,
+  discardObsoletePendingDownload,
   pruneStaleUpdateDownloads,
 } from '../feature/update/updateFlow';
 import {
@@ -308,8 +309,14 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       if (cancelled) {
         return;
       }
-      // 清理放在恢复之后：恢复时可能判定记录作废（版本被跳过、包已损坏），
-      // 那个包这时才算没用，可以一起回收。清理失败不影响后面的检查。
+      // 升级或跳过版本之后，挂起的下载可能已经不比当前版本新了。不作废的话
+      // 下面的 resume 会照着旧记录把它下完，最后弹出一张装不上的降级确认卡。
+      await discardObsoletePendingDownload().catch(() => false);
+      if (cancelled) {
+        return;
+      }
+      // 清理放在这两步之后：恢复与作废都可能判定某个包没用了（版本被跳过、
+      // 包已损坏、记录过期），这时清理才好把它一并带走。清理失败不影响检查。
       await pruneStaleUpdateDownloads().catch(() => 0);
       if (cancelled || restored) {
         return;

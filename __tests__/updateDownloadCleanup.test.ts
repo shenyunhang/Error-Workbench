@@ -7,8 +7,13 @@
  */
 import RNFS from 'react-native-fs';
 import { getSetting } from '../src/data/database/repository';
+import { removeSystemDownload } from '../src/platform/systemDownloadManager';
 import { pruneStaleUpdateApks } from '../src/feature/update/androidUpdater';
-import { pruneStaleUpdateDownloads } from '../src/feature/update/updateFlow';
+import {
+  discardObsoletePendingDownload,
+  isPendingDownloadObsolete,
+  pruneStaleUpdateDownloads,
+} from '../src/feature/update/updateFlow';
 import {
   BACKGROUND_DOWNLOAD_SETTING_KEY,
   serializePendingBackgroundDownload,
@@ -52,7 +57,7 @@ jest.mock('../src/platform/systemDownloadManager', () => ({
   isSystemDownloadManagerAvailable: jest.fn(() => true),
   enqueueSystemDownload: jest.fn(),
   querySystemDownload: jest.fn(),
-  removeSystemDownload: jest.fn(),
+  removeSystemDownload: jest.fn(async () => true),
   getSupportedDeviceAbis: jest.fn(async () => ['arm64-v8a']),
 }));
 
@@ -256,5 +261,83 @@ describe('pruneStaleUpdateDownloads', () => {
       `${UPDATE_DIRECTORY}/error-workbench-0.8.7-arm64-v8a.chunk.apk`,
       `${UPDATE_DIRECTORY}/error-workbench-0.8.7-arm64-v8a.part.apk`,
     ]);
+  });
+});
+
+describe('作废已经没有意义的挂起下载', () => {
+  function storePending(versionCode: number): void {
+    readSetting.mockImplementation(key => {
+      if (key === BACKGROUND_DOWNLOAD_SETTING_KEY) {
+        return serializePendingBackgroundDownload({
+          downloadId: 12,
+          release: { ...RELEASE, versionCode },
+          destinationSubPath: 'update/error-workbench-0.8.7-arm64-v8a.apk',
+          wifiOnly: false,
+          enqueuedAt: 1_000,
+        });
+      }
+      if (key === 'current_version_code') {
+        return '60';
+      }
+      return null;
+    });
+  }
+
+  it('记录指向的版本不比已装版本新时取消任务、清状态、删残包', async () => {
+    // App 升级后挂起状态不会自动消失：继续下完只会弹出一张装不上的降级确认卡。
+    storePending(59);
+
+    await expect(discardObsoletePendingDownload()).resolves.toBe(true);
+    expect(removeSystemDownload).toHaveBeenCalledWith(12);
+    expect(unlinkedPaths()).toEqual([
+      `${UPDATE_DIRECTORY}/error-workbench-0.8.7-arm64-v8a.apk`,
+    ]);
+  });
+
+  it('记录指向更高版本时原样保留，让它继续下', async () => {
+    storePending(61);
+
+    await expect(discardObsoletePendingDownload()).resolves.toBe(false);
+    expect(removeSystemDownload).not.toHaveBeenCalled();
+    expect(unlink).not.toHaveBeenCalled();
+  });
+
+  it('没有挂起记录时什么都不做', async () => {
+    await expect(discardObsoletePendingDownload()).resolves.toBe(false);
+    expect(removeSystemDownload).not.toHaveBeenCalled();
+  });
+});
+
+describe('isPendingDownloadObsolete', () => {
+  it('版本号低于或等于已装版本即作废', () => {
+    for (const releaseVersionCode of [58, 59, 60]) {
+      expect(
+        isPendingDownloadObsolete({
+          releaseVersionCode,
+          installedVersionCode: 60,
+          skippedVersionCode: 0,
+        }),
+      ).toBe(true);
+    }
+  });
+
+  it('用户已经跳过的版本也作废', () => {
+    expect(
+      isPendingDownloadObsolete({
+        releaseVersionCode: 61,
+        installedVersionCode: 60,
+        skippedVersionCode: 61,
+      }),
+    ).toBe(true);
+  });
+
+  it('更高且未被跳过的版本保留', () => {
+    expect(
+      isPendingDownloadObsolete({
+        releaseVersionCode: 61,
+        installedVersionCode: 60,
+        skippedVersionCode: 59,
+      }),
+    ).toBe(false);
   });
 });

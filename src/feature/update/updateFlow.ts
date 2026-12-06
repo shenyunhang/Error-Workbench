@@ -9,6 +9,7 @@ import {
   type UpdateProgress,
 } from './androidUpdater';
 import {
+  discardPendingBackgroundDownload,
   downloadUpdateInBackground,
   readPendingBackgroundDownload,
 } from './backgroundApkDownload';
@@ -77,6 +78,44 @@ export async function installDownloadedApplicationUpdate(
 
 function lastPathSegment(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/**
+ * 挂起的下载还值不值得继续下完。
+ *
+ * 挂起状态存在本机，App 升级或用户跳过版本之后它不会自动消失：恢复时
+ * 照着旧记录接着下，下完只会弹出一张装不上的降级确认卡，白费一次整包流量。
+ */
+export function isPendingDownloadObsolete(params: {
+  releaseVersionCode: number;
+  installedVersionCode: number;
+  skippedVersionCode: number;
+}): boolean {
+  return (
+    params.releaseVersionCode <= params.installedVersionCode ||
+    params.releaseVersionCode <= params.skippedVersionCode
+  );
+}
+
+/**
+ * 冷启动时作废已经没有意义的挂起下载，返回是否作废过。
+ * 排在目录清理之前：那个文件这时才算没用，清理才好把它一并带走。
+ */
+export async function discardObsoletePendingDownload(): Promise<boolean> {
+  const pending = readPendingBackgroundDownload();
+  if (pending === null) {
+    return false;
+  }
+  const obsolete = isPendingDownloadObsolete({
+    releaseVersionCode: pending.release.versionCode,
+    installedVersionCode: Number(getSetting('current_version_code') ?? '1'),
+    skippedVersionCode: readAutomaticUpdatePreferences().skippedVersionCode,
+  });
+  if (!obsolete) {
+    return false;
+  }
+  await discardPendingBackgroundDownload(pending);
+  return true;
 }
 
 /**
