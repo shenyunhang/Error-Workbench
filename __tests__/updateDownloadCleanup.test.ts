@@ -53,7 +53,6 @@ jest.mock('../src/platform/systemDownloadManager', () => ({
   enqueueSystemDownload: jest.fn(),
   querySystemDownload: jest.fn(),
   removeSystemDownload: jest.fn(),
-  appendSystemDownloadChunk: jest.fn(),
   getSupportedDeviceAbis: jest.fn(async () => ['arm64-v8a']),
 }));
 
@@ -205,11 +204,11 @@ describe('pruneStaleUpdateDownloads', () => {
     ]);
   });
 
-  it('保留在途下载的半成品与分片，否则续传进度会被自己删掉', async () => {
+  it('保留在途下载正在写的那个文件，否则会把下到一半的包删掉', async () => {
     const pending: PendingBackgroundDownload = {
       downloadId: 12,
       release: RELEASE,
-      destinationSubPath: 'update/error-workbench-0.8.7-arm64-v8a.chunk.apk',
+      destinationSubPath: 'update/error-workbench-0.8.7-arm64-v8a.apk',
       wifiOnly: false,
       enqueuedAt: 1_000,
     };
@@ -219,8 +218,7 @@ describe('pruneStaleUpdateDownloads', () => {
         : null,
     );
     listDirectory([
-      entry('error-workbench-0.8.7-arm64-v8a.chunk.apk', 2_000),
-      entry('error-workbench-0.8.7-arm64-v8a.part.apk', 30_000_000),
+      entry('error-workbench-0.8.7-arm64-v8a.apk', 20_000_000),
       entry('error-workbench-0.6.2.apk', 1_781_786),
     ]);
 
@@ -229,6 +227,34 @@ describe('pruneStaleUpdateDownloads', () => {
     expect(freedBytes).toBe(1_781_786);
     expect(unlinkedPaths()).toEqual([
       `${UPDATE_DIRECTORY}/error-workbench-0.6.2.apk`,
+    ]);
+  });
+
+  it('v0.8.8 及更早留下的 .chunk.apk 与 .part.apk 不再保留，冷启动就清掉', async () => {
+    const pending: PendingBackgroundDownload = {
+      downloadId: 12,
+      release: RELEASE,
+      destinationSubPath: 'update/error-workbench-0.8.7-arm64-v8a.apk',
+      wifiOnly: false,
+      enqueuedAt: 1_000,
+    };
+    readSetting.mockImplementation(key =>
+      key === BACKGROUND_DOWNLOAD_SETTING_KEY
+        ? serializePendingBackgroundDownload(pending)
+        : null,
+    );
+    listDirectory([
+      entry('error-workbench-0.8.7-arm64-v8a.apk', 20_000_000),
+      entry('error-workbench-0.8.7-arm64-v8a.chunk.apk', 8_138_002),
+      entry('error-workbench-0.8.7-arm64-v8a.part.apk', 30_000_000),
+    ]);
+
+    const freedBytes = await pruneStaleUpdateDownloads();
+
+    expect(freedBytes).toBe(8_138_002 + 30_000_000);
+    expect(unlinkedPaths()).toEqual([
+      `${UPDATE_DIRECTORY}/error-workbench-0.8.7-arm64-v8a.chunk.apk`,
+      `${UPDATE_DIRECTORY}/error-workbench-0.8.7-arm64-v8a.part.apk`,
     ]);
   });
 });

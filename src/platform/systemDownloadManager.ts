@@ -30,11 +30,9 @@ interface UpdateDownloadManagerNativeModule {
     wifiOnly: boolean,
     title: string,
     description: string,
-    rangeStart: number,
   ): Promise<number>;
   query(downloadId: number): Promise<RawSystemDownloadStatus>;
   remove(downloadId: number): Promise<boolean>;
-  appendFile(sourceSubPath: string, targetSubPath: string): Promise<number>;
   supportedAbis(): Promise<unknown>;
 }
 
@@ -91,8 +89,6 @@ export interface EnqueueSystemDownloadOptions {
   wifiOnly: boolean;
   title: string;
   description: string;
-  /** 断点续传起点，0 表示从头下载；大于 0 时原生层会带上 Range 请求头。 */
-  rangeStart: number;
 }
 
 export async function enqueueSystemDownload(
@@ -104,21 +100,7 @@ export async function enqueueSystemDownload(
     options.wifiOnly,
     options.title,
     options.description,
-    options.rangeStart,
   );
-}
-
-/**
- * 把分片追加到累积文件末尾并删除分片，返回累积文件的新长度。
- * RNFS 没有「文件追加文件」的接口，大文件也不适合读成字符串再写，
- * 所以这一步放在原生层用流式拷贝完成。
- */
-export async function appendSystemDownloadChunk(
-  sourceSubPath: string,
-  targetSubPath: string,
-): Promise<number> {
-  const size = await requireManager().appendFile(sourceSubPath, targetSubPath);
-  return normalizeNonNegativeNumber(size);
 }
 
 /**

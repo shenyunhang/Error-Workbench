@@ -13,10 +13,6 @@ import {
   readPendingBackgroundDownload,
 } from './backgroundApkDownload';
 import { readAutomaticUpdatePreferences } from './automaticUpdateStorage';
-import {
-  buildDownloadChunkSubPath,
-  buildPartialDownloadSubPath,
-} from './backgroundDownloadState';
 import { readPendingUpdateConfirmation } from './pendingUpdateConfirmation';
 import {
   checkLatestRelease,
@@ -86,9 +82,10 @@ function lastPathSegment(path: string): string {
 /**
  * 冷启动时清掉 update/ 目录里用不上的安装包，返回释放的字节数。
  *
- * 保留的只有两类：等用户确认安装的那个包，以及在途下载的半成品与分片。
- * 其余都是历史遗留——装完的旧版本包、换版本后作废的半成品——留着只会
- * 一直占外部存储，真机上实测堆到过 494 MiB。
+ * 保留的只有两类：等用户确认安装的那个包，以及在途下载正在写的那个文件。
+ * 其余都是历史遗留——装完的旧版本包、换版本后作废的下载、v0.8.8 及更早
+ * 自写分片续传留下的 .chunk.apk 与 .part.apk——留着只会一直占外部存储，
+ * 真机上实测堆到过 494 MiB。
  */
 export async function pruneStaleUpdateDownloads(): Promise<number> {
   const fileNamesToKeep: string[] = [];
@@ -100,12 +97,7 @@ export async function pruneStaleUpdateDownloads(): Promise<number> {
 
   const pendingDownload = readPendingBackgroundDownload();
   if (pendingDownload !== null) {
-    const downloadUrl = pendingDownload.release.apkDownloadUrl;
-    fileNamesToKeep.push(
-      lastPathSegment(pendingDownload.destinationSubPath),
-      lastPathSegment(buildDownloadChunkSubPath(downloadUrl)),
-      lastPathSegment(buildPartialDownloadSubPath(downloadUrl)),
-    );
+    fileNamesToKeep.push(lastPathSegment(pendingDownload.destinationSubPath));
   }
 
   return pruneStaleUpdateApks(fileNamesToKeep);

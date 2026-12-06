@@ -1,13 +1,9 @@
 import {
   BACKGROUND_DOWNLOAD_SETTING_KEY,
-  BACKGROUND_DOWNLOAD_STALL_TIMEOUT_MILLISECONDS,
   BACKGROUND_DOWNLOAD_SUBDIRECTORY,
-  buildDownloadChunkSubPath,
-  buildPartialDownloadSubPath,
+  buildDownloadSubPath,
   describeBackgroundDownloadFailure,
   extractApkFileName,
-  hasBackgroundDownloadStalled,
-  hasReceivedAllRequestedBytes,
   normalizeReleaseInformation,
   isBackgroundDownloadActive,
   parsePendingBackgroundDownload,
@@ -36,7 +32,7 @@ function makePending(
   return {
     downloadId: 77,
     release: RELEASE,
-    destinationSubPath: buildDownloadChunkSubPath(RELEASE.apkDownloadUrl),
+    destinationSubPath: buildDownloadSubPath(RELEASE.apkDownloadUrl),
     wifiOnly: true,
     enqueuedAt: 1_800_000_000_000,
     ...overrides,
@@ -48,8 +44,8 @@ describe('更新包文件名与目标路径', () => {
     expect(extractApkFileName(RELEASE.apkDownloadUrl)).toBe(
       'error-workbench-0.6.2.apk',
     );
-    expect(buildDownloadChunkSubPath(RELEASE.apkDownloadUrl)).toBe(
-      'update/error-workbench-0.6.2.chunk.apk',
+    expect(buildDownloadSubPath(RELEASE.apkDownloadUrl)).toBe(
+      'update/error-workbench-0.6.2.apk',
     );
   });
 
@@ -154,31 +150,24 @@ describe('挂起下载能否复用', () => {
   });
 });
 
-describe('断点续传用到的两个文件路径', () => {
+describe('系统下载器的目标路径', () => {
   const url =
     'https://github.com/shenyunhang/Error-Workbench/releases/download/v0.8.6/error-workbench-0.8.6-arm64-v8a.apk';
 
-  test('分片与半成品分属两个文件，且都在 update/ 目录下', () => {
-    expect(buildDownloadChunkSubPath(url)).toBe(
-      'update/error-workbench-0.8.6-arm64-v8a.chunk.apk',
-    );
-    expect(buildPartialDownloadSubPath(url)).toBe(
-      'update/error-workbench-0.8.6-arm64-v8a.part.apk',
-    );
-    expect(buildDownloadChunkSubPath(url)).not.toBe(
-      buildPartialDownloadSubPath(url),
+  test('目标文件就是 Release 资产本身，落在 update/ 目录下', () => {
+    expect(buildDownloadSubPath(url)).toBe(
+      'update/error-workbench-0.8.6-arm64-v8a.apk',
     );
   });
 
-  test('两个路径都以 .apk 结尾，才能通过原生层的文件名白名单', () => {
-    expect(buildDownloadChunkSubPath(url).endsWith('.apk')).toBe(true);
-    expect(buildPartialDownloadSubPath(url).endsWith('.apk')).toBe(true);
+  test('路径以 .apk 结尾，才能通过原生层的文件名白名单', () => {
+    expect(buildDownloadSubPath(url).endsWith('.apk')).toBe(true);
   });
 
   test('URL 里的文件名不合法时退回统一的兜底名，不把奇怪字符带进文件系统', () => {
     const hostile = 'https://example.invalid/../../etc/passwd';
-    expect(buildPartialDownloadSubPath(hostile)).toBe(
-      `${BACKGROUND_DOWNLOAD_SUBDIRECTORY}/error-workbench-update.part.apk`,
+    expect(buildDownloadSubPath(hostile)).toBe(
+      `${BACKGROUND_DOWNLOAD_SUBDIRECTORY}/error-workbench-update.apk`,
     );
   });
 });
@@ -222,64 +211,5 @@ describe('Release 信息的向后兼容解析', () => {
     ]) {
       expect(normalizeReleaseInformation(value)).toBeNull();
     }
-  });
-});
-
-describe('下载停滞与「字节其实已到齐」的判定', () => {
-  const stalled = BACKGROUND_DOWNLOAD_STALL_TIMEOUT_MILLISECONDS;
-
-  test('running 状态下超过容忍时长没有新字节才算卡住', () => {
-    expect(
-      hasBackgroundDownloadStalled({
-        state: 'running',
-        millisecondsSinceLastProgress: stalled,
-      }),
-    ).toBe(true);
-    expect(
-      hasBackgroundDownloadStalled({
-        state: 'running',
-        millisecondsSinceLastProgress: stalled - 1,
-      }),
-    ).toBe(false);
-  });
-
-  test('排队和暂停本来就不该前进，再久也不算卡住', () => {
-    for (const state of ['pending', 'paused'] as const) {
-      expect(
-        hasBackgroundDownloadStalled({
-          state,
-          millisecondsSinceLastProgress: stalled * 10,
-        }),
-      ).toBe(false);
-    }
-  });
-
-  test('半成品加上这一轮的字节够整包长度就算到齐', () => {
-    // MIUI 迅雷内核的实况：整包 38138002，半成品 30000000，分片下满 8138002
-    // 之后状态恒为 running，必须靠字节数收尾。
-    expect(
-      hasReceivedAllRequestedBytes({
-        alreadyDownloadedBytes: 30_000_000,
-        chunkBytesWritten: 8_138_002,
-        expectedTotalBytes: 38_138_002,
-      }),
-    ).toBe(true);
-    expect(
-      hasReceivedAllRequestedBytes({
-        alreadyDownloadedBytes: 30_000_000,
-        chunkBytesWritten: 8_138_001,
-        expectedTotalBytes: 38_138_002,
-      }),
-    ).toBe(false);
-  });
-
-  test('整包长度未知时不做这个判断，老老实实按失败重来', () => {
-    expect(
-      hasReceivedAllRequestedBytes({
-        alreadyDownloadedBytes: 30_000_000,
-        chunkBytesWritten: 8_138_002,
-        expectedTotalBytes: 0,
-      }),
-    ).toBe(false);
   });
 });

@@ -589,7 +589,7 @@ export default function SettingsScreen({
         />
         <ToggleRow
           label="仅在 WiFi 下自动下载"
-          description="APK 按本机架构下发，约 30 MB，约束由系统下载器执行，切到蜂窝网络会自动暂停并等待 WiFi；已下载且校验通过的包会复用，断点续传不重复下载已有的部分"
+          description="APK 按本机架构下发，约 30 MB，约束由系统下载器执行，切到蜂窝网络会自动暂停并等待 WiFi；已下载且校验通过的包会复用，不重复下载"
           value={automaticUpdatePreferences.downloadOnlyOnWifi}
           onValueChange={value =>
             handleAutomaticUpdateChange({ downloadOnlyOnWifi: value })

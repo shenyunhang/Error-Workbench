@@ -44,7 +44,7 @@ npm run android
 | 手动 IP 连接 | 同步页显示本机局域网 IP 与端口，mDNS 发现失败时可手动输入对端 `IP:端口` 连接；手动连上的设备并入自动同步 |
 | 去手写（实验） | 设置页配置 OpenAI 兼容 `images/edits` 图像编辑模型（地址与 Key 可沿用识别模型）；详情页「生成空白题图」把本题按题界裁出、擦掉作答与批改痕迹，结果作为空白题图保存并随同步传播，组卷可选用 |
 | 局域网同步 | 协议 v2：首次六位 PIN 配对一次后持久化 256 位长期密钥，两端前台时每 10 秒自动免码双向同步；PBKDF2 + AES-256-GCM、字段级 LWW + 墓碑 + 游标、两轮全量收敛、附件按哈希补齐；大模型配置与 API Key 默认随数据同步；进后台暂停、回前台恢复 |
-| 自更新 | 冷启动 / 回前台 / 前台定时自动检查 `GET /releases/latest`（ETag 条件请求 + 12 小时节流，失败 1 小时重试），按本机 ABI 挑对应架构的安装包（约 28~37 MiB，不再是四合一的 114 MiB），交给系统 `DownloadManager` 后台下载，退出 App / 锁屏也继续；带 `Range` 请求头断点续传，中途失败不丢已下载的字节；仅 WiFi 由系统约束、SHA-256 校验后停在「待确认」卡片，**用户点「立即安装」才由 `FileProvider` 唤起系统安装器**；待确认状态落盘，每次打开 App 都重新提醒直到安装或跳过；可关闭自动下载、配置仅 WiFi、跳过指定版本；已校验的 APK 会复用不重复下载；冷启动清理下载目录里不再需要的历史安装包 |
+| 自更新 | 冷启动 / 回前台 / 前台定时自动检查 `GET /releases/latest`（ETag 条件请求 + 12 小时节流，失败 1 小时重试），按本机 ABI 挑对应架构的安装包（约 28~37 MiB，不再是四合一的 114 MiB），交给系统 `DownloadManager` 后台下载，退出 App / 锁屏也继续；断线续传与重试都交给系统下载器自己决定；仅 WiFi 由系统约束、SHA-256 校验后停在「待确认」卡片，**用户点「立即安装」才由 `FileProvider` 唤起系统安装器**；待确认状态落盘，每次打开 App 都重新提醒直到安装或跳过；可关闭自动下载、配置仅 WiFi、跳过指定版本；已校验的 APK 会复用不重复下载；冷启动清理下载目录里不再需要的历史安装包 |
 | 备份 | 导出/导入单文件 JSON 归档（记录 + 附件 base64 + 整包 SHA-256），导入按 LWW 合并而非整库覆盖 |
 | 云端模型诊断 | 设置页「测试模型连通性」发一条极短文本请求，展示成功/失败、耗时、HTTP 状态、请求与返回模型、结束原因、返回内容摘要及失败分类（401/403/404/429/5xx、超时、网络不可达、响应格式异常）；判定依据是「HTTP 200 + 合法 chat/completions 结构」，推理型模型返回空 content 也算连通；不上传图片、不写业务数据、15 秒超时 |
 | 举一反三 | 题目详情按原题与错因生成 3 道变式题，写入 `generated_variation` 并关联原题；可填写作答并标记答对/答错/仅记录，作答写入 append-only 的 `variation_attempt` |
@@ -95,13 +95,13 @@ npm run android
 
 ## 后台下载更新包与确认安装
 
-自动检查的触发点不变：冷启动、回到前台、前台每 5 分钟轮询，是否真的请求 GitHub 由 12 小时节流决定。检查到新版且 `shouldDownloadAutomatically()` 放行后，下载交给 Android 系统 `DownloadManager`，而不是留在 App 进程里：`UpdateDownloadManagerModule.kt` 提供 `enqueue` / `query` / `remove` / `appendFile` / `supportedAbis`，用 `setDestinationInExternalFilesDir(context, "update", "<apk>")` 把包写到与 `RNFS.ExternalDirectoryPath/update` 和 `FileProvider` 一致的位置。目录必须放在 `dirType` 参数、`subPath` 只能传文件名：系统内部用 `Uri.withAppendedPath` 拼接整个 `subPath`，含 `/` 会被编码成 `%2F` 而不会形成子目录。`wifiOnly` 时 `setAllowedNetworkTypes(NETWORK_WIFI)`，切到蜂窝网络由系统自动暂停。下载由系统进程承担，App 里没有前台服务，也不需要 `FOREGROUND_SERVICE` 或 `POST_NOTIFICATIONS` 授权；进度与完成通知由系统下载器显示。
+自动检查的触发点不变：冷启动、回到前台、前台每 5 分钟轮询，是否真的请求 GitHub 由 12 小时节流决定。检查到新版且 `shouldDownloadAutomatically()` 放行后，下载交给 Android 系统 `DownloadManager`，而不是留在 App 进程里：`UpdateDownloadManagerModule.kt` 提供 `enqueue` / `query` / `remove` / `supportedAbis`，用 `setDestinationInExternalFilesDir(context, "update", "<apk>")` 把包写到与 `RNFS.ExternalDirectoryPath/update` 和 `FileProvider` 一致的位置。目录必须放在 `dirType` 参数、`subPath` 只能传文件名：系统内部用 `Uri.withAppendedPath` 拼接整个 `subPath`，含 `/` 会被编码成 `%2F` 而不会形成子目录。`wifiOnly` 时 `setAllowedNetworkTypes(NETWORK_WIFI)`，切到蜂窝网络由系统自动暂停。下载由系统进程承担，App 里没有前台服务，也不需要 `FOREGROUND_SERVICE` 或 `POST_NOTIFICATIONS` 授权；进度与完成通知由系统下载器显示。
 
-挂起任务记在 `local_background_update_download`（`local_` 前缀不参与局域网同步）：下载 id、Release 信息、目标相对路径、`wifiOnly` 与入队时间。解析时严格校验字段类型、下载 id 与路径前缀，坏 JSON 或含路径穿越的状态一律丢弃；`abi` 与 `apkSizeBytes` 是 v0.8.6 新增字段，旧状态缺了也能恢复，只是退化成「架构未知、长度未知」。冷启动和回前台时 `useAutomaticUpdate` 先读这个状态再走常规检查：同一版本直接附着既有下载不重复入队，换了版本就取消旧任务、删掉旧分片与旧半成品再重新入队；单次前台轮询最多等 1 小时，超时返回「后台下载中」但保留挂起状态，下次回前台继续。
+挂起任务记在 `local_background_update_download`（`local_` 前缀不参与局域网同步）：下载 id、Release 信息、目标相对路径、`wifiOnly` 与入队时间。解析时严格校验字段类型、下载 id 与路径前缀，坏 JSON 或含路径穿越的状态一律丢弃；`abi` 与 `apkSizeBytes` 是 v0.8.6 新增字段，旧状态缺了也能恢复，只是退化成「架构未知、长度未知」。冷启动和回前台时 `useAutomaticUpdate` 先读这个状态再走常规检查：同一版本直接附着既有下载不重复入队，换了版本就取消旧任务、删掉旧文件再重新入队；单次前台轮询最多等 1 小时，超时返回「后台下载中」但保留挂起状态，下次回前台继续。
 
-断点续传的做法是把一次完整下载拆成多个分片。系统下载器每次只写 `update/<包名>.chunk.apk`，这一轮结束后——无论成功还是失败——都用原生 `appendFile` 把分片里已经拿到的字节追加进 `update/<包名>.part.apk` 并删掉分片，下一轮入队带上 `Range: bytes=<已有字节>-` 从断点继续。半成品文件由 App 自己维护，`DownloadManager.remove()` 碰不到它，所以进度能跨越多次入队、多次进程重启保留下来。之所以不能直接依赖系统下载器自己的重试，是因为 `github.com/.../releases/download/...` 会 302 到一条约一小时过期的签名直链，断线重连必须换一条新直链。半成品长度达到 Release 资产的 `size` 后定稿，搬到安装路径再校验 SHA-256。重试额度只被「一个字节都没前进」的尝试消耗，连续 3 次毫无进展才判定失败：弱网下只要每次能往前挪一点，就会一直续下去。半成品还空着（第一次下载）或服务端忽略 `Range` 直接回整包时，分片本身就是半成品该有的样子，直接改名过去而不是追加：省掉一次整包拷贝，也避免拼出一个双倍长度的垃圾文件；真拼错了 SHA-256 也会拦住，删包后下一轮从零重下。
+下载是一个整包任务：目标直接写 `update/<包名>.apk`，App 不插手传输过程。断线要不要续、从哪里接着下、重试几次，全部由系统决定——`DownloadManager` 自己记 ETag 并在重试时发 Range。系统判定失败后 App 不再另起炉灶重入队，而是清掉挂起状态与残包，交给下一轮自动检查。
 
-收尾不能只听系统下载器的。MIUI 把 AOSP 的 `DownloadThread` 换成了迅雷内核，它从续传响应的 `Content-Range: bytes 30000000-38138001/38138002` 里取**整包长度**当本次任务的目标，而分片实际只传剩余那一段，于是任务永远到不了目标：状态恒为 `running`、永不上报成功，还会把同一段重下第二遍（真机实测 `mOriginRecvBytes` 正好是 `mDownloadSize` 的两倍）。因此轮询加了一道停滞兜底：`running` 状态下连续 60 秒一个字节都不动就不再干等——如果半成品加上这一轮已落盘的字节已经够整包长度，直接按成功收尾并取消那个还在跑的任务；还不够则当成失败，合并已有进度后从新的断点重试。只对 `running` 计时，`pending` 在排队、`paused` 多半在等 WiFi，本来就不该前进。
+v0.8.8 之前这里是 App 自己拆分片：每轮只下 `update/<包名>.chunk.apk`，结束后用原生 `appendFile` 追加进 `update/<包名>.part.apk`，下一轮带 `Range: bytes=<已有字节>-` 续传。这套做法在把 AOSP `DownloadThread` 换成厂商内核的 ROM 上会出事。MIUI 用的是迅雷内核（日志里是 `DMS_XLDownloadThread`），它从续传响应的 `Content-Range: bytes 30000000-38138001/38138002` 里取**整包长度**当本次任务目标，而分片实际只传剩余那一段，于是任务永远到不了目标：状态恒为 `running`、不上报成功，界面停在「正在后台下载更新包… 100%」；随后它会丢掉 `Range` 从 0 把整包重下一遍（真机取证：分片文件开头变成 `PK\x03\x04`，长度一路涨到 30 MB+）。省下的那点流量最后连本带利还了回去，于是整套分片续传连同原生层的 `Range` 请求头与 `appendFile` 一并删除。不带 `Range` 的整包任务在同一台设备上一直是正常的。
 
 系统下载器报告成功后，App 会重新算一次 SHA-256，然后停在设置页的「更新包已就绪，等待确认」卡片，**不会自动唤起安装器**；进程在下载途中被回收也不影响这一步。`DownloadManager.remove()` 明确会删除已下载文件（部分或完整），且文件清理由系统服务异步执行，所以顺序是：先用 `RNFS.moveFile()` 把包从 `update/<版本>.apk` 搬到 `update/error-workbench-install.apk`（系统下载器不再管理、仍在 `FileProvider` 允许的目录内），再 `remove()` 清掉系统下载记录，最后用 `verifyDownloadedApk()` 校验。搬迁失败时跳过 `remove()`、直接从原路径校验，宁可保留一条系统下载记录也不把包删掉。入队前会清掉目标路径上的残留包，避免系统下载器拒绝覆盖；原生模块缺失或入队抛异常时自动退回原来的 RNFS 前台下载，不会让自动更新停摆。
 
@@ -109,7 +109,7 @@ npm run android
 
 待确认状态写进 `local_pending_update_confirmation`（`local_` 前缀不参与局域网同步：另一台设备上并没有这个 APK 文件）。冷启动时 `useAutomaticUpdate` 先恢复它，**不受 12 小时检查节流的限制**——包已经躺在磁盘上，每次打开 App 都应该被问一次要不要装。恢复前会重新算一遍 SHA-256，包被清理过、被换过或根本不是这个版本时就丢弃记录；用户已经「跳过此版本」的也不再提醒。持久化的只是「有个包等你确认」，不是安装动作本身：退出 App 或进程被回收都不会自动安装。「稍后再说」只关掉本次会话的确认卡、记录保留，下次打开继续提醒；「立即安装」成功、校验失败或「跳过此版本」才清掉记录。
 
-恢复完待确认状态之后，冷启动还会清理一次 `update/` 目录：保留待确认的安装包与在途下载的半成品、分片，其余 `.apk` 全部删除。清理按白名单而不是「删掉旧版本」来做，因为半成品与分片的文件名里不带版本号，按版本猜会误删正在续传的进度；排在恢复之后，是因为恢复过程可能判定记录作废，那个包这时才算真的没用。这一步是真机实测补上的——前台回退下载按「一个版本一个文件名」写盘，装完也不会删，设备上实测堆到过 494 MiB 的历史安装包。
+恢复完待确认状态之后，冷启动还会清理一次 `update/` 目录：保留待确认的安装包与在途下载正在写的那个文件，其余 `.apk` 全部删除，v0.8.8 及更早留下的 `.chunk.apk` 与 `.part.apk` 也在此一并清掉。清理按白名单而不是「删掉旧版本」来做，按版本号猜会误删正在下载的包；排在恢复之后，是因为恢复过程可能判定记录作废，那个包这时才算真的没用。这一步是真机实测补上的——前台回退下载按「一个版本一个文件名」写盘，装完也不会删，设备上实测堆到过 494 MiB 的历史安装包。
 
 ## 安装包按 ABI 拆分
 

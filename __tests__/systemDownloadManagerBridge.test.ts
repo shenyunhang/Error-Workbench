@@ -1,6 +1,5 @@
 import { NativeModules } from 'react-native';
 import {
-  appendSystemDownloadChunk,
   enqueueSystemDownload,
   getSupportedDeviceAbis,
 } from '../src/platform/systemDownloadManager';
@@ -18,7 +17,6 @@ jest.mock('react-native', () => ({
         reason: '',
       })),
       remove: jest.fn(async () => true),
-      appendFile: jest.fn(async () => 1_234),
       supportedAbis: jest.fn(async () => ['arm64-v8a', 'armeabi-v7a']),
     },
   },
@@ -33,40 +31,24 @@ const nativeModule = NativeModules.UpdateDownloadManager as unknown as Record<
 beforeEach(() => {
   jest.clearAllMocks();
   nativeModule.supportedAbis.mockResolvedValue(['arm64-v8a', 'armeabi-v7a']);
-  nativeModule.appendFile.mockResolvedValue(1_234);
 });
 
 describe('系统下载器的原生桥接', () => {
-  test('断点续传起点原样透传给原生层，由它转成 Range 请求头', async () => {
+  test('入队参数原样透传给原生层，不再有 Range 起点这一项', async () => {
     nativeModule.enqueue.mockResolvedValue(42);
     await enqueueSystemDownload({
       url: 'https://example.invalid/app.apk',
-      destinationSubPath: 'update/app.chunk.apk',
+      destinationSubPath: 'update/app.apk',
       wifiOnly: false,
       title: '标题',
       description: '说明',
-      rangeStart: 4_096,
     });
     expect(nativeModule.enqueue).toHaveBeenCalledWith(
       'https://example.invalid/app.apk',
-      'update/app.chunk.apk',
+      'update/app.apk',
       false,
       '标题',
       '说明',
-      4_096,
-    );
-  });
-
-  test('分片合并返回累积文件的新长度', async () => {
-    expect(
-      await appendSystemDownloadChunk(
-        'update/app.chunk.apk',
-        'update/app.part.apk',
-      ),
-    ).toBe(1_234);
-    expect(nativeModule.appendFile).toHaveBeenCalledWith(
-      'update/app.chunk.apk',
-      'update/app.part.apk',
     );
   });
 
