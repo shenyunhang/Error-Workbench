@@ -141,8 +141,6 @@ export async function downloadUpdateInBackground(
   const downloadPath = pathFromDestinationSubPath(downloadSubPath);
   const expectedTotalBytes = release.apkSizeBytes;
 
-  await RNFS.mkdir(UPDATE_DIRECTORY).catch(() => undefined);
-
   let pending = readPendingBackgroundDownload();
   if (
     pending !== null &&
