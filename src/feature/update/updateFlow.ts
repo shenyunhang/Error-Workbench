@@ -2,13 +2,22 @@ import { getSetting, setSetting } from '../../data/database/repository';
 import { getInstalledVersionCode } from '../../platform/androidInstaller';
 import { getSupportedDeviceAbis } from '../../platform/systemDownloadManager';
 import {
+  pruneStaleUpdateApks,
   verifyDownloadedApkAndInstall,
   type DownloadedUpdate,
   type UpdateInstallationResult,
   type UpdateProgress,
 } from './androidUpdater';
-import { downloadUpdateInBackground } from './backgroundApkDownload';
+import {
+  downloadUpdateInBackground,
+  readPendingBackgroundDownload,
+} from './backgroundApkDownload';
 import { readAutomaticUpdatePreferences } from './automaticUpdateStorage';
+import {
+  buildDownloadChunkSubPath,
+  buildPartialDownloadSubPath,
+} from './backgroundDownloadState';
+import { readPendingUpdateConfirmation } from './pendingUpdateConfirmation';
 import {
   checkLatestRelease,
   type ReleaseCheckResult,
@@ -68,6 +77,38 @@ export async function installDownloadedApplicationUpdate(
     downloadedUpdate.apkPath,
     downloadedUpdate.release.sha256,
   );
+}
+
+function lastPathSegment(path: string): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/**
+ * 冷启动时清掉 update/ 目录里用不上的安装包，返回释放的字节数。
+ *
+ * 保留的只有两类：等用户确认安装的那个包，以及在途下载的半成品与分片。
+ * 其余都是历史遗留——装完的旧版本包、换版本后作废的半成品——留着只会
+ * 一直占外部存储，真机上实测堆到过 494 MiB。
+ */
+export async function pruneStaleUpdateDownloads(): Promise<number> {
+  const fileNamesToKeep: string[] = [];
+
+  const confirmation = readPendingUpdateConfirmation();
+  if (confirmation !== null) {
+    fileNamesToKeep.push(lastPathSegment(confirmation.apkPath));
+  }
+
+  const pendingDownload = readPendingBackgroundDownload();
+  if (pendingDownload !== null) {
+    const downloadUrl = pendingDownload.release.apkDownloadUrl;
+    fileNamesToKeep.push(
+      lastPathSegment(pendingDownload.destinationSubPath),
+      lastPathSegment(buildDownloadChunkSubPath(downloadUrl)),
+      lastPathSegment(buildPartialDownloadSubPath(downloadUrl)),
+    );
+  }
+
+  return pruneStaleUpdateApks(fileNamesToKeep);
 }
 
 export function describeReleaseCheckResult(

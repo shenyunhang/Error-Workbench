@@ -18,8 +18,8 @@ export const INSTALLABLE_UPDATE_APK_PATH = `${UPDATE_DIRECTORY}/error-workbench-
 
 /**
  * 已下载、已通过 SHA-256 校验、但还没有被用户确认安装的更新包。
- * 只存在 App 内存里：进程被回收或重启后不恢复，磁盘上的 APK 由
- * hasVerifiedInstallableUpdateApk() 复用，但必须重新走一遍确认。
+ * 会随 pendingUpdateConfirmation 落盘：进程被回收或重启后恢复出来重新提醒，
+ * 恢复前一定重算一次 SHA-256，绝不因为磁盘上有包就直接当成可安装。
  */
 export interface DownloadedUpdate {
   apkPath: string;
@@ -186,15 +186,42 @@ export async function verifyDownloadedApkAndInstall(
   return { status: 'installed' };
 }
 
-export async function clearDownloadedUpdates(): Promise<void> {
-  const exists = await RNFS.exists(UPDATE_DIRECTORY);
-  if (!exists) {
-    return;
+/**
+ * 删掉 update/ 目录里这次用不上的安装包，返回释放的字节数。
+ *
+ * 必须有人定期清理：前台回退下载 downloadUpdateInForeground() 按
+ * 「一个版本一个文件名」写盘，装完也不会删，真机上实测堆到过 494 MiB。
+ * 采用白名单而不是「删除旧版本」，是因为在途的半成品与分片文件名里不带版本号，
+ * 按版本猜会把正在续传的进度误删。
+ *
+ * 单个文件删不掉（被系统下载器占用、权限变化）只跳过它，不影响其余清理。
+ */
+export async function pruneStaleUpdateApks(
+  fileNamesToKeep: readonly string[],
+): Promise<number> {
+  if (!(await RNFS.exists(UPDATE_DIRECTORY))) {
+    return 0;
   }
-  const entries = await RNFS.readDir(UPDATE_DIRECTORY);
+  let entries: Awaited<ReturnType<typeof RNFS.readDir>>;
+  try {
+    entries = await RNFS.readDir(UPDATE_DIRECTORY);
+  } catch {
+    return 0;
+  }
+
+  const keptFileNames = new Set(fileNamesToKeep);
+  let freedBytes = 0;
   for (const entry of entries) {
-    if (entry.name.endsWith('.apk')) {
+    if (!entry.name.endsWith('.apk') || keptFileNames.has(entry.name)) {
+      continue;
+    }
+    const entrySize = Number(entry.size);
+    try {
       await RNFS.unlink(entry.path);
+      freedBytes += Number.isFinite(entrySize) && entrySize > 0 ? entrySize : 0;
+    } catch {
+      // 删不掉就留着，下次冷启动再试。
     }
   }
+  return freedBytes;
 }

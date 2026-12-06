@@ -26,6 +26,7 @@ import {
   checkForApplicationUpdate,
   downloadApplicationUpdate,
   installDownloadedApplicationUpdate,
+  pruneStaleUpdateDownloads,
 } from '../feature/update/updateFlow';
 import {
   readAutomaticUpdatePreferences,
@@ -302,16 +303,22 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       return undefined;
     }
     let cancelled = false;
-    restorePendingConfirmation()
-      .then(restored => {
-        if (cancelled || restored) {
-          return undefined;
-        }
-        return resume(false);
-      })
-      .catch(error => {
-        setMessage(error instanceof Error ? error.message : '自动更新流程异常');
-      });
+    const bootstrap = async (): Promise<void> => {
+      const restored = await restorePendingConfirmation();
+      if (cancelled) {
+        return;
+      }
+      // 清理放在恢复之后：恢复时可能判定记录作废（版本被跳过、包已损坏），
+      // 那个包这时才算没用，可以一起回收。清理失败不影响后面的检查。
+      await pruneStaleUpdateDownloads().catch(() => 0);
+      if (cancelled || restored) {
+        return;
+      }
+      await resume(false);
+    };
+    bootstrap().catch(error => {
+      setMessage(error instanceof Error ? error.message : '自动更新流程异常');
+    });
     const subscription = AppState.addEventListener('change', nextState => {
       if (nextState === 'active') {
         resume(false).catch(() => undefined);
