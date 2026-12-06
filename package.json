@@ -1,6 +1,6 @@
 {
   "name": "error-workbench",
-  "version": "0.8.19",
+  "version": "0.8.20",
   "private": true,
   "scripts": {
     "android": "react-native run-android",
