@@ -58,7 +58,7 @@ export interface ProblemCandidateResult extends StructuredProblemResult {
   /** 所属大题的标题原文，用来兜底剔除听力题与抄写题；模型没给时为空字符串。 */
   sectionTitle: string;
   boundingBox: NormalizedBoundingBox | null;
-  /** true 表示题界是自动拆分后估算的，校对页需要提示用户重框。 */
+  /** true 表示题界需要复核：自动拆分估算、云端给的框过大或互相重叠。 */
   boundingBoxIsEstimated: boolean;
   /** 云端判断是否答错；无法判断时为 null。 */
   isIncorrect: boolean | null;

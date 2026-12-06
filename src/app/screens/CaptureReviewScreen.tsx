@@ -603,7 +603,7 @@ export default function CaptureReviewScreen({
           ) : null}
           {candidate.boundingBoxIsEstimated ? (
             <MessageText isDarkMode={isDarkMode} tone="error">
-              题界是自动拆分后估算的，位置可能不准；点「重画题界」在照片上拖一次即可修正。
+              题界可能不准（自动拆分估算或云端给的框跨行、重叠）；点「重画题界」在照片上拖一次即可修正。
             </MessageText>
           ) : null}
           <View style={applicationStyles.compactButtonRow}>

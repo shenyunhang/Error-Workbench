@@ -1,0 +1,99 @@
+/// <reference types="node" />
+/* 题界后处理校验：只标记需要复核的框，不丢弃也不改坐标。 */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  MAXIMUM_BOX_OVERLAP_RATIO,
+  MAXIMUM_REASONABLE_BOX_AREA,
+  findSuspiciousBoundingBoxIndexes,
+} from '../src/feature/capture/boundingBoxValidation';
+import type { NormalizedBoundingBox } from '../src/feature/artificial_intelligence/types';
+
+const REPOSITORY_ROOT = join(__dirname, '..');
+function readSource(relativePath: string): string {
+  return readFileSync(join(REPOSITORY_ROOT, relativePath), 'utf8');
+}
+
+function box(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+): NormalizedBoundingBox {
+  return { x, y, width, height };
+}
+
+describe('可疑题界判定', () => {
+  test('四列四行逐格给的密集格子不误伤', () => {
+    const boxes: NormalizedBoundingBox[] = [];
+    for (let row = 0; row < 4; row += 1) {
+      for (let column = 0; column < 4; column += 1) {
+        boxes.push(box(column * 0.22, 0.2 + row * 0.12, 0.2, 0.1));
+      }
+    }
+    expect(findSuspiciousBoundingBoxIndexes(boxes).size).toBe(0);
+  });
+
+  test('单个框超过面积上限时只标记它', () => {
+    const big = box(0.1, 0.2, 0.3, MAXIMUM_REASONABLE_BOX_AREA / 0.3 + 0.001);
+    expect(findSuspiciousBoundingBoxIndexes([big, box(0.6, 0.6, 0.1, 0.1)])).toEqual(
+      new Set([0]),
+    );
+  });
+
+  test('面积刚好等于上限不算可疑', () => {
+    expect(
+      findSuspiciousBoundingBoxIndexes([
+        box(0, 0, MAXIMUM_REASONABLE_BOX_AREA, 1),
+      ]).size,
+    ).toBe(0);
+  });
+
+  test('重叠超过较小框的四分之一时两个都标记', () => {
+    const first = box(0.1, 0.1, 0.2, 0.2);
+    const second = box(0.2, 0.1, 0.2, 0.2);
+    expect(findSuspiciousBoundingBoxIndexes([first, second])).toEqual(
+      new Set([0, 1]),
+    );
+    expect(MAXIMUM_BOX_OVERLAP_RATIO).toBe(0.25);
+  });
+
+  test('轻微重叠不标记', () => {
+    expect(
+      findSuspiciousBoundingBoxIndexes([
+        box(0.1, 0.1, 0.2, 0.2),
+        box(0.29, 0.1, 0.2, 0.2),
+      ]).size,
+    ).toBe(0);
+  });
+
+  test('null 框跳过，不影响其它下标', () => {
+    expect(
+      findSuspiciousBoundingBoxIndexes([null, box(0, 0, 0.5, 0.5), null]),
+    ).toEqual(new Set([1]));
+  });
+
+  test('空数组与单个正常框都返回空集合', () => {
+    expect(findSuspiciousBoundingBoxIndexes([]).size).toBe(0);
+    expect(findSuspiciousBoundingBoxIndexes([box(0.1, 0.1, 0.1, 0.1)]).size).toBe(
+      0,
+    );
+  });
+});
+
+describe('识别结果接入', () => {
+  const pipelineSource = readSource('src/feature/capture/capturePipeline.ts');
+  const reviewSource = readSource('src/app/screens/CaptureReviewScreen.tsx');
+
+  test('拆分之后立刻标记，且复用已有的估算标记', () => {
+    expect(pipelineSource).toContain('markSuspiciousBoundingBoxes(');
+    expect(pipelineSource).toContain('splitCombinedResults(multiple.problems, scope)');
+    expect(pipelineSource).toContain('boundingBoxIsEstimated: true');
+    expect(pipelineSource).toContain('findSuspiciousBoundingBoxIndexes');
+  });
+
+  test('校对页提示同时覆盖估算与跨行重叠两种情况', () => {
+    expect(reviewSource).toContain('自动拆分估算或云端给的框跨行、重叠');
+    expect(reviewSource).toContain('点「重画题界」');
+  });
+});

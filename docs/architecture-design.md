@@ -414,6 +414,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **第八版提示词**：`PROMPT_VERSION = '8'`，按离线评测的两处实测问题收紧。其一是拆分粒度：第 4 条原文「按每个格子 / 每个空拆」有歧义，`bytedance-seed/seed-2.0-mini` 把「看词语，写拼音」的 24 个词语按音节格拆成 48 道题（样本 55），61 号样本同样从 15 道膨胀到 39 道；改为「按每个待答项目拆」并补「词语下面并排的两个音节格属于同一道题，不要再按单字或单个音节拆开，「爸爸」「秋天」各算一道题」后，两个模型在 55 / 61 上都回到 24 / 15 的正确数量。其二是解析字段污染：第 10 条原来只说「各写一句话，不要长篇推导」，模型仍把「不对，我再看看」这类自我推敲写进 `analysis` 并带裸换行，整份 JSON 因控制字符与漏写引号而解析失败（样本 64）；现在明确禁止写推敲过程、禁止在字段里换行。解析层未加脏 JSON 修复：12 张样本 × 5 个模型的评测里共 9 例非法 JSON，其中 8 例是推理耗尽截断、1 例同时缺引号，字符串控制字符转义一例也救不回来，收益不足以换取那段启发式代码。
 
+**第九版提示词**：`PROMPT_VERSION = '9'`，收紧题界。第 6 条原文「框的上下边缘要覆盖该题目整行文字」与第 4 条「按每个待答项目拆」相冲突，密集田字格上容易按行给框；实测 `bytedance-seed/seed-2.0-mini` 在一张语文词语过关测上给的橙框偏高且跨行，右上框同时框住「江南」「天气」两道题。现在要求上下边缘贴住该项目的格子外沿、不框到上下相邻行或左右相邻列，并给出「四列四行逐格给框」的例子。图片参数同时从长边 1400px / 0.7 提到 1600px / 0.8，保住格子边框。
+
 **规则兜底**：`artificial_intelligence/recognitionFilters.ts` 是不 import 原生模块的纯逻辑层。`classifyExcludedProblem()` 按大题标题与题干做正则判定，`LISTENING_SECTION_PATTERN` 覆盖「听录音 / 听音 / 听一听 / 听力 / 听对话 / 听短文 / 听句子 / 听后」与英文 `listen(ing)`，`COPYING_PATTERN` 覆盖「抄写 / 抄一抄 / 照抄 / 描红 / 描一描 / 临写 / 临摹」与 `copy`；两者都刻意不匹配「听写」「组词」「看拼音写词语」。`excludeListeningAndCopyingProblems()` 先把模型自报的 `skippedSections` 用 `parseSkippedSections()` 归一（理由只保留 `listening` / `copying`，非法条目丢弃），再按规则剔掉漏判的题目，最后用 `mergeSkippedSections()` 合并同标题同理由的条目累加 `itemCount`。`describeSkippedSections()` 生成校对页的中文说明。
 
 **空批次不是失败**：两种空结果都不再按识别失败处理。其一，整页只有听力题或抄写题时 `capturePipeline.ts` 在 `results.length === 0 && summary.skippedSections.length > 0` 分支返回带 `notice` 的手动批次，保留识别出的学科与跳过清单。其二，「只收错题」口径下整页全对时模型会返回合法 JSON 但 `problems: []`，`cloudClient.structureMultipleProblems()` 只在 `scope !== 'incorrect-only'` 时才抛 `response-shape-invalid`，管线按口径给出「这一页没有找到答错或有批改标记的题目……或改用「整页全部」重新识别」。离线评测里 12 张样本有 5 张在只收错题口径下命中这一路径（54、56、61、63、64），旧实现会把它们全部当成云端识别失败。`allowManualFallback` 为 false 的快速录入路径仍抛 `CaptureError`。
@@ -434,11 +436,15 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **录入页**：首页只有一个「录入错题」按钮，调用 `onOpenCapture()`，`App.tsx` 的 `handleOpenCapture()` 压入 `{ kind: 'capture' }` 路由（覆盖层，不显示顶栏与底部导航）。`CaptureScreen` 用 `readLastCaptureMethod()` 默认选中上次用的方式（`local_capture_method`，默认拍照），切换时 `saveLastCaptureMethod()` 写回；识别范围只在拍照 / 相册两种云端方式下显示，上次选择由 `capturePreferences.ts` 的 `readLastCaptureScope()` / `saveLastCaptureScope()` 读写 `local_capture_scope`。页面挂载时只读调用一次 `inspectCloudConfiguration()`，未配置时显示警告条与「去设置云端模型」（会先中止进行中的识别再切到设置 tab）。开始按钮调用 `handleStartCapture(method, scope)`：`manual` 走 `handleManualCapture()`，其余走 `handleCapture()`。`openCaptureReview()` 只在栈顶仍是录入页时压入校对页，所以校对页叠在录入页之上、返回回到录入页；提交后 `switchToTab('library')` 一次清掉两层。离开录入页时，`goBack()` 与全局 `hardwareBackPress` 都先经 `abortCaptureWhenLeaving()`：弹出的是 `capture` 路由且有在途请求就 `abort()`，不写入任何题目。`shouldShowGlobalMessage()` 让全局提示条在录入页例外可见，打开相机失败、识别失败与「已取消识别」能直接显示在录入页上方。
 
-**单次请求**：`captureProblemCandidates()` 以前在多题请求失败时无条件再发一次单题请求，且两次都用同样的 60 秒上限，超时场景下最坏等待翻倍。现在只有 `response-not-json` / `response-shape-invalid` 这类「服务返回了内容但格式不兼容」才重试一次，且把这次重试的超时压到 20 秒；超时、网络中断、401/403、用户取消都直接保留照片退回手动录入。`IMAGE_PICKER_OPTIONS` 改为长边 1400px、质量 0.7，减少上传体积与视觉模型处理时间。识别上限由 `capturePreferences.ts` 读写 `local_capture_timeout_seconds`（30 / 60 / 120 / 180 秒，默认 60 秒，`local_` 前缀不参与局域网同步），设置页可选，首页与云端请求读同一个值。
+**单次请求**：`captureProblemCandidates()` 以前在多题请求失败时无条件再发一次单题请求，且两次都用同样的 60 秒上限，超时场景下最坏等待翻倍。现在只有 `response-not-json` / `response-shape-invalid` 这类「服务返回了内容但格式不兼容」才重试一次，且把这次重试的超时压到 20 秒；超时、网络中断、401/403、用户取消都直接保留照片退回手动录入。`IMAGE_PICKER_OPTIONS` 用长边 1600px、质量 0.8：密集田字格在低分辨率下边框容易糊在一起，小模型给的归一化题界会偏大或跨行，保住格子边框比省一点上传体积更重要；坐标是归一化的，改参数不影响题界。识别上限由 `capturePreferences.ts` 读写 `local_capture_timeout_seconds`（30 / 60 / 120 / 180 秒，默认 60 秒，`local_` 前缀不参与局域网同步），设置页可选，首页与云端请求读同一个值。
 
 **坐标系**：`capture/imageDisplay.ts` 的 `computeImageDisplayHeight()` 按原图宽高比算出显示高度，校对页与详情页都把 `<Image>` 设成 `height: '100%'` 铺满同一个 `cropSurface`，题界叠图与 `PanResponder` 也用这个容器。旧实现图片固定 240dp 高、容器固定 260dp 高，详情页还用 `resizeMode="contain"` 留白，同一个 `y=0.8` 在照片与框上落在不同像素位置，越靠下偏差越大。现在图片、题界、拖拽三者共用一套归一化坐标，且不再被拉伸或留白扭曲。
 
 **坐标制式容错**：`artificial_intelligence/boundingBoxNormalization.ts` 按数量级判断云端返回的题界：0 到 1（允许轻微越界后 clamp）、百分比按 100、0 到 1000 网格按 1000、超过 1000 且有原图尺寸时按像素除以宽高；判断不了就返回 `null`，不再像旧 `requireBoundingBox()` 那样把大于 1 的值一律截到 1、把框画到右下角。`pickProblemImage()` 把 `react-native-image-picker` 返回的 `width` / `height` 带进 `CapturedImageAsset` 与 `ProblemImageInput`，供像素换算与按原图比例显示。
+
+**题界精度后处理**：`capture/boundingBoxValidation.ts` 是不含原生依赖的纯逻辑层，`MAXIMUM_REASONABLE_BOX_AREA = 0.06`、`MAXIMUM_BOX_OVERLAP_RATIO = 0.25`。`findSuspiciousBoundingBoxIndexes()` 标出面积超过整页 6% 或与另一框重叠超过较小框 25% 的框；`capturePipeline.ts` 的 `markSuspiciousBoundingBoxes()` 在 `splitCombinedResults()` 之后把它们置为 `boundingBoxIsEstimated`，与自动拆分的估算框共用同一标记。只标记、不改坐标、不丢弃题目，校对页提示「重画题界」在照片上拖一次即可修正，避免用启发式去猜正确框。`__tests__/boundingBoxValidation.test.ts` 锁住阈值、null 框与接入点。
+
+**离线题界评测**：`scripts/evaluate_bounding_boxes.py` 从 `prompts.ts` 读 `PROMPT_VERSION` 与两段提示词、从 `capturePipeline.ts` 读图片参数，复刻 `normalizeCloudBoundingBox()` 与上述可疑框判定，请求体与 `cloudClient.ts` 对齐；把 `samples/` 里的原始照片按同一参数缩放后逐个模型请求，输出题目数、可疑框数、面积中位数与最大值、耗时与 token 用量到 `bounding-box-report.json`。样本与报告由 `.gitignore` 排除，`OPENROUTER_API_KEY` 只从环境变量读。第八版提示词那轮离线评测未覆盖题界精度，`seed2mini` 的跨行框正是由真机截图发现的，因此这一轮补上可比对的口径。
 
 **人工重框**：校对页每道候选仍有「重画题界」「清除题界」。点「重画题界」进入 `BoundingBoxDrawMode = { kind: 'redraw', targetIdentifier }`，下一次在照片上拖拽替换该题的 `boundingBox` 并清掉「估算」标记，题干、答案、解析全部保留；不需要删除候选再重新填写。倾斜或翻拍照片里视觉模型定位本身不精确，这一步是必需的兜底，不承诺自动题界等于版面还原。
 
@@ -567,7 +573,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 举一反三变式题 | 云端生成 + 作答记录 | 生成结果可关联原题 | 已实现 |
 | P1 | 统计 Dashboard | 知识点/难度/时间维度正确率 + 云端薄弱点总结 | 数据与 `review_attempt` 聚合结果一致 | 已实现 |
 | P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 | 已实现 |
-| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、重画题界、显式「＋ 添加题界」模式与框角 ✕ 删除 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算；非编辑态在照片上滑动只滚动页面、不新增框 | 已实现；真机多题试卷校准仍待实拍验证 |
+| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、过大/重叠框标记复核、重画题界、显式「＋ 添加题界」模式与框角 ✕ 删除 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算；非编辑态在照片上滑动只滚动页面、不新增框 | 已实现；真机多题试卷校准与候选模型离线比对仍待实拍验证 |
 | P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、失败不再二次请求 | 取消后立即返回，超时不翻倍等待 | 已实现 |
 | Android 首期 | 学科与学生档案划分 | schema 4（`student` 表、`problem.subject_id` / `student_id`）、默认档案与升级回填、同步实体与旧备份兼容 | 旧题归入默认学生，两端同步后档案与归属一致，旧 `.ewbbackup` 可导入 | 已实现 |
 | Android 首期 | 学科与学生侧滑抽屉 | 三个主 tab 只读顶栏（圆形菜单按钮 + 当前学生 / 学科 / 同步状态）、遮罩 + 固定深色面板、含「全部 / 未分类」的切换列表与「＋ 新增学生 / ＋ 新增科目」入口、底部同步状态、字段优先的头像与图标 | 点一行即切换当前学生 / 学科，特殊值行同样高亮；主 tab 不再有可点选的维度 chip；不加运行时权限 | 已实现；真机待复核 |

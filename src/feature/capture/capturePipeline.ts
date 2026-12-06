@@ -25,6 +25,7 @@ import {
   type SkippedSection,
 } from '../artificial_intelligence/recognitionFilters';
 import type { DimensionAssignment } from '../dimensions/dimensionConstants';
+import { findSuspiciousBoundingBoxIndexes } from './boundingBoxValidation';
 import {
   splitCombinedResults,
   splitEditableCandidateText,
@@ -131,15 +132,30 @@ export interface CommitResult {
   attachmentRelativePath: string;
 }
 
-// 长边 1400、质量 0.7：整页文字仍可辨认，但 base64 体积明显小于 1600/0.8，
-// 移动网络上传与视觉模型处理都更快。宽高按原比例缩放，题界坐标不受影响。
+// 密集田字格的边界在低分辨率下容易糊在一起，小模型给归一化题界时容易
+// 框偏大或跨行；长边 1600、质量 0.8 保住格子边框，代价是上传体积与耗时上升。
+// 宽高按原比例缩放，题界坐标是归一化的，不受影响。
 const IMAGE_PICKER_OPTIONS = {
   mediaType: 'photo' as const,
-  quality: 0.7 as const,
+  quality: 0.8 as const,
   includeBase64: true,
-  maxWidth: 1400,
-  maxHeight: 1400,
+  maxWidth: 1600,
+  maxHeight: 1600,
 };
+
+/** 过大或互相重叠的框标成需要复核，交给校对页提示重画，坐标本身不动。 */
+function markSuspiciousBoundingBoxes(
+  results: readonly ProblemCandidateResult[],
+): ProblemCandidateResult[] {
+  const suspicious = findSuspiciousBoundingBoxIndexes(
+    results.map(result => result.boundingBox),
+  );
+  return results.map((result, index) =>
+    suspicious.has(index) && !result.boundingBoxIsEstimated
+      ? { ...result, boundingBoxIsEstimated: true }
+      : result,
+  );
+}
 
 function createEditableCandidate(
   result: ProblemCandidateResult,
@@ -426,7 +442,9 @@ export async function captureProblemCandidates(
       scope,
       listSubjectNamesForPrompt(captureOptions.subjects ?? []),
     );
-    results = splitCombinedResults(multiple.problems, scope);
+    results = markSuspiciousBoundingBoxes(
+      splitCombinedResults(multiple.problems, scope),
+    );
     summary.groupTitle = multiple.groupTitle;
     summary.recognizedSubjectName = multiple.subject ?? null;
     summary.skippedSections = multiple.skippedSections ?? [];

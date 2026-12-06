@@ -5,8 +5,8 @@ import {
 } from '../src/feature/artificial_intelligence/prompts';
 
 describe('整页多题识别提示词', () => {
-  it('版本号为 8（第八版收紧词语格拆分粒度），已入库结果可据此追溯', () => {
-    expect(PROMPT_VERSION).toBe('8');
+  it('版本号为 9（第九版收紧密集格子的逐格题界），已入库结果可据此追溯', () => {
+    expect(PROMPT_VERSION).toBe('9');
   });
 
   it('要求先判断学科，并把跳过的大题写进 skippedSections', () => {
@@ -64,6 +64,14 @@ describe('整页多题识别提示词', () => {
     const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
     expect(prompt).toContain('并排的两个音节格属于同一道题');
     expect(prompt).toContain('不要再按单字或单个音节拆开');
+  });
+
+  it('逐格题界不与「整行文字」冲突，密集格子不跨行不跨列', () => {
+    const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
+    expect(prompt).toContain('上下边缘贴住该项目的格子外沿');
+    expect(prompt).toContain('不要框到上下相邻的行或左右相邻的列');
+    expect(prompt).toContain('密集排列的田字格、方格、词语格要逐格给框');
+    expect(prompt).not.toContain('框的上下边缘要覆盖该题目整行文字');
   });
 
   it('明确要求归一化小数坐标，并禁止把页边横线当成题目区域', () => {

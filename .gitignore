@@ -82,3 +82,8 @@ version.json
 # WorkBuddy workspace data (local notes and logs, not part of the repository)
 .workbuddy/
 .gradle-local-build.log
+
+# 题界精度评测的本地样本与报告（含原始照片，不入库）
+/samples/
+/bounding-box-report.json
+__pycache__/
