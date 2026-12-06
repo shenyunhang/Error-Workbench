@@ -234,7 +234,12 @@ export async function downloadUpdateInBackground(
 
   const relocated = await relocateApkForInstallation(downloadPath);
   const installablePath = relocated ? INSTALLABLE_UPDATE_APK_PATH : downloadPath;
-  await removeSystemDownload(pending.downloadId);
+  if (relocated) {
+    // 包已经挪出系统下载器的目标路径，这时 remove() 只会清掉一条失效记录。
+    await removeSystemDownload(pending.downloadId);
+  }
+  // 搬迁失败时故意不 remove：包还躺在下载器的目标路径上，remove() 会异步把它
+  // 删掉，等于把刚下完的唯一一份安装包丢了。宁可在系统下载列表里留一条记录。
   writePendingBackgroundDownload(null);
 
   // 校验不过时 verifyDownloadedApk 会删掉这个文件，下一轮自然重新下载。

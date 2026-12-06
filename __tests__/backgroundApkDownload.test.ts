@@ -240,6 +240,12 @@ describe('系统下载器接管更新包下载，下载完成只停在待确认'
     ).toEqual(readyToInstall(DOWNLOAD_PATH));
     expect(verifyOnly).toHaveBeenCalledWith(DOWNLOAD_PATH, RELEASE.sha256);
     expect(verifyAndInstall).not.toHaveBeenCalled();
+    // 包还在下载器的目标路径上，remove() 会异步把它删掉，这时必须跳过。
+    expect(remove).not.toHaveBeenCalled();
+    expect(writeSetting).toHaveBeenLastCalledWith(
+      BACKGROUND_DOWNLOAD_SETTING_KEY,
+      '',
+    );
   });
 
   test('已有校验通过的安装包时不再入队下载，只重新进入待确认', async () => {
