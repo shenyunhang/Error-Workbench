@@ -118,12 +118,28 @@ export function readRepositorySettings(): { owner: string; repository: string } 
   };
 }
 
+export const RELEASE_ASSET_MIRROR_SETTING_KEY = 'release_asset_mirror_prefix';
+
+/**
+ * 资产下载镜像前缀；空串表示不启用，检查更新与下载都只走 github.com 直连。
+ * 这是用户自己填的偏好而非本机状态，所以不在 isLocalOnlySetting 里，
+ * 会随局域网同步带到其它设备——同一个网络下通常也需要同一个镜像。
+ */
+export function saveReleaseAssetMirrorPrefix(prefix: string): void {
+  setSetting(RELEASE_ASSET_MIRROR_SETTING_KEY, prefix.trim());
+}
+
+export function readReleaseAssetMirrorPrefix(): string {
+  return getSetting(RELEASE_ASSET_MIRROR_SETTING_KEY) ?? '';
+}
+
 /** 首个版本开箱即可检查更新：仓库默认值指向本项目，versionCode 从原生模块读取。 */
 export async function readReleaseCheckConfiguration(): Promise<{
   owner: string;
   repository: string;
   currentVersionCode: number;
   cachedEtag: string | undefined;
+  assetMirrorPrefix: string;
 }> {
   const { owner, repository } = readRepositorySettings();
   const storedVersionCode = Number(getSetting('current_version_code') ?? '0');
@@ -132,5 +148,6 @@ export async function readReleaseCheckConfiguration(): Promise<{
     repository,
     currentVersionCode: storedVersionCode > 0 ? storedVersionCode : 1,
     cachedEtag: getSetting('release_etag') ?? undefined,
+    assetMirrorPrefix: readReleaseAssetMirrorPrefix(),
   };
 }

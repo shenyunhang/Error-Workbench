@@ -25,8 +25,10 @@ import {
   DEFAULT_PROVIDER_IDENTIFIER,
   applyProviderConfigurationTransfer,
   readProviderConfigurationTransfer,
+  readReleaseAssetMirrorPrefix,
   readRepositorySettings,
   saveCloudProviderSettings,
+  saveReleaseAssetMirrorPrefix,
   saveRepositorySettings,
 } from '../../feature/settings/providerSettings';
 import {
@@ -99,6 +101,7 @@ export default function SettingsScreen({
     owner: 'shenyunhang',
     repository: DEFAULT_GITHUB_REPOSITORY,
   });
+  const [assetMirrorForm, setAssetMirrorForm] = useState('');
   const [backupFiles, setBackupFiles] = useState<string[]>([]);
   const [selectedBackupFile, setSelectedBackupFile] = useState<string | null>(
     null,
@@ -141,6 +144,7 @@ export default function SettingsScreen({
           : String(provider.temperature),
     }));
     setRepositoryForm(readRepositorySettings());
+    setAssetMirrorForm(readReleaseAssetMirrorPrefix());
     setBackupStatus(getBackupStatus());
     setAutomaticUpdatePreferences(readAutomaticUpdatePreferences());
     setCaptureTimeoutSeconds(readCaptureTimeoutSeconds());
@@ -261,6 +265,17 @@ export default function SettingsScreen({
     setLocalMessage('GitHub 仓库信息已保存，可在本页直接检查更新');
     onMessage('GitHub 仓库信息已更新');
   }, [onMessage, repositoryForm]);
+
+  const handleSaveAssetMirror = useCallback(() => {
+    saveReleaseAssetMirrorPrefix(assetMirrorForm);
+    const trimmed = assetMirrorForm.trim();
+    setAssetMirrorForm(trimmed);
+    setLocalMessage(
+      trimmed.length === 0
+        ? '已清空镜像，资产下载只走 github.com 直连'
+        : '镜像已保存，直连失败时会自动改走它',
+    );
+  }, [assetMirrorForm]);
 
   const handleAutomaticUpdateChange = useCallback(
     (patch: Partial<Pick<
@@ -567,6 +582,24 @@ export default function SettingsScreen({
         isDarkMode={isDarkMode}
       />
       <ActionButton label="保存仓库信息" onPress={handleSaveRepository} />
+
+      <TextField
+        label="资产下载镜像（可留空）"
+        value={assetMirrorForm}
+        onChangeText={setAssetMirrorForm}
+        isDarkMode={isDarkMode}
+      />
+      <ActionButton
+        label="保存镜像地址"
+        onPress={handleSaveAssetMirror}
+      />
+      <MessageText isDarkMode={isDarkMode}>
+        检查更新要连两个域名：api.github.com 取版本列表，github.com 取
+        version.json 和安装包。只有后者走不通时才需要镜像——填 ghproxy
+        这类「前缀 + 原始地址」的加速站即可，末尾有没有斜杠都行，留空表示只用直连。
+        直连成功时不会碰镜像，只有直连失败才改走它，安装包会跟着走同一条路。
+        镜像是否可信由你自己判断，下载完仍按 version.json 里的 SHA-256 校验。
+      </MessageText>
 
       <Card isDarkMode={isDarkMode}>
         <ToggleRow

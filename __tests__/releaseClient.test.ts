@@ -1,4 +1,5 @@
 import {
+  buildMirroredAssetUrl,
   checkLatestRelease,
   RELEASE_METADATA_ASSET_NAME,
   selectReleaseVariant,
@@ -139,6 +140,125 @@ describe('GitHub Releases 版本检查', () => {
       expect(result.release.apkDownloadUrl).toContain('.apk');
       expect(result.etag).toBe('"new-etag"');
     }
+  });
+
+  // api.github.com 与 github.com 是两条独立链路，实测遇到过前者 5/5 通、
+  // 后者 0/5 全超时的网络。镜像只给第二步兜底，而且必须是「直连优先」：
+  // 网络正常时没理由把流量绕给第三方。
+  test('配了镜像但直连成功时根本不碰镜像', async () => {
+    const fetchImplementation = jest
+      .fn()
+      .mockResolvedValueOnce(buildResponse(200, RELEASE_PAYLOAD, '"new-etag"'))
+      .mockResolvedValueOnce(buildResponse(200, RELEASE_METADATA));
+
+    const result = await checkLatestRelease({
+      owner: 'owner',
+      repository: 'error-workbench',
+      currentVersionCode: 10,
+      assetMirrorPrefix: 'https://mirror.invalid/',
+      fetchImplementation: fetchImplementation as unknown as typeof fetch,
+    });
+
+    expect(fetchImplementation).toHaveBeenCalledTimes(2);
+    expect(fetchImplementation.mock.calls[1][0]).toBe(
+      'https://example.invalid/version.json',
+    );
+    expect(result.status).toBe('update-available');
+    if (result.status === 'update-available') {
+      // 直连拿到的元数据，安装包也该是原地址。
+      expect(result.release.apkDownloadUrl).toBe(
+        'https://example.invalid/error-workbench-1.2.0.apk',
+      );
+    }
+  });
+
+  test('直连失败时改走镜像，安装包跟着走同一条路', async () => {
+    const fetchImplementation = jest
+      .fn()
+      .mockResolvedValueOnce(buildResponse(200, RELEASE_PAYLOAD, '"new-etag"'))
+      .mockRejectedValueOnce(new Error('Network request failed'))
+      .mockResolvedValueOnce(buildResponse(200, RELEASE_METADATA));
+
+    const result = await checkLatestRelease({
+      owner: 'owner',
+      repository: 'error-workbench',
+      currentVersionCode: 10,
+      assetMirrorPrefix: 'https://mirror.invalid/',
+      fetchImplementation: fetchImplementation as unknown as typeof fetch,
+    });
+
+    expect(fetchImplementation).toHaveBeenCalledTimes(3);
+    expect(fetchImplementation.mock.calls[2][0]).toBe(
+      'https://mirror.invalid/https://example.invalid/version.json',
+    );
+    expect(result.status).toBe('update-available');
+    if (result.status === 'update-available') {
+      // version.json 走了镜像，说明资产域名直连不通；APK 在同一个域名上，
+      // 还用原地址下必然也下不动。
+      expect(result.release.apkDownloadUrl).toBe(
+        'https://mirror.invalid/https://example.invalid/error-workbench-1.2.0.apk',
+      );
+    }
+  });
+
+  test('直连与镜像都失败时，消息要能看出两条都试过', async () => {
+    const fetchImplementation = jest
+      .fn()
+      .mockResolvedValueOnce(buildResponse(200, RELEASE_PAYLOAD, '"new-etag"'))
+      .mockRejectedValueOnce(new Error('Network request failed'))
+      .mockResolvedValueOnce(buildResponse(504, null));
+
+    const result = await checkLatestRelease({
+      owner: 'owner',
+      repository: 'error-workbench',
+      currentVersionCode: 10,
+      assetMirrorPrefix: 'https://mirror.invalid',
+      fetchImplementation: fetchImplementation as unknown as typeof fetch,
+    });
+
+    expect(result.status).toBe('check-failed');
+    if (result.status === 'check-failed') {
+      expect(result.reason).toBe('metadata-invalid');
+      expect(result.message).toBe(
+        `下载 ${RELEASE_METADATA_ASSET_NAME} 失败：直连 Network request failed，镜像 HTTP 504`,
+      );
+    }
+  });
+
+  test('没配镜像时直连失败就直接报错，不多发一次请求', async () => {
+    const fetchImplementation = jest
+      .fn()
+      .mockResolvedValueOnce(buildResponse(200, RELEASE_PAYLOAD, '"new-etag"'))
+      .mockRejectedValueOnce(new Error('Network request failed'));
+
+    const result = await checkLatestRelease({
+      owner: 'owner',
+      repository: 'error-workbench',
+      currentVersionCode: 10,
+      assetMirrorPrefix: '   ',
+      fetchImplementation: fetchImplementation as unknown as typeof fetch,
+    });
+
+    expect(fetchImplementation).toHaveBeenCalledTimes(2);
+    expect(result.status).toBe('check-failed');
+    if (result.status === 'check-failed') {
+      expect(result.message).toBe(
+        `下载 ${RELEASE_METADATA_ASSET_NAME} 失败：Network request failed`,
+      );
+    }
+  });
+
+  test('镜像前缀的斜杠与空白不影响拼接结果', () => {
+    const asset = 'https://github.com/o/r/releases/download/v1/app.apk';
+    const expected = `https://mirror.invalid/${asset}`;
+    expect(buildMirroredAssetUrl('https://mirror.invalid', asset)).toBe(expected);
+    expect(buildMirroredAssetUrl('https://mirror.invalid/', asset)).toBe(expected);
+    expect(buildMirroredAssetUrl('https://mirror.invalid///', asset)).toBe(expected);
+    expect(buildMirroredAssetUrl('  https://mirror.invalid/  ', asset)).toBe(expected);
+    // 空配置表示不启用，必须原样返回，调用方靠这个判断有没有镜像可用。
+    expect(buildMirroredAssetUrl('', asset)).toBe(asset);
+    expect(buildMirroredAssetUrl('   ', asset)).toBe(asset);
+    expect(buildMirroredAssetUrl(undefined, asset)).toBe(asset);
   });
 
   test('当前版本不低于最新版本时判定无更新', async () => {

@@ -29,6 +29,14 @@ export interface ReleaseCheckOptions {
    * 为空表示拿不到设备架构，此时回落到元数据的顶层安装包。
    */
   supportedAbis?: string[];
+  /**
+   * 资产下载镜像前缀，空串表示不启用。
+   *
+   * 检查更新要连两个域名：api.github.com 取 Release 列表，github.com 取
+   * version.json 与 APK。实测存在前者 5/5 通、后者 0/5 全超时的网络，这时
+   * 整条更新链路都卡在第二步。配置镜像后，第二步直连失败会自动改走镜像。
+   */
+  assetMirrorPrefix?: string;
   fetchImplementation?: typeof fetch;
 }
 
@@ -65,6 +73,25 @@ interface ReleaseMetadata {
   sha256: string;
   /** 分架构安装包列表；v0.8.5 及更早的 version.json 没有这个字段。 */
   variants: ReleaseVariant[];
+}
+
+/**
+ * 把 github.com 的资产地址套上镜像前缀。
+ *
+ * ghproxy 一类的镜像都是「前缀 + 完整原始 URL」的形式，所以这里不拆解原地址，
+ * 只做拼接：前缀末尾有没有斜杠、前后有没有空格都当成同一个配置，免得用户从
+ * 网页上复制下来多带一个字符就不生效。前缀为空或只有空白时原样返回，
+ * 调用方据此判断「没配镜像」。
+ */
+export function buildMirroredAssetUrl(
+  mirrorPrefix: string | undefined,
+  assetUrl: string,
+): string {
+  const trimmed = (mirrorPrefix ?? '').trim();
+  if (trimmed.length === 0) {
+    return assetUrl;
+  }
+  return `${trimmed.replace(/\/+$/, '')}/${assetUrl}`;
 }
 
 function buildReleasesUrl(owner: string, repository: string): string {
@@ -234,25 +261,58 @@ export async function checkLatestRelease(
     };
   }
 
-  let metadataValue: unknown;
-  try {
-    const metadataResponse = await fetchImplementation(metadataAsset.browser_download_url);
-    if (!metadataResponse.ok) {
+  /** 取一次 version.json；失败时返回原因而不抛，交给调用处决定要不要换条路。 */
+  const fetchMetadata = async (
+    url: string,
+  ): Promise<{ ok: true; value: unknown } | { ok: false; reason: string }> => {
+    try {
+      const metadataResponse = await fetchImplementation(url);
+      if (!metadataResponse.ok) {
+        return { ok: false, reason: `HTTP ${metadataResponse.status}` };
+      }
+      return { ok: true, value: await metadataResponse.json() };
+    } catch (error) {
       return {
-        status: 'check-failed',
-        reason: 'metadata-invalid',
-        message: `版本元数据下载失败，HTTP ${metadataResponse.status}`,
+        ok: false,
+        reason:
+          error instanceof Error ? error.message : '版本元数据解析失败',
       };
     }
-    metadataValue = await metadataResponse.json();
-  } catch (error) {
+  };
+
+  const mirroredMetadataUrl = buildMirroredAssetUrl(
+    options.assetMirrorPrefix,
+    metadataAsset.browser_download_url,
+  );
+  const mirrorAvailable =
+    mirroredMetadataUrl !== metadataAsset.browser_download_url;
+
+  // 先直连：网络正常时没必要把流量绕给第三方，镜像只在走不通时兜底。
+  let metadataValue: unknown;
+  const direct = await fetchMetadata(metadataAsset.browser_download_url);
+  let usedMirror = false;
+  if (direct.ok) {
+    metadataValue = direct.value;
+  } else if (!mirrorAvailable) {
     return {
       status: 'check-failed',
       reason: 'metadata-invalid',
       // 资产走的是 github.com，和 api.github.com 是两条独立的链路：
       // 实测存在 API 通、资产域名全超时的网络，这一步必须能单独认出来。
-      message: `下载 ${RELEASE_METADATA_ASSET_NAME} 失败：${error instanceof Error ? error.message : '版本元数据解析失败'}`,
+      message: `下载 ${RELEASE_METADATA_ASSET_NAME} 失败：${direct.reason}`,
     };
+  } else {
+    const viaMirror = await fetchMetadata(mirroredMetadataUrl);
+    if (!viaMirror.ok) {
+      return {
+        status: 'check-failed',
+        reason: 'metadata-invalid',
+        // 两条路都写进去：只报其中一条，排查时会误以为另一条没试过。
+        message: `下载 ${RELEASE_METADATA_ASSET_NAME} 失败：直连 ${direct.reason}，镜像 ${viaMirror.reason}`,
+      };
+    }
+    metadataValue = viaMirror.value;
+    usedMirror = true;
   }
 
   const metadata = parseReleaseMetadata(metadataValue);
@@ -296,7 +356,14 @@ export async function checkLatestRelease(
       versionCode: metadata.versionCode,
       versionName: metadata.versionName,
       abi: selection.variant.abi,
-      apkDownloadUrl: apkAsset.browser_download_url,
+      // version.json 走了镜像，说明资产域名这会儿直连不通，APK 在同一个域名上，
+      // 没理由认为它单独能通，于是跟着走同一条路。
+      apkDownloadUrl: usedMirror
+        ? buildMirroredAssetUrl(
+            options.assetMirrorPrefix,
+            apkAsset.browser_download_url,
+          )
+        : apkAsset.browser_download_url,
       apkSizeBytes:
         typeof apkAsset.size === 'number' &&
         Number.isFinite(apkAsset.size) &&
