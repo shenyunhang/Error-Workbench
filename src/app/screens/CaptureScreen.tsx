@@ -26,7 +26,7 @@ import {
   Banner,
   Card,
   ChoiceChip,
-  PageHeader,
+  CircularBackButton,
   Pill,
   ProgressBar,
   SectionTitle,
@@ -121,17 +121,35 @@ export default function CaptureScreen({
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
       contentContainerStyle={applicationStyles.content}>
-      <ActionButton
-        label={isCapturing && canCancelCapture ? `${backLabel}（取消识别）` : backLabel}
-        onPress={onBack}
-        tone="secondary"
-        isDarkMode={isDarkMode}
-      />
-      <PageHeader
-        title="录入错题"
-        subtitle={`录入到：${assignmentText}`}
-        isDarkMode={isDarkMode}
-      />
+      <View style={applicationStyles.circularHeaderGroup}>
+        <View style={applicationStyles.circularHeaderRow}>
+          <CircularBackButton
+            label={
+              isCapturing && canCancelCapture
+                ? `${backLabel}（取消识别）`
+                : backLabel
+            }
+            onPress={onBack}
+            isDarkMode={isDarkMode}
+          />
+          <Text
+            style={[applicationStyles.circularHeaderTitle, { color: palette.text }]}
+            numberOfLines={1}>
+            录入错题
+          </Text>
+          <View style={applicationStyles.circularHeaderSpacer} />
+        </View>
+        <Text
+          style={[
+            applicationStyles.subtitle,
+            applicationStyles.circularHeaderSubtitle,
+            { color: palette.mutedText },
+          ]}>
+          {`录入到：${assignmentText}${
+            isCapturing && canCancelCapture ? ' · 点左上角返回将取消识别' : ''
+          }`}
+        </Text>
+      </View>
 
       <SectionTitle isDarkMode={isDarkMode}>录入方式</SectionTitle>
       <Card isDarkMode={isDarkMode}>

@@ -326,6 +326,48 @@ export function ActionButton({
   );
 }
 
+interface CircularBackButtonProps {
+  /** 真实来处，用作无障碍标签；图标本身不显示文字。 */
+  label: string;
+  onPress: () => void;
+  isDarkMode?: boolean;
+}
+
+/**
+ * 左上角圆形返回按钮：浅底细箭头，按压反馈与其它按钮一致。
+ * 文案不铺满整行，让页头标题可以居中排在同一行。
+ */
+export function CircularBackButton({
+  label,
+  onPress,
+  isDarkMode,
+}: CircularBackButtonProps) {
+  const systemIsDarkMode = useColorScheme() === 'dark';
+  const palette = usePalette(isDarkMode ?? systemIsDarkMode);
+  const { scale, handlePressIn, handlePressOut } = usePressScale();
+  return (
+    <AnimatedTouchableOpacity
+      style={[
+        applicationStyles.circularBackButton,
+        {
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          transform: [{ scale }],
+        },
+      ]}
+      onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
+      activeOpacity={0.82}
+      accessibilityRole="button"
+      accessibilityLabel={label}>
+      <Text style={[applicationStyles.circularBackArrow, { color: palette.text }]}>
+        ‹
+      </Text>
+    </AnimatedTouchableOpacity>
+  );
+}
+
 interface TextFieldProps {
   label?: string;
   value: string;
