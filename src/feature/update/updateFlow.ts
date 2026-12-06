@@ -81,12 +81,13 @@ function lastPathSegment(path: string): string {
 }
 
 /**
- * 挂起的下载还值不值得继续下完。
+ * 本机存着的这个待更新版本还值不值得继续处理。
  *
- * 挂起状态存在本机，App 升级或用户跳过版本之后它不会自动消失：恢复时
- * 照着旧记录接着下，下完只会弹出一张装不上的降级确认卡，白费一次整包流量。
+ * 挂起的下载和待确认的安装包都记在本机，App 升级或用户跳过版本之后它们不会
+ * 自动消失：旧记录指向的版本可能已经不比当前版本新了，接着下完或照常提醒，
+ * 最后只会得到一张装不上的降级确认卡。
  */
-export function isPendingDownloadObsolete(params: {
+export function isStoredUpdateObsolete(params: {
   releaseVersionCode: number;
   installedVersionCode: number;
   skippedVersionCode: number;
@@ -95,6 +96,15 @@ export function isPendingDownloadObsolete(params: {
     params.releaseVersionCode <= params.installedVersionCode ||
     params.releaseVersionCode <= params.skippedVersionCode
   );
+}
+
+/** 用本机当前的已装版本与跳过记录做一次判断。 */
+export function isStoredUpdateObsoleteNow(releaseVersionCode: number): boolean {
+  return isStoredUpdateObsolete({
+    releaseVersionCode,
+    installedVersionCode: Number(getSetting('current_version_code') ?? '1'),
+    skippedVersionCode: readAutomaticUpdatePreferences().skippedVersionCode,
+  });
 }
 
 /**
@@ -106,12 +116,7 @@ export async function discardObsoletePendingDownload(): Promise<boolean> {
   if (pending === null) {
     return false;
   }
-  const obsolete = isPendingDownloadObsolete({
-    releaseVersionCode: pending.release.versionCode,
-    installedVersionCode: Number(getSetting('current_version_code') ?? '1'),
-    skippedVersionCode: readAutomaticUpdatePreferences().skippedVersionCode,
-  });
-  if (!obsolete) {
+  if (!isStoredUpdateObsoleteNow(pending.release.versionCode)) {
     return false;
   }
   await discardPendingBackgroundDownload(pending);

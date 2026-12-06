@@ -11,7 +11,8 @@ import { removeSystemDownload } from '../src/platform/systemDownloadManager';
 import { pruneStaleUpdateApks } from '../src/feature/update/androidUpdater';
 import {
   discardObsoletePendingDownload,
-  isPendingDownloadObsolete,
+  isStoredUpdateObsolete,
+  isStoredUpdateObsoleteNow,
   pruneStaleUpdateDownloads,
 } from '../src/feature/update/updateFlow';
 import {
@@ -308,11 +309,11 @@ describe('作废已经没有意义的挂起下载', () => {
   });
 });
 
-describe('isPendingDownloadObsolete', () => {
+describe('isStoredUpdateObsolete', () => {
   it('版本号低于或等于已装版本即作废', () => {
     for (const releaseVersionCode of [58, 59, 60]) {
       expect(
-        isPendingDownloadObsolete({
+        isStoredUpdateObsolete({
           releaseVersionCode,
           installedVersionCode: 60,
           skippedVersionCode: 0,
@@ -323,7 +324,7 @@ describe('isPendingDownloadObsolete', () => {
 
   it('用户已经跳过的版本也作废', () => {
     expect(
-      isPendingDownloadObsolete({
+      isStoredUpdateObsolete({
         releaseVersionCode: 61,
         installedVersionCode: 60,
         skippedVersionCode: 61,
@@ -333,11 +334,28 @@ describe('isPendingDownloadObsolete', () => {
 
   it('更高且未被跳过的版本保留', () => {
     expect(
-      isPendingDownloadObsolete({
+      isStoredUpdateObsolete({
         releaseVersionCode: 61,
         installedVersionCode: 60,
         skippedVersionCode: 59,
       }),
     ).toBe(false);
+  });
+});
+
+describe('isStoredUpdateObsoleteNow', () => {
+  // 待确认安装包的恢复也走这一支：升级之后那条记录指向的版本可能已经过时。
+  it('按本机已装版本判断，低于或等于即作废', () => {
+    readSetting.mockImplementation(key =>
+      key === 'current_version_code' ? '60' : null,
+    );
+    expect(isStoredUpdateObsoleteNow(60)).toBe(true);
+    expect(isStoredUpdateObsoleteNow(61)).toBe(false);
+  });
+
+  it('读不到已装版本时按 1 处理，不把真正的新版本误判成过时', () => {
+    readSetting.mockReturnValue(null);
+    expect(isStoredUpdateObsoleteNow(59)).toBe(false);
+    expect(isStoredUpdateObsoleteNow(1)).toBe(true);
   });
 });

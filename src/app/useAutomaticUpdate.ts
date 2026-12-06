@@ -27,6 +27,7 @@ import {
   downloadApplicationUpdate,
   installDownloadedApplicationUpdate,
   discardObsoletePendingDownload,
+  isStoredUpdateObsoleteNow,
   pruneStaleUpdateDownloads,
 } from '../feature/update/updateFlow';
 import {
@@ -277,11 +278,9 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     if (stored === null) {
       return false;
     }
-    if (
-      readAutomaticUpdatePreferences().skippedVersionCode >=
-      stored.release.versionCode
-    ) {
-      // 用户已经明确跳过这个版本，不再提醒。
+    if (isStoredUpdateObsoleteNow(stored.release.versionCode)) {
+      // 用户已经明确跳过这个版本，或者它已经不比已装版本新了——升级之后
+      // 残留的记录就是这样，再提醒一次只会提醒出一张装不上的降级确认卡。
       writePendingUpdateConfirmation(null);
       return false;
     }
