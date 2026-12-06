@@ -159,6 +159,7 @@ error-workbench/
 │   │   ├── PermissionCenter.tsx   # 权限状态与系统设置引导
 │   │   ├── DimensionContext.tsx   # 当前学生/学科、档案列表、录入归属
 │   │   ├── navigationStructure.ts  # 四项底部导航与三个摘要 tab 的唯一定义
+│   │   ├── settingsCategories.ts  # 设置分类入口的唯一定义
 │   │   ├── DimensionSummaryBar.tsx # 三个主 tab 共用的顶栏（圆形菜单按钮 + 当前学生 / 学科 / 同步状态）
 │   │   ├── DimensionAssignmentPicker.tsx
 │   │   ├── useRealtimeSynchronization.ts # 前台自动同步循环
@@ -256,7 +257,7 @@ error-workbench/
 | 讲解对话（流式） | 题目详情「AI 流式讲解对话」 | 题目上下文 + 历史消息 | SSE 流式回答 | `ai_conversation` + `ai_conversation_message` | 已实现 |
 | 举一反三 | 题目详情 | 原题 + 答案 + 解析 + 知识点 | 变式题 + 答案 + 解析 | `generated_variation` + `variation_attempt` | 已实现 |
 | 薄弱点总结 | 首页统计区 | 按知识点/难度/日期聚合的文本 | 文本小结 | 不落库 | 已实现 |
-| 连通性测试 | 设置页 | 一条极短文本 | 状态、耗时、HTTP 状态、失败分类 | 不落库 | 已实现 |
+| 连通性测试 | 设置页云端模型分类 | 一条极短文本 | 状态、耗时、HTTP 状态、失败分类 | 不落库 | 已实现 |
 
 ### 6.4 局域网同步（对等临时服务）
 
@@ -339,7 +340,7 @@ error-workbench/
 
 **下载与确认安装**：APK 落到 `getExternalFilesDir(null)/update/`（Android 10+ 无需存储权限，卸载自动清理）；两条下载路径完成后共用 `verifyDownloadedApk()` 只算 SHA-256，返回 `ready-to-install`，绝不安装。`DownloadManager.remove()` 会删除它自己写入的文件且清理异步发生，所以后台下载成功后先经 `relocateApkForInstallation()` 把包搬到 `update/error-workbench-install.apk`（仍在 `FileProvider` 的 `external-files-path` 范围内），再 `remove()` 清系统记录，最后才校验；搬迁失败时跳过 `remove()` 并从原路径校验。已校验的安装包由 `hasVerifiedInstallableUpdateApk()` 复用，避免权限引导或重试重复下载；入队前会清掉目标路径上的残留包。
 
-**确认边界**：下载完成、复用已校验包、回前台恢复挂起下载、手动点「下载更新包」四条路径都只返回 `ready-to-install`。`useAutomaticUpdate` 把 `DownloadedUpdate`（安装包路径 + Release）同时放在内存 state 和 `local_pending_update_confirmation` 里；设置页据此渲染「立即安装 / 稍后再说」确认卡，`updateStatus.ts` 在待确认时把徽标切成「待确认安装」并隐藏「下载更新包」按钮。只有 `confirmInstall()` 调 `installDownloadedApplicationUpdate()` → `verifyDownloadedApkAndInstall()`，重新校验 SHA-256、检查权限后 `installApk()`；全项目 `installApk()` 只有这一个上游调用链。缺少「安装未知应用」权限时确认卡保留，开启权限回来再点一次即可；校验不通过会删包并清掉确认卡。
+**确认边界**：下载完成、复用已校验包、回前台恢复挂起下载、手动点「下载更新包」四条路径都只返回 `ready-to-install`。`useAutomaticUpdate` 把 `DownloadedUpdate`（安装包路径 + Release）同时放在内存 state 和 `local_pending_update_confirmation` 里；设置页 GitHub 自更新分类据此渲染「立即安装 / 稍后再说」确认卡，`updateStatus.ts` 在待确认时把徽标切成「待确认安装」并隐藏「下载更新包」按钮。只有 `confirmInstall()` 调 `installDownloadedApplicationUpdate()` → `verifyDownloadedApkAndInstall()`，重新校验 SHA-256、检查权限后 `installApk()`；全项目 `installApk()` 只有这一个上游调用链。缺少「安装未知应用」权限时确认卡保留，开启权限回来再点一次即可；校验不通过会删包并清掉确认卡。
 
 待确认状态落在 `local_pending_update_confirmation`（`local_` 前缀排除局域网同步：另一台设备没有这个 APK 文件）。冷启动时 `restorePendingConfirmation()` 先于常规检查执行，**不受 12 小时节流限制**，恢复前重新算一遍 SHA-256，包被清理、被替换或版本对不上就丢弃记录，用户已「跳过此版本」的也不再提醒；恢复成功本次启动就不再检查，确认卡不会被覆盖。恢复只发生在冷启动，回前台不重复弹。持久化的是「有个包等你确认」而不是安装动作：退出 App 或进程被回收都不会自动安装，全项目 `installApk()` 仍然只有 `confirmInstall()` 一条上游链路。「稍后再说」只关本次会话的卡片、记录保留，下次打开 App 继续提醒；「立即安装」成功、校验失败、下载失败与「跳过此版本」才清掉记录。
 
@@ -451,9 +452,9 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **组件层**：`src/app/components.tsx` 提供 `BrandLogo`、`ScreenHeader`、`PageHeader`、`StatCard`、`Pill`、`Banner`、`ProgressBar`、`EmptyState`、`QuickAction` 与升级后的 `Card` / `ActionButton` / `ChoiceChip` / `ToggleRow`。`ActionButton` 的 `secondary` 从绿色实心改为白底描边，`tone` 增加 `success` / `ghost`；新增 `trailingAccessory?: React.ReactNode`，用 `buttonTrailingAccessory` 的 `marginLeft: 'auto'` 把独立次入口顶到按钮内部右侧，次入口自己响应点击，不连带触发主按钮的 `onPress`；未显式传 `isDarkMode` 时回落到 `useColorScheme()`。`ChoiceChip` 选中态改为品牌色实心。`QuickAction` 仍保留在组件库，但首页快捷录入区移除后已无调用方。
 
-**信息架构**：v0.4.1 时首页为品牌头 + 主录入 CTA + 四格统计 + 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息（v0.8.1 起识别范围与识别进度移到录入页）；v0.6.0 起权限、云端配置、版本更新与本机信息统一收进设置页（见 6.14）。统计内容不再单独占一个 tab，全部平铺进首页下半部的 `HomeStatisticsSections`，底部导航从五项收敛为四项（首页 / 错题库 / 复习 / 设置）；`TabKey` 只保留底部四项，`synchronization` / `dimensions` 与覆盖层一起由 `navigationStack.ts` 的路由栈承载（见下文「导航栈与 Android 返回键」），二级页可见时 `resolveHighlightedTab()` 让底部仍高亮「设置」。
+**信息架构**：v0.4.1 时首页为品牌头 + 主录入 CTA + 四格统计 + 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息（v0.8.1 起识别范围与识别进度移到录入页）；v0.6.0 起权限、云端配置、版本更新与本机信息统一收进设置页（见 6.14）。统计内容不再单独占一个 tab，全部平铺进首页下半部的 `HomeStatisticsSections`，底部导航从五项收敛为四项（首页 / 错题库 / 复习 / 设置）；`TabKey` 只保留底部四项，`synchronization` / `dimensions` 与覆盖层一起由 `navigationStack.ts` 的路由栈承载（见下文「导航栈与 Android 返回键」），二级页可见时 `resolveHighlightedTab()` 让底部仍高亮「设置」。设置主页不再平铺内容：`settingsCategories.ts` 定义八个入口，其中六个由 `settings-category` 路由开各自的分类二级页（`SettingsCategoryScreen.tsx` 统一壳，`src/app/screens/settings/` 下每个分类一个组件，各自读自己需要的设置），`dimensions` / `synchronization` 沿用原有页面；分类标题同一个定义供 `describeRouteLabel()` 生成返回文案。更新徽标放在主页入口上，确认卡与检查下载留在 GitHub 自更新分类页。
 
-**导航栈与 Android 返回键**：App 是单 Activity（不引入 react-navigation），`src/app/navigationStack.ts` 用纯数据 `NavigationState { tab, stack }` 记录页面位置：底部四项是底座，二级页（`synchronization` / `dimensions`）与覆盖层（`capture-review` / `problem-detail` / `ai-chat` / `dimension-drawer`）按打开顺序入栈。`topRoute()` 决定渲染哪一屏，`resolveBackAction()` 统一裁决「弹栈 → 回首页 → 二次确认退出」，`describeBackTargetLabel()` 按栈里真实的下一层生成返回按钮文案。`App.tsx` 是全项目唯一注册 `BackHandler.addEventListener('hardwareBackPress', ...)` 的地方，抽屉不再自己订阅，避免两个 handler 抢事件；系统返回键与 `AiChatScreen` / `ProblemDetailScreen` / `DimensionManagementScreen` / `SynchronizationScreen` / `CaptureReviewScreen` 的返回或取消按钮共用 `goBack()`。栈空且 `tab !== 'home'` 时先回首页；已在首页时第一次返回显示「再按一次返回键退出」并消费事件，两秒内的第二次返回才交给 `ReactActivity` 默认处理真正退出。抽屉里的「＋ 新增科目」用 `replaceTopRoute()` 把栈顶换成档案页，因此从错题库打开抽屉再进档案页，返回会回到错题库，而不是写死的设置页。点底部导航用 `switchToTab()` 清栈；`shouldShowDimensionSummary()` 与 `resolveHighlightedTab()` 让摘要条与底部高亮在二级页、覆盖层、抽屉三种情况下保持一致。回归见 `__tests__/navigationStack.test.ts`。
+**导航栈与 Android 返回键**：App 是单 Activity（不引入 react-navigation），`src/app/navigationStack.ts` 用纯数据 `NavigationState { tab, stack }` 记录页面位置：底部四项是底座，二级页（`synchronization` / `dimensions` / `settings-category`）与覆盖层（`capture-review` / `problem-detail` / `ai-chat` / `dimension-drawer`）按打开顺序入栈。`topRoute()` 决定渲染哪一屏，`resolveBackAction()` 统一裁决「弹栈 → 回首页 → 二次确认退出」，`describeBackTargetLabel()` 按栈里真实的下一层生成返回按钮文案。`App.tsx` 是全项目唯一注册 `BackHandler.addEventListener('hardwareBackPress', ...)` 的地方，抽屉不再自己订阅，避免两个 handler 抢事件；系统返回键与 `AiChatScreen` / `ProblemDetailScreen` / `DimensionManagementScreen` / `SynchronizationScreen` / `CaptureReviewScreen` 的返回或取消按钮共用 `goBack()`。栈空且 `tab !== 'home'` 时先回首页；已在首页时第一次返回显示「再按一次返回键退出」并消费事件，两秒内的第二次返回才交给 `ReactActivity` 默认处理真正退出。抽屉里的「＋ 新增科目」用 `replaceTopRoute()` 把栈顶换成档案页，因此从错题库打开抽屉再进档案页，返回会回到错题库，而不是写死的设置页。点底部导航用 `switchToTab()` 清栈；`shouldShowDimensionSummary()` 与 `resolveHighlightedTab()` 让摘要条与底部高亮在二级页、覆盖层、抽屉三种情况下保持一致。回归见 `__tests__/navigationStack.test.ts`。
 
 首页录入只有一个整宽的大号主按钮「＋ 录入错题」，调用 `onOpenCapture()` 打开录入页。v0.8.2 之前的「拍照录入 2/3（内部右侧「▧ 选照片」胶囊）+ 手动录入 1/3」主行已合并删除，对应的 `captureActionRow` / `captureActionPrimary` / `captureActionSecondary` / `capturePhotoAccessory*` 样式与 `ActionButton` 的 `trailingAccessory` 属性一并移除。原来的快捷录入区（从相册、手动录入、快速入库、其它录入方式）整块删除，`App.tsx` 的 `handleCapture()` 也去掉 `skipReview` 分支与 `captureAndStoreAllProblems()` 调用，`capturePhase` 不再有 `quick`；底层 `captureAndStoreAllProblems()` 与其单测仍保留，只是当前没有 UI 入口。计时、进度条与取消入口都在录入页。
 

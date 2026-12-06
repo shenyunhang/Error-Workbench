@@ -216,6 +216,16 @@ describe('二级页与底部高亮', () => {
     expect(describeBackTargetLabel(state)).toBe('返回设置');
   });
 
+  test('从设置进分类二级页，返回回设置且底部高亮设置', () => {
+    const state = openRoute(atTab('settings'), {
+      kind: 'settings-category',
+      category: 'cloud-model',
+    });
+    expect(resolveHighlightedTab(state)).toBe('settings');
+    expect(describeBackTargetLabel(state)).toBe('返回设置');
+    expect(pressBack(state)).toEqual(atTab('settings'));
+  });
+
   test('点底部导航换 tab 会清掉所有覆盖层与二级页', () => {
     const state = openRoute(
       openRoute(atTab('library'), detailRoute),
@@ -238,6 +248,7 @@ describe('返回裁决不会误退出', () => {
     const routes: NavigationRoute[] = [
       { kind: 'synchronization' },
       { kind: 'dimensions' },
+      { kind: 'settings-category', category: 'local-backup' },
       { kind: 'dimension-drawer' },
       captureRoute,
       captureReviewRoute,

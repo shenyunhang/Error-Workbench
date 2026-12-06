@@ -6,6 +6,7 @@
  * 写死的目标页。栈退空后先回首页 tab，再按一次才允许退出。
  */
 import type { CaptureCandidateBatch } from '../feature/capture/capturePipeline';
+import { describeSettingsEntryTitle, type SettingsCategoryKey } from './settingsCategories';
 import {
   DIMENSION_SUMMARY_TABS,
   TAB_DEFINITIONS,
@@ -23,6 +24,7 @@ export interface ImageViewerTarget {
 export type NavigationRoute =
   | { kind: 'synchronization' }
   | { kind: 'dimensions' }
+  | { kind: 'settings-category'; category: SettingsCategoryKey }
   | { kind: 'capture' }
   | { kind: 'capture-review'; batch: CaptureCandidateBatch }
   | { kind: 'problem-detail'; problemIdentifier: string }
@@ -83,12 +85,13 @@ export function isDimensionDrawerOpen(state: NavigationState): boolean {
   return topRoute(state)?.kind === 'dimension-drawer';
 }
 
-/** 局域网同步与档案管理不占导航项，底部仍高亮「设置」。 */
+/** 设置的各个二级页都不占导航项，底部仍高亮「设置」。 */
 export function resolveHighlightedTab(state: NavigationState): TabKey {
   const current = topRoute(state);
   if (
     current?.kind === 'synchronization' ||
-    current?.kind === 'dimensions'
+    current?.kind === 'dimensions' ||
+    current?.kind === 'settings-category'
   ) {
     return 'settings';
   }
@@ -173,6 +176,8 @@ function describeRouteLabel(route: NavigationRoute): string {
       return '档案划分';
     case 'synchronization':
       return '局域网同步';
+    case 'settings-category':
+      return describeSettingsEntryTitle(route.category);
     case 'dimension-drawer':
       return '侧滑抽屉';
     case 'image-viewer':

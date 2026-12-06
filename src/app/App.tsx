@@ -47,8 +47,10 @@ import OnboardingScreen, {
 import ProblemDetailScreen from './screens/ProblemDetailScreen';
 import ReviewScreen from './screens/ReviewScreen';
 import SettingsScreen from './screens/SettingsScreen';
+import SettingsCategoryScreen from './screens/settings/SettingsCategoryScreen';
 import SynchronizationScreen from './screens/SynchronizationScreen';
 import { TAB_DEFINITIONS } from './navigationStructure';
+import type { SettingsCategoryKey } from './settingsCategories';
 import type { CaptureEntryMethod, CapturePhase } from './captureEntry';
 import {
   EXIT_CONFIRMATION_MESSAGE,
@@ -371,10 +373,15 @@ export default function WorkbenchApp() {
     [handleCapture, handleManualCapture],
   );
 
-  /** 录入页里「去设置云端模型」：先放弃进行中的识别，再切到设置页。 */
+  /** 录入页里「去设置云端模型」：放弃识别后直接落到云端模型那一页。 */
   const handleOpenSettingsFromCapture = useCallback(() => {
     captureControllerRef.current?.abort();
-    setNavigation(current => switchToTab(current, 'settings'));
+    setNavigation(current =>
+      openRoute(switchToTab(current, 'settings'), {
+        kind: 'settings-category',
+        category: 'cloud-model',
+      }),
+    );
   }, []);
 
   const handleOpenAiChat = useCallback(
@@ -429,6 +436,11 @@ export default function WorkbenchApp() {
 
   const handleOpenDimensionManagement = useCallback(() => {
     setNavigation(current => openRoute(current, { kind: 'dimensions' }));
+    setMessage(null);
+  }, []);
+
+  const handleOpenSettingsCategory = useCallback((category: SettingsCategoryKey) => {
+    setNavigation(current => openRoute(current, { kind: 'settings-category', category }));
     setMessage(null);
   }, []);
 
@@ -538,11 +550,27 @@ export default function WorkbenchApp() {
                     ? current
                     : withoutOnboarding.next;
                 return destination === 'settings'
-                  ? switchToTab(base, 'settings')
+                  ? openRoute(switchToTab(base, 'settings'), {
+                      kind: 'settings-category',
+                      category: 'cloud-model',
+                    })
                   : switchToTab(base, 'home');
               });
               setMessage(destination === 'settings' ? '先填好服务地址、模型名与 API Key，再测试连通性' : null);
             }}
+          />
+        );
+      }
+      if (route.kind === 'settings-category') {
+        return (
+          <SettingsCategoryScreen
+            isDarkMode={isDarkMode}
+            category={route.category}
+            backLabel={backLabel}
+            onBack={goBack}
+            onMessage={setMessage}
+            onAutomaticUpdateSettingsChanged={automaticUpdate.checkNow}
+            automaticUpdate={automaticUpdate}
           />
         );
       }
@@ -600,10 +628,9 @@ export default function WorkbenchApp() {
         return (
           <SettingsScreen
             isDarkMode={isDarkMode}
-            onMessage={setMessage}
-            onAutomaticUpdateSettingsChanged={automaticUpdate.checkNow}
             onOpenSynchronization={handleOpenSynchronization}
             onOpenDimensionManagement={handleOpenDimensionManagement}
+            onOpenCategory={handleOpenSettingsCategory}
             automaticUpdate={automaticUpdate}
           />
         );
