@@ -34,7 +34,7 @@ export interface DimensionDrawerProps {
   hasPairedPeers: boolean;
   lastSyncedAt: number | null;
   onClose: () => void;
-  /** 「＋ 新增科目」跳到已有的档案划分页，不在抽屉里重复一套增删改。 */
+  /** 「＋ 新增学生」与「＋ 新增科目」都跳到已有的档案划分页。 */
   onManageDimensions: () => void;
 }
 
@@ -67,6 +67,47 @@ function DrawerSectionLabel({
   );
 }
 
+/** 抽屉里的新增入口：不在抽屉内重复一套增删改，直接跳档案划分页。 */
+function DrawerAddRow({
+  label,
+  onPress,
+}: {
+  label: string;
+  onPress: () => void;
+}): React.ReactElement {
+  return (
+    <TouchableOpacity
+      onPress={onPress}
+      activeOpacity={0.8}
+      accessibilityLabel={label}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        minHeight: 46,
+        paddingHorizontal: SPACING.medium,
+        marginTop: SPACING.tiny,
+      }}>
+      <Text
+        style={{
+          width: 26,
+          fontSize: 18,
+          color: DRAWER_COLORS.textSubtle,
+          textAlign: 'center',
+        }}>
+        ＋
+      </Text>
+      <Text
+        style={{
+          marginLeft: SPACING.medium,
+          color: DRAWER_COLORS.textSubtle,
+          fontSize: FONT_SIZE.label,
+        }}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
 function EmptyProfileHint({ text }: { text: string }): React.ReactElement {
   return (
     <Text
@@ -83,7 +124,7 @@ function EmptyProfileHint({ text }: { text: string }): React.ReactElement {
 
 /**
  * 学生与学科共用一种行：真实档案用字段解析出的图标与配色，特殊筛选值
- * （全部 / 未分类 / 未分配）用固定字形与中性底色，选中态完全一致。
+ * （全部 / 未分类）用固定字形与中性底色，选中态完全一致。
  */
 function DrawerChoiceRow({
   choice,
@@ -181,7 +222,8 @@ function DrawerChoiceRow({
 
 /**
  * 侧滑抽屉是学生 / 学科的唯一切换入口：三个主 tab 顶部只留只读摘要，
- * 这里按「全部 → 真实档案 → 未分类 / 未分配」列全，特殊值也能被选中。
+ * 学生组是「全部 → 真实档案 → ＋ 新增学生」，学科组是「全部 → 真实档案
+ * → 未分类 → ＋ 新增科目」；两个新增入口都复用档案划分页。
  * - 选项与外观由 dimensionAppearance.ts 统一生成，摘要条复用同一份标签。
  * - 头像与学科图标优先读数据库字段，为空时按名称映射兜底。
  * - 抽屉是固定深色品牌面，明暗主题下视觉一致。
@@ -316,8 +358,9 @@ export function DimensionDrawer({
             />
           ))}
           {students.length === 0 ? (
-            <EmptyProfileHint text="还没有学生档案，可在设置页的「学科与学生」里新增。" />
+            <EmptyProfileHint text="还没有学生档案，点下方「新增学生」即可创建。" />
           ) : null}
+          <DrawerAddRow label="新增学生" onPress={onManageDimensions} />
 
           <DrawerSectionLabel title="学科" />
           {subjectChoices.map(choice => (
@@ -333,37 +376,9 @@ export function DimensionDrawer({
             />
           ))}
           {subjects.length === 0 ? (
-            <EmptyProfileHint text="还没有学科档案，可在设置页的「学科与学生」里新增。" />
+            <EmptyProfileHint text="还没有学科档案，点下方「新增科目」即可创建。" />
           ) : null}
-          <TouchableOpacity
-            onPress={onManageDimensions}
-            activeOpacity={0.8}
-            accessibilityLabel="新增科目"
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              minHeight: 46,
-              paddingHorizontal: SPACING.medium,
-              marginTop: SPACING.tiny,
-            }}>
-            <Text
-              style={{
-                width: 26,
-                fontSize: 18,
-                color: DRAWER_COLORS.textSubtle,
-                textAlign: 'center',
-              }}>
-              ＋
-            </Text>
-            <Text
-              style={{
-                marginLeft: SPACING.medium,
-                color: DRAWER_COLORS.textSubtle,
-                fontSize: FONT_SIZE.label,
-              }}>
-              新增科目
-            </Text>
-          </TouchableOpacity>
+          <DrawerAddRow label="新增科目" onPress={onManageDimensions} />
         </ScrollView>
 
         <View

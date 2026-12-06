@@ -1,5 +1,6 @@
 import {
   buildStudentDrawerChoices,
+  buildStudentSummaryChoices,
   buildSubjectDrawerChoices,
   describeActiveDimensionChoice,
   DIMENSION_COLOR_CHOICES,
@@ -185,21 +186,34 @@ const SUBJECT_PROFILES = [
 ];
 
 describe('抽屉是学生与学科的唯一切换器', () => {
-  test('学生组顺序为「全部 → 真实档案 → 未分配」，特殊值也有行', () => {
+  test('学生组顺序为「全部 → 真实档案」，抽屉不再列未分配学生', () => {
     const choices = buildStudentDrawerChoices(STUDENT_PROFILES);
+    expect(choices.map(choice => choice.identifier)).toEqual([
+      ALL_DIMENSIONS_SELECTION,
+      'student-a',
+      'student-b',
+    ]);
+    expect(choices[0].label).toBe(DRAWER_ALL_STUDENT_LABEL);
+    expect(choices[0].isSpecial).toBe(true);
+    expect(choices[1].isSpecial).toBe(false);
+    expect(choices[0].backgroundColor).toBeNull();
+    expect(choices.every(choice => choice.glyph.length > 0)).toBe(true);
+    expect(
+      choices.some(choice => choice.identifier === UNCLASSIFIED_DIMENSION_SELECTION),
+    ).toBe(false);
+  });
+
+  test('摘要条仍能翻译已存下来的未分配学生筛选值', () => {
+    const choices = buildStudentSummaryChoices(STUDENT_PROFILES);
     expect(choices.map(choice => choice.identifier)).toEqual([
       ALL_DIMENSIONS_SELECTION,
       'student-a',
       'student-b',
       UNCLASSIFIED_DIMENSION_SELECTION,
     ]);
-    expect(choices[0].label).toBe(DRAWER_ALL_STUDENT_LABEL);
     expect(choices[3].label).toBe(UNCLASSIFIED_STUDENT_LABEL);
-    expect(choices[0].isSpecial).toBe(true);
-    expect(choices[1].isSpecial).toBe(false);
-    expect(choices[0].backgroundColor).toBeNull();
     expect(choices[3].backgroundColor).toBeNull();
-    expect(choices.every(choice => choice.glyph.length > 0)).toBe(true);
+    expect(choices[3].isSpecial).toBe(true);
   });
 
   test('学科组顺序为「全部 → 真实档案 → 未分类」，特殊值也有行', () => {
@@ -214,8 +228,9 @@ describe('抽屉是学生与学科的唯一切换器', () => {
     expect(choices[3].label).toBe(UNCLASSIFIED_SUBJECT_LABEL);
   });
 
-  test('一个档案都没有时仍保留两个特殊值行', () => {
-    expect(buildStudentDrawerChoices([])).toHaveLength(2);
+  test('一个档案都没有时：学生组只剩「全部」，学科组仍有「未分类」', () => {
+    expect(buildStudentDrawerChoices([])).toHaveLength(1);
+    expect(buildStudentSummaryChoices([])).toHaveLength(2);
     expect(buildSubjectDrawerChoices([])).toHaveLength(2);
   });
 
@@ -244,7 +259,7 @@ describe('抽屉是学生与学科的唯一切换器', () => {
   });
 
   test('摘要条与抽屉复用同一份标签，未知 id 回落到「全部」', () => {
-    const choices = buildStudentDrawerChoices(STUDENT_PROFILES);
+    const choices = buildStudentSummaryChoices(STUDENT_PROFILES);
     expect(
       describeActiveDimensionChoice(choices, ALL_DIMENSIONS_SELECTION),
     ).toBe(DRAWER_ALL_STUDENT_LABEL);
@@ -267,8 +282,10 @@ describe('抽屉是学生与学科的唯一切换器', () => {
 
   test('特殊值的 identifier 就是筛选协议里的常量，可直接写入本机设置', () => {
     const studentChoices = buildStudentDrawerChoices([]);
+    const summaryChoices = buildStudentSummaryChoices([]);
     const subjectChoices = buildSubjectDrawerChoices([]);
-    expect(studentChoices.map(choice => choice.identifier)).toEqual([
+    expect(studentChoices.map(choice => choice.identifier)).toEqual(['__all__']);
+    expect(summaryChoices.map(choice => choice.identifier)).toEqual([
       '__all__',
       '__unclassified__',
     ]);

@@ -2,7 +2,7 @@
 import React from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
 import {
-  buildStudentDrawerChoices,
+  buildStudentSummaryChoices,
   buildSubjectDrawerChoices,
   type DrawerDimensionChoice,
 } from '../feature/dimensions/dimensionAppearance';
@@ -67,7 +67,7 @@ export function DimensionSummaryBar({
   const { students, subjects, activeStudentId, activeSubjectId } = useDimensions();
   const palette = usePalette(isDarkMode);
 
-  const student = findActiveChoice(buildStudentDrawerChoices(students), activeStudentId);
+  const student = findActiveChoice(buildStudentSummaryChoices(students), activeStudentId);
   const subject = findActiveChoice(buildSubjectDrawerChoices(subjects), activeSubjectId);
   const synchronization = describeDrawerSynchronization(hasPairedPeers, lastSyncedAt);
   const dotColor = synchronizationDotColor(synchronization.tone, palette);

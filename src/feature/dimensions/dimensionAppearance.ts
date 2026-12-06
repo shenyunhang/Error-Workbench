@@ -2,8 +2,9 @@
  * 档案外观与抽屉选项的纯解析层：不 import React Native / SQLite，可在 Jest 中直接测试。
  * emoji 与颜色是数据库字段，会随局域网同步与备份一起走；字段为空或值不合法时
  * 回退到 dimensionPresentation.ts 的按名称映射，旧库升级不会白屏。
- * 侧滑抽屉是学生 / 学科的唯一切换入口，连「全部」「未分类 / 未分配」也在这里，
- * 所以选项列表同样由本文件统一生成，摘要条与抽屉不会各维护一套标签。
+ * 侧滑抽屉是学生 / 学科的唯一切换入口，选项列表由本文件统一生成，摘要条与
+ * 抽屉不会各维护一套标签。抽屉不再提供「未分配学生」这个筛选值，但已存下来的
+ * 该值仍要能在摘要条里显示，所以摘要条用的选项集额外补上这一行。
  */
 import {
   ALL_DIMENSIONS_SELECTION,
@@ -142,7 +143,7 @@ function buildSpecialChoice(
 }
 
 /**
- * 抽屉里的学生组顺序固定为「全部学生 → 真实档案 → 未分配学生」。
+ * 抽屉里的学生组顺序固定为「全部学生 → 真实档案」，末尾另有一个新增入口。
  * 真实档案行在这里就完成字段优先解析，抽屉与摘要条拿到的是同一份结果。
  */
 export function buildStudentDrawerChoices(
@@ -168,6 +169,18 @@ export function buildStudentDrawerChoices(
         isSpecial: false,
       } satisfies DrawerDimensionChoice;
     }),
+  ];
+}
+
+/**
+ * 摘要条用的学生选项集：在抽屉选项后补上「未分配学生」这一特殊值，
+ * 这样本机或同步残留的该筛选值仍能翻成中文，但抽屉里不再能选中它。
+ */
+export function buildStudentSummaryChoices(
+  profiles: readonly DrawerStudentProfile[],
+): DrawerDimensionChoice[] {
+  return [
+    ...buildStudentDrawerChoices(profiles),
     buildSpecialChoice(
       UNCLASSIFIED_DIMENSION_SELECTION,
       UNCLASSIFIED_STUDENT_LABEL,
