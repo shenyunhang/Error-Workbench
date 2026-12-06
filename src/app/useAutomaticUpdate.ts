@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { getNetworkConnectionType } from '../platform/androidInstaller';
 import {
   describeInstallationResult,
@@ -13,6 +13,7 @@ import type {
   UpdateProgress,
 } from '../feature/update/androidUpdater';
 import { hasVerifiedApk } from '../feature/update/androidUpdater';
+import { describePendingUpdatePrompt } from '../feature/update/pendingUpdatePrompt';
 import {
   downloadUpdateInBackground,
   readPendingBackgroundDownload,
@@ -96,6 +97,8 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
   const [progressPercent, setProgressPercent] = useState<number | null>(null);
   const [pendingConfirmation, setPendingConfirmation] =
     useState<DownloadedUpdate | null>(null);
+  /** 只在冷启动恢复出持久化待确认包时设一次，用来弹一次询问窗。 */
+  const [startupPrompt, setStartupPrompt] = useState<DownloadedUpdate | null>(null);
   const busyRef = useRef(false);
   const releaseRef = useRef<ReleaseInformation | null>(null);
   const confirmationRef = useRef<DownloadedUpdate | null>(null);
@@ -271,7 +274,8 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
    * 冷启动时把上次「下载完成、等待确认」的状态恢复出来，不受 12 小时检查节流限制：
    * 包已经在磁盘上，用户每次打开 App 都应该被问一次要不要装。
    * 恢复前重新校验 SHA-256——包可能被清理过，也可能根本不是这个版本的。
-   * 返回 true 表示已经恢复出确认卡，本次启动不必再跑检查。
+   * 返回 true 表示已经恢复出确认卡，本次启动不必再跑检查；同时设一次
+   * startupPrompt，由下面的 Alert 直接问用户要不要装。
    */
   const restorePendingConfirmation = useCallback(async (): Promise<boolean> => {
     if (hasRestoredConfirmationRef.current) {
@@ -294,6 +298,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     }
     confirmationRef.current = stored;
     setPendingConfirmation(stored);
+    setStartupPrompt(stored);
     setCurrentRelease(stored.release);
     setPhase('awaiting-confirmation');
     setMessage(
@@ -444,6 +449,25 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     setProgressPercent(null);
     setMessage(`已跳过 ${target.versionName}，出现更高版本时仍会提醒`);
   }, [setCurrentConfirmation, setCurrentRelease]);
+
+  /**
+   * 冷启动确有已校验的更新包时弹一次窗，不必等用户翻到设置页。
+   * 三个动作与设置页确认卡共用同一组回调；本次会话只弹一次，点外部关闭
+   * 或点「稍后再说」都保留安装包，下次打开 App 再问。
+   */
+  useEffect(() => {
+    if (startupPrompt === null) {
+      return;
+    }
+    const target = startupPrompt;
+    setStartupPrompt(null);
+    const prompt = describePendingUpdatePrompt(target.release);
+    Alert.alert(prompt.title, prompt.message, [
+      { text: '稍后再说', style: 'cancel', onPress: dismissConfirmation },
+      { text: '跳过此版本', onPress: skipRelease },
+      { text: '立即安装', onPress: confirmInstall },
+    ]);
+  }, [startupPrompt, confirmInstall, dismissConfirmation, skipRelease]);
 
   return {
     phase,
