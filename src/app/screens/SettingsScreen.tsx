@@ -589,7 +589,7 @@ export default function SettingsScreen({
         />
         <ToggleRow
           label="仅在 WiFi 下自动下载"
-          description="APK 约百 MB，约束由系统下载器执行，切到蜂窝网络会自动暂停并等待 WiFi；已下载且校验通过的包会复用，不重复下载"
+          description="APK 按本机架构下发，约 30 MB，约束由系统下载器执行，切到蜂窝网络会自动暂停并等待 WiFi；已下载且校验通过的包会复用，断点续传不重复下载已有的部分"
           value={automaticUpdatePreferences.downloadOnlyOnWifi}
           onValueChange={value =>
             handleAutomaticUpdateChange({ downloadOnlyOnWifi: value })
@@ -730,7 +730,7 @@ export default function SettingsScreen({
         下载由系统下载器承担，App 里没有后台常驻服务，也不额外申请权限；回到前台会自动继续，下载完成后重新校验 SHA-256 并停在本页的待确认卡片，不会自动安装。
       </MessageText>
       <MessageText isDarkMode={isDarkMode}>
-        只有点「立即安装」才会唤起系统安装器，系统弹窗里仍需再确认一次。待确认状态只存在内存里：退出 App 后不会自动安装，已下载的安装包会被复用但仍需重新确认。更新包必须与已装版本使用同一签名，否则无法覆盖安装。
+        只有点「立即安装」才会唤起系统安装器，系统弹窗里仍需再确认一次。待确认状态会记在本机：点「稍后再说」后包仍留着，下次打开 App 会再提醒一次，直到装上或点「跳过此版本」；退出 App 不会自动安装。更新包必须与已装版本使用同一签名，否则无法覆盖安装。
       </MessageText>
 
       <SectionTitle isDarkMode={isDarkMode}>本地备份</SectionTitle>

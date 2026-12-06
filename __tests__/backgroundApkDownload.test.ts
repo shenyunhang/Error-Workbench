@@ -16,7 +16,9 @@ import {
 } from '../src/feature/update/androidUpdater';
 import { downloadUpdateInBackground } from '../src/feature/update/backgroundApkDownload';
 import {
+  BACKGROUND_DOWNLOAD_MAXIMUM_WAIT_MILLISECONDS,
   BACKGROUND_DOWNLOAD_SETTING_KEY,
+  BACKGROUND_DOWNLOAD_STALL_TIMEOUT_MILLISECONDS,
   buildDownloadChunkSubPath,
   serializePendingBackgroundDownload,
   type PendingBackgroundDownload,
@@ -383,12 +385,21 @@ describe('断点续传：失败不丢进度，下一次从已下载的字节继�
         description: '从断点继续下载，完成后回到 App 会提示确认安装',
       }),
     );
-    // 失败分片里的 400 字节被并进半成品，没有被删掉。
+    // 失败分片里的 400 字节被并进半成品：第二轮只下了 600 字节就凑满整包。
     expect(appendChunk).toHaveBeenCalledWith(
       'update/error-workbench-0.6.2.chunk.apk',
       'update/error-workbench-0.6.2.part.apk',
     );
-    expect(RNFS.unlink).not.toHaveBeenCalledWith(PARTIAL_PATH);
+    expect(fileSizes.get(INSTALLABLE_UPDATE_APK_PATH)).toBe(TOTAL_BYTES);
+  });
+
+  test('半成品还空着时直接把分片改名过去，不做整包拷贝', async () => {
+    query.mockResolvedValue(statusOf('successful', TOTAL_BYTES));
+    expect(
+      await downloadUpdateInBackground(RELEASE, { wifiOnly: true }),
+    ).toEqual(readyToInstall());
+    expect(RNFS.moveFile).toHaveBeenCalledWith(CHUNK_PATH, PARTIAL_PATH);
+    expect(appendChunk).not.toHaveBeenCalled();
   });
 
   test('服务端忽略 Range 回整包时整体替换半成品，不拼成双倍长度', async () => {
@@ -409,7 +420,7 @@ describe('断点续传：失败不丢进度，下一次从已下载的字节继�
     expect(
       await downloadUpdateInBackground(RELEASE, { wifiOnly: false }),
     ).toEqual(readyToInstall());
-    expect(appendChunk).toHaveBeenCalledTimes(1);
+    expect(appendChunk).not.toHaveBeenCalled();
     expect(RNFS.moveFile).toHaveBeenCalledWith(CHUNK_PATH, PARTIAL_PATH);
     expect(fileSizes.get(INSTALLABLE_UPDATE_APK_PATH)).toBe(TOTAL_BYTES);
   });
@@ -445,5 +456,99 @@ describe('断点续传：失败不丢进度，下一次从已下载的字节继�
       PARTIAL_PATH,
       INSTALLABLE_UPDATE_APK_PATH,
     );
+  });
+});
+
+describe('系统下载器不肯收尾时，按已落盘的字节数自己收尾', () => {
+  /** 让 App 的轮询在假时间里跑满 duration 毫秒。 */
+  async function runPollingFor(duration: number): Promise<void> {
+    await jest.advanceTimersByTimeAsync(duration);
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test('分片字节已到齐却一直 running：停滞超时后照常合并、校验、进入待确认', async () => {
+    // MIUI 把 AOSP 的 DownloadThread 换成了迅雷内核，它从 Content-Range 里取
+    // 整包长度当本次任务目标，带 Range 的分片永远到不了，状态恒为 running。
+    fileSizes.set(PARTIAL_PATH, 400);
+    enqueue.mockImplementation(async options => {
+      simulateDownload(TOTAL_BYTES - options.rangeStart);
+      return 333;
+    });
+    query.mockResolvedValue({
+      state: 'running',
+      bytesWritten: 600,
+      // 上报的是整包长度，而不是这一段应有的 600：这就是迅雷内核的病根。
+      totalBytes: TOTAL_BYTES,
+      reason: '',
+    });
+
+    const result = downloadUpdateInBackground(RELEASE, { wifiOnly: false });
+    await runPollingFor(BACKGROUND_DOWNLOAD_STALL_TIMEOUT_MILLISECONDS + 2_000);
+
+    expect(await result).toEqual(readyToInstall());
+    expect(enqueue).toHaveBeenCalledTimes(1);
+    expect(enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({ rangeStart: 400 }),
+    );
+    // 还在 running 的任务也要清掉，否则迅雷内核会把这一段再下一遍。
+    expect(remove).toHaveBeenCalledWith(333);
+    expect(fileSizes.get(INSTALLABLE_UPDATE_APK_PATH)).toBe(TOTAL_BYTES);
+  });
+
+  test('卡住时字节还不够：当成失败，下一轮从新的断点继续', async () => {
+    enqueue
+      .mockImplementationOnce(async () => {
+        simulateDownload(300);
+        return 111;
+      })
+      .mockImplementationOnce(async options => {
+        simulateDownload(TOTAL_BYTES - options.rangeStart);
+        return 222;
+      });
+    query.mockImplementation(async downloadId =>
+      downloadId === 111
+        ? { state: 'running', bytesWritten: 300, totalBytes: TOTAL_BYTES, reason: '' }
+        : statusOf('successful', 700),
+    );
+
+    const result = downloadUpdateInBackground(RELEASE, { wifiOnly: false });
+    await runPollingFor(BACKGROUND_DOWNLOAD_STALL_TIMEOUT_MILLISECONDS + 2_000);
+
+    expect(await result).toEqual(readyToInstall());
+    expect(enqueue).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ rangeStart: 300 }),
+    );
+    expect(fileSizes.get(INSTALLABLE_UPDATE_APK_PATH)).toBe(TOTAL_BYTES);
+  });
+
+  test('暂停等 WiFi 不算卡住，挂起状态留给下次回前台继续', async () => {
+    query.mockResolvedValue({
+      state: 'paused',
+      bytesWritten: 0,
+      totalBytes: TOTAL_BYTES,
+      reason: '等待 WiFi',
+    });
+
+    const result = downloadUpdateInBackground(RELEASE, { wifiOnly: true });
+    await runPollingFor(BACKGROUND_DOWNLOAD_STALL_TIMEOUT_MILLISECONDS * 3);
+
+    // 轮询窗口还没用尽，下载仍挂在系统里：这一步不该有任何结论。
+    const stillPolling = Symbol('still-polling');
+    expect(
+      await Promise.race([result, Promise.resolve(stillPolling)]),
+    ).toBe(stillPolling);
+    expect(remove).not.toHaveBeenCalled();
+
+    // 跑满整个前台轮询窗口后让出 busy，状态保留。
+    await runPollingFor(BACKGROUND_DOWNLOAD_MAXIMUM_WAIT_MILLISECONDS);
+    expect(await result).toEqual({ status: 'background-pending' });
   });
 });

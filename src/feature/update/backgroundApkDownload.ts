@@ -22,9 +22,12 @@ import {
   BACKGROUND_DOWNLOAD_MAXIMUM_WAIT_MILLISECONDS,
   BACKGROUND_DOWNLOAD_POLL_INTERVAL_MILLISECONDS,
   BACKGROUND_DOWNLOAD_SETTING_KEY,
+  BACKGROUND_DOWNLOAD_STALL_TIMEOUT_MILLISECONDS,
   buildDownloadChunkSubPath,
   buildPartialDownloadSubPath,
   describeBackgroundDownloadFailure,
+  hasBackgroundDownloadStalled,
+  hasReceivedAllRequestedBytes,
   isBackgroundDownloadActive,
   parsePendingBackgroundDownload,
   serializePendingBackgroundDownload,
@@ -233,6 +236,8 @@ export async function downloadUpdateInBackground(
     alreadyDownloadedBytes: number,
     deadline: number,
   ): Promise<ChunkDownloadOutcome> => {
+    let lastBytesWritten = -1;
+    let lastProgressAt = Date.now();
     while (Date.now() < deadline) {
       let status: SystemDownloadStatus;
       try {
@@ -249,6 +254,34 @@ export async function downloadUpdateInBackground(
       }
       if (isBackgroundDownloadActive(status.state)) {
         reportProgress(status, alreadyDownloadedBytes);
+        if (status.bytesWritten !== lastBytesWritten) {
+          lastBytesWritten = status.bytesWritten;
+          lastProgressAt = Date.now();
+        }
+        if (
+          hasBackgroundDownloadStalled({
+            state: status.state,
+            millisecondsSinceLastProgress: Date.now() - lastProgressAt,
+          })
+        ) {
+          // 字节到齐了却还在 running，说明下载器不打算收尾（MIUI 的迅雷内核
+          // 就是这样）。已落盘的字节才是事实，照常走合并与校验。
+          if (
+            hasReceivedAllRequestedBytes({
+              alreadyDownloadedBytes,
+              chunkBytesWritten: status.bytesWritten,
+              expectedTotalBytes,
+            })
+          ) {
+            return { kind: 'successful' };
+          }
+          return {
+            kind: 'failed',
+            message: `系统下载卡住了：${Math.round(
+              BACKGROUND_DOWNLOAD_STALL_TIMEOUT_MILLISECONDS / 1000,
+            )} 秒没有新数据`,
+          };
+        }
         await delay(BACKGROUND_DOWNLOAD_POLL_INTERVAL_MILLISECONDS);
         continue;
       }
@@ -262,8 +295,9 @@ export async function downloadUpdateInBackground(
 
   /**
    * 把分片并进半成品，返回半成品的新长度。
-   * 服务端忽略 Range 直接回整包时，分片本身就是完整文件，此时整体替换而不是追加，
-   * 否则会拼出一个长度翻倍的垃圾文件。
+   * 两种情况下分片自己就是半成品该有的样子，改名比追加省一次整包拷贝、也更不容易出错：
+   * 一是半成品还空着（第一次下载），二是服务端忽略了 Range 直接回整包
+   * ——后者要是走追加，会拼出一个长度翻倍的垃圾文件。
    */
   const mergeChunkIntoPartialFile = async (
     alreadyDownloadedBytes: number,
@@ -274,17 +308,17 @@ export async function downloadUpdateInBackground(
       return alreadyDownloadedBytes;
     }
     if (
-      alreadyDownloadedBytes > 0 &&
-      expectedTotalBytes > 0 &&
-      chunkBytes >= expectedTotalBytes
+      alreadyDownloadedBytes === 0 ||
+      (expectedTotalBytes > 0 && chunkBytes >= expectedTotalBytes)
     ) {
       await RNFS.unlink(partialPath).catch(() => undefined);
       try {
         await RNFS.moveFile(chunkPath, partialPath);
+        return await readFileSizeInBytes(partialPath);
       } catch {
-        return alreadyDownloadedBytes;
+        // 改名失败就退回流式追加：半成品此时已经删掉或本来就空着，
+        // 追加出来的结果和改名一致，只是多拷贝一遍。
       }
-      return readFileSizeInBytes(partialPath);
     }
     try {
       return await appendSystemDownloadChunk(chunkSubPath, partialSubPath);

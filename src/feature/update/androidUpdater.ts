@@ -47,7 +47,7 @@ function buildApkPath(fileName: string): string {
 
 /**
  * 自动更新可能因为「未授予安装未知应用权限」或用户取消系统安装器而重跑。
- * 已下载且 SHA-256 匹配时直接复用，避免每次重试都重新下载上百 MB。
+ * 已下载且 SHA-256 匹配时直接复用，避免每次重试都把整个安装包重下一遍。
  */
 export async function hasVerifiedApk(
   apkPath: string,

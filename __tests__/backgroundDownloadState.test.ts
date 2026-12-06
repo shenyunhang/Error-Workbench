@@ -1,10 +1,13 @@
 import {
   BACKGROUND_DOWNLOAD_SETTING_KEY,
+  BACKGROUND_DOWNLOAD_STALL_TIMEOUT_MILLISECONDS,
   BACKGROUND_DOWNLOAD_SUBDIRECTORY,
   buildDownloadChunkSubPath,
   buildPartialDownloadSubPath,
   describeBackgroundDownloadFailure,
   extractApkFileName,
+  hasBackgroundDownloadStalled,
+  hasReceivedAllRequestedBytes,
   normalizeReleaseInformation,
   isBackgroundDownloadActive,
   parsePendingBackgroundDownload,
@@ -219,5 +222,64 @@ describe('Release 信息的向后兼容解析', () => {
     ]) {
       expect(normalizeReleaseInformation(value)).toBeNull();
     }
+  });
+});
+
+describe('下载停滞与「字节其实已到齐」的判定', () => {
+  const stalled = BACKGROUND_DOWNLOAD_STALL_TIMEOUT_MILLISECONDS;
+
+  test('running 状态下超过容忍时长没有新字节才算卡住', () => {
+    expect(
+      hasBackgroundDownloadStalled({
+        state: 'running',
+        millisecondsSinceLastProgress: stalled,
+      }),
+    ).toBe(true);
+    expect(
+      hasBackgroundDownloadStalled({
+        state: 'running',
+        millisecondsSinceLastProgress: stalled - 1,
+      }),
+    ).toBe(false);
+  });
+
+  test('排队和暂停本来就不该前进，再久也不算卡住', () => {
+    for (const state of ['pending', 'paused'] as const) {
+      expect(
+        hasBackgroundDownloadStalled({
+          state,
+          millisecondsSinceLastProgress: stalled * 10,
+        }),
+      ).toBe(false);
+    }
+  });
+
+  test('半成品加上这一轮的字节够整包长度就算到齐', () => {
+    // MIUI 迅雷内核的实况：整包 38138002，半成品 30000000，分片下满 8138002
+    // 之后状态恒为 running，必须靠字节数收尾。
+    expect(
+      hasReceivedAllRequestedBytes({
+        alreadyDownloadedBytes: 30_000_000,
+        chunkBytesWritten: 8_138_002,
+        expectedTotalBytes: 38_138_002,
+      }),
+    ).toBe(true);
+    expect(
+      hasReceivedAllRequestedBytes({
+        alreadyDownloadedBytes: 30_000_000,
+        chunkBytesWritten: 8_138_001,
+        expectedTotalBytes: 38_138_002,
+      }),
+    ).toBe(false);
+  });
+
+  test('整包长度未知时不做这个判断，老老实实按失败重来', () => {
+    expect(
+      hasReceivedAllRequestedBytes({
+        alreadyDownloadedBytes: 30_000_000,
+        chunkBytesWritten: 8_138_002,
+        expectedTotalBytes: 0,
+      }),
+    ).toBe(false);
   });
 });
