@@ -1,8 +1,12 @@
 import {
   DEFAULT_PRINT_OPTIONS,
+  FIGURE_SIZE_LIMITS_MM,
   MAXIMUM_PRINT_PROBLEM_COUNT,
   buildPrintDocument,
   computeCropStyle,
+  computeFigureWidthMm,
+  resolveFigureSize,
+  renderImageHtml,
   encodeRelativePath,
   escapeHtml,
   formatMultilineText,
@@ -80,6 +84,54 @@ describe('组卷打印 HTML', () => {
         naturalSize: null,
       }),
     ).toBeNull();
+  });
+
+  it('题图默认小档，三档最大宽高按题界比例取更紧的一条', () => {
+    expect(DEFAULT_PRINT_OPTIONS.figureSize).toBe('small');
+    expect(resolveFigureSize('medium')).toBe('medium');
+    expect(resolveFigureSize(undefined)).toBe('small');
+    // 正方形题界：受高度上限约束，宽度不会超过 maxHeight × ratio。
+    expect(computeFigureWidthMm(1, 'small')).toBe(30);
+    expect(computeFigureWidthMm(1, 'medium')).toBe(46);
+    expect(computeFigureWidthMm(1, 'large')).toBe(70);
+    // 宽扁题界：受宽度上限约束。
+    expect(computeFigureWidthMm(2, 'small')).toBe(55);
+    expect(computeFigureWidthMm(2, 'large')).toBe(120);
+    // 竖高题界：高度仍不超上限，且不会被拉伸。
+    for (const key of ['small', 'medium', 'large'] as const) {
+      const ratio = 0.4;
+      const width = computeFigureWidthMm(ratio, key);
+      const limits = FIGURE_SIZE_LIMITS_MM[key];
+      expect(width).toBeLessThanOrEqual(limits.maxWidth);
+      expect(width / ratio).toBeLessThanOrEqual(limits.maxHeight + 1e-9);
+    }
+    expect(computeFigureWidthMm(0, 'small')).toBe(30);
+  });
+
+  it('生成的题图带 mm 尺寸，不再铺满 A4 页宽', () => {
+    const html = buildPrintDocument([makeProblem()], makeOptions());
+    expect(html).not.toContain('max-width: 170mm');
+    expect(html).toContain('width:30mm;aspect-ratio:1');
+    expect(html).toContain('width:200%;height:400%');
+    const large = buildPrintDocument(
+      [makeProblem()],
+      makeOptions({ figureSize: 'large' }),
+    );
+    expect(large).toContain('width:70mm;aspect-ratio:1');
+  });
+
+  it('无题界整图按档位等比缩小', () => {
+    const image = {
+      relativePath: 'attachments/whole.jpg',
+      boundingBox: null,
+      naturalSize: null,
+    };
+    expect(renderImageHtml(image, 'small')).toContain(
+      'max-width:55mm;max-height:30mm',
+    );
+    expect(renderImageHtml(image, 'large')).toContain(
+      'max-width:120mm;max-height:70mm',
+    );
   });
 
   it('练习卷优先用去手写题图，错题本保留原图', () => {

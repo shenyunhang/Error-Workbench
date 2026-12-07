@@ -1,3 +1,4 @@
+/* eslint-disable react-native/no-inline-styles -- 题目勾选态随主题色动态着色。 */
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Image, ScrollView, Text, View } from 'react-native';
 import {
@@ -11,9 +12,12 @@ import {
 import { parseNormalizedBoundingBox } from '../../feature/capture/boundingBox';
 import {
   DEFAULT_PRINT_OPTIONS,
+  FIGURE_SIZE_LABELS,
+  FIGURE_SIZE_LIMITS_MM,
   MAXIMUM_PRINT_PROBLEM_COUNT,
   buildPrintDocument,
   type AnswerSpace,
+  type FigureSize,
   type PrintImage,
   type PrintOptions,
   type PrintProblem,
@@ -30,6 +34,7 @@ import {
   Card,
   ChoiceChip,
   CircularPageHeader,
+  CompactButton,
   MessageText,
   Pill,
   SectionTitle,
@@ -135,12 +140,17 @@ export default function PrintComposerScreen({
   }));
   const [isPrinting, setIsPrinting] = useState(false);
   const [localMessage, setLocalMessage] = useState<string | null>(null);
+  /** 题目清单里被取消勾选的题；默认全部入选，重新进入页面时清空。 */
+  const [excludedIdentifiers, setExcludedIdentifiers] = useState<Set<string>>(
+    new Set(),
+  );
 
   useEffect(() => {
     try {
       setDetails(
         getProblemsByIdentifiers(problemIdentifiers).filter(detail => !detail.isGroup),
       );
+      setExcludedIdentifiers(new Set());
     } catch (error) {
       onMessage(error instanceof Error ? error.message : '读取组卷题目失败');
     }
@@ -181,25 +191,56 @@ export default function PrintComposerScreen({
     }));
   }, []);
 
+  /** 打印只吃勾选的题，顺序沿用清单顺序，编号由 buildPrintDocument 连续给出。 */
+  const selectedDetails = useMemo(
+    () => details.filter(detail => !excludedIdentifiers.has(detail.identifier)),
+    [details, excludedIdentifiers],
+  );
+  const printIndexByIdentifier = useMemo(() => {
+    const map = new Map<string, number>();
+    selectedDetails.forEach((detail, index) => map.set(detail.identifier, index));
+    return map;
+  }, [selectedDetails]);
+
+  const toggleProblemSelection = useCallback((identifier: string) => {
+    setExcludedIdentifiers(current => {
+      const next = new Set(current);
+      if (next.has(identifier)) {
+        next.delete(identifier);
+      } else {
+        next.add(identifier);
+      }
+      return next;
+    });
+  }, []);
+
+  const isAllSelected =
+    details.length > 0 && selectedDetails.length === details.length;
+  const handleToggleAll = useCallback(() => {
+    setExcludedIdentifiers(
+      isAllSelected ? new Set(details.map(detail => detail.identifier)) : new Set(),
+    );
+  }, [details, isAllSelected]);
+
   const imageCount = useMemo(
-    () => details.filter(detail => detail.attachments.some(entry => entry.relativePath.length > 0)).length,
-    [details],
+    () => selectedDetails.filter(detail => detail.attachments.some(entry => entry.relativePath.length > 0)).length,
+    [selectedDetails],
   );
   const cleanImageCount = useMemo(
-    () => details.filter(detail => detail.attachments.some(entry => entry.role === 'handwriting-removed')).length,
-    [details],
+    () => selectedDetails.filter(detail => detail.attachments.some(entry => entry.role === 'handwriting-removed')).length,
+    [selectedDetails],
   );
-  const isOverLimit = details.length > MAXIMUM_PRINT_PROBLEM_COUNT;
+  const isOverLimit = selectedDetails.length > MAXIMUM_PRINT_PROBLEM_COUNT;
 
   const handlePrint = useCallback(async () => {
-    if (details.length === 0) {
+    if (selectedDetails.length === 0) {
       return;
     }
     setIsPrinting(true);
     setLocalMessage('正在排版…');
     try {
       const problems = await Promise.all(
-        details
+        selectedDetails
           .slice(0, MAXIMUM_PRINT_PROBLEM_COUNT)
           .map(detail => toPrintProblem(detail, resolveSubjectName)),
       );
@@ -213,7 +254,7 @@ export default function PrintComposerScreen({
     } finally {
       setIsPrinting(false);
     }
-  }, [details, options, resolveSubjectName]);
+  }, [options, resolveSubjectName, selectedDetails]);
 
   const templateDescription =
     TEMPLATE_CHOICES.find(choice => choice.key === options.template)?.description ?? '';
@@ -224,7 +265,7 @@ export default function PrintComposerScreen({
       contentContainerStyle={applicationStyles.content}>
       <CircularPageHeader
         title="组卷打印"
-        subtitle={`已选 ${details.length} 题 · 生成 A4 练习卷或错题本`}
+        subtitle={`已选 ${selectedDetails.length} 题 · 共 ${details.length} 题可选`}
         backLabel={backLabel}
         onBack={onBack}
         isDarkMode={isDarkMode}
@@ -271,11 +312,32 @@ export default function PrintComposerScreen({
         />
         <ToggleRow
           label="附题目原图"
-          description={`按题界裁切，只印本题区域；${imageCount} / ${details.length} 题有原图`}
+          description={`按题界裁切，只印本题区域；${imageCount} / ${selectedDetails.length} 题有原图`}
           value={options.includeImages}
           onValueChange={value => updateOption('includeImages', value)}
           isDarkMode={isDarkMode}
         />
+        {options.includeImages ? (
+          <>
+            <Text style={[applicationStyles.label, { color: palette.textSubtle }]}>
+              题图大小
+            </Text>
+            <View style={applicationStyles.chipRow}>
+              {(Object.keys(FIGURE_SIZE_LABELS) as FigureSize[]).map(key => (
+                <ChoiceChip
+                  key={key}
+                  label={FIGURE_SIZE_LABELS[key]}
+                  isSelected={options.figureSize === key}
+                  onPress={() => updateOption('figureSize', key)}
+                  isDarkMode={isDarkMode}
+                />
+              ))}
+            </View>
+            <MessageText isDarkMode={isDarkMode}>
+              {`题图约 ${FIGURE_SIZE_LIMITS_MM[options.figureSize].maxWidth}mm 宽、最高 ${FIGURE_SIZE_LIMITS_MM[options.figureSize].maxHeight}mm；小档让一页排下更多题。`}
+            </MessageText>
+          </>
+        ) : null}
         <ToggleRow
           label={options.template === 'practice' ? '附答案页' : '印出答案与解析'}
           description={
@@ -319,7 +381,9 @@ export default function PrintComposerScreen({
         icon="⎙"
         size="large"
         onPress={handlePrint}
-        disabled={isPrinting || details.length === 0 || !isDocumentPrinterAvailable()}
+        disabled={
+          isPrinting || selectedDetails.length === 0 || !isDocumentPrinterAvailable()
+        }
       />
       {localMessage !== null ? (
         <MessageText isDarkMode={isDarkMode}>{localMessage}</MessageText>
@@ -327,25 +391,69 @@ export default function PrintComposerScreen({
 
       <SectionTitle
         isDarkMode={isDarkMode}
-        trailing={<Pill label={`${details.length} 题`} tone="neutral" isDarkMode={isDarkMode} />}>
+        trailing={
+          <Pill
+            label={`${selectedDetails.length} / ${details.length} 题`}
+            tone="neutral"
+            isDarkMode={isDarkMode}
+          />
+        }>
         题目清单
       </SectionTitle>
-      {details.map((detail, index) => (
-        <Card key={detail.identifier} isDarkMode={isDarkMode} compact>
-          <View style={applicationStyles.chipRow}>
-            <Pill label={`第 ${index + 1} 题`} tone="primary" isDarkMode={isDarkMode} />
-            <ErrorCausePill category={detail.errorCauseCategory} isDarkMode={isDarkMode} />
-            {index >= MAXIMUM_PRINT_PROBLEM_COUNT ? (
-              <Pill label="超出上限，不打印" tone="warning" isDarkMode={isDarkMode} />
-            ) : null}
-          </View>
-          <Text
-            style={[applicationStyles.listItemTitle, { color: palette.text }]}
-            numberOfLines={2}>
-            {detail.stemText || '（题干为空）'}
-          </Text>
-        </Card>
-      ))}
+      <View style={applicationStyles.chipRow}>
+        <CompactButton
+          label={isAllSelected ? '全不选' : '全选'}
+          onPress={handleToggleAll}
+          isDarkMode={isDarkMode}
+        />
+        <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
+          点题目卡片切换是否入卷，只打印勾选题且编号连续
+        </Text>
+      </View>
+      {details.map(detail => {
+        const printIndex = printIndexByIdentifier.get(detail.identifier);
+        const isSelected = printIndex !== undefined;
+        return (
+          <Card
+            key={detail.identifier}
+            isDarkMode={isDarkMode}
+            compact
+            onPress={() => toggleProblemSelection(detail.identifier)}
+            style={{
+              borderColor: isSelected ? palette.primary : palette.border,
+              opacity: isSelected ? 1 : 0.6,
+            }}>
+            <View style={applicationStyles.chipRow}>
+              <View
+                style={[
+                  applicationStyles.selectionMark,
+                  {
+                    borderColor: isSelected ? palette.primary : palette.borderStrong,
+                    backgroundColor: isSelected ? palette.primary : 'transparent',
+                  },
+                ]}>
+                {isSelected ? (
+                  <Text style={applicationStyles.selectionMarkText}>✓</Text>
+                ) : null}
+              </View>
+              <Pill
+                label={isSelected ? `第 ${printIndex + 1} 题` : '不入卷'}
+                tone={isSelected ? 'primary' : 'neutral'}
+                isDarkMode={isDarkMode}
+              />
+              <ErrorCausePill category={detail.errorCauseCategory} isDarkMode={isDarkMode} />
+              {isSelected && printIndex >= MAXIMUM_PRINT_PROBLEM_COUNT ? (
+                <Pill label="超出上限，不打印" tone="warning" isDarkMode={isDarkMode} />
+              ) : null}
+            </View>
+            <Text
+              style={[applicationStyles.listItemTitle, { color: palette.text }]}
+              numberOfLines={2}>
+              {detail.stemText || '（题干为空）'}
+            </Text>
+          </Card>
+        );
+      })}
     </ScrollView>
   );
 }

@@ -19,6 +19,23 @@ import {
 
 export type PrintTemplate = 'practice' | 'notebook';
 export type AnswerSpace = 'none' | 'small' | 'large';
+export type FigureSize = 'small' | 'medium' | 'large';
+
+export const FIGURE_SIZE_LABELS: Record<FigureSize, string> = {
+  small: '小',
+  medium: '中',
+  large: '大',
+};
+
+/** 题图在 A4 上的最大宽 / 最大高（mm）；两者按题界宽高比取更紧的一条。 */
+export const FIGURE_SIZE_LIMITS_MM: Record<
+  FigureSize,
+  { maxWidth: number; maxHeight: number }
+> = {
+  small: { maxWidth: 55, maxHeight: 30 },
+  medium: { maxWidth: 85, maxHeight: 46 },
+  large: { maxWidth: 120, maxHeight: 70 },
+};
 
 export interface PrintOptions {
   template: PrintTemplate;
@@ -28,6 +45,8 @@ export interface PrintOptions {
   includeImages: boolean;
   includeAnswers: boolean;
   answerSpace: AnswerSpace;
+  /** 题图大小；小档让一页排下多题，不挤占作答留白。 */
+  figureSize: FigureSize;
   /** 有去手写后的空白题图时优先使用（只对练习卷有意义，错题本保留原貌）。 */
   preferCleanImage: boolean;
   generatedAt: number;
@@ -63,6 +82,7 @@ export const DEFAULT_PRINT_OPTIONS: Omit<PrintOptions, 'generatedAt'> = {
   includeImages: true,
   includeAnswers: true,
   answerSpace: 'small',
+  figureSize: 'small',
   preferCleanImage: true,
 };
 
@@ -147,14 +167,47 @@ export function computeCropStyle(image: PrintImage): {
   };
 }
 
-export function renderImageHtml(image: PrintImage): string {
+export function resolveFigureSize(value: unknown): FigureSize {
+  return value === 'small' || value === 'medium' || value === 'large'
+    ? value
+    : 'small';
+}
+
+/**
+ * 裁切容器的宽度（mm）。高度 = 宽度 / aspectRatio，因此宽度还要受
+ * maxHeight × aspectRatio 约束；这样竖高题图也不会超高，且 img 的百分比
+ * 定位仍基于同一比例，不会被拉伸或截断。
+ */
+export function computeFigureWidthMm(
+  aspectRatio: number,
+  figureSize: FigureSize,
+): number {
+  const limits =
+    FIGURE_SIZE_LIMITS_MM[resolveFigureSize(figureSize)] ??
+    FIGURE_SIZE_LIMITS_MM.small;
+  const ratio =
+    Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
+  return Math.min(limits.maxWidth, limits.maxHeight * ratio);
+}
+
+export function renderImageHtml(
+  image: PrintImage,
+  figureSize: FigureSize = 'small',
+): string {
   const source = encodeRelativePath(image.relativePath);
+  const size = resolveFigureSize(figureSize);
+  const limits = FIGURE_SIZE_LIMITS_MM[size];
   const crop = computeCropStyle(image);
   if (crop === null) {
-    return `<div class="figure"><img class="figure-full" src="${source}" alt=""></div>`;
+    return (
+      `<div class="figure"><img class="figure-full" src="${source}" alt="" ` +
+      `style="max-width:${limits.maxWidth}mm;max-height:${limits.maxHeight}mm"></div>`
+    );
   }
+  const width = computeFigureWidthMm(crop.aspectRatio, size);
   return (
-    `<div class="figure"><div class="crop" style="aspect-ratio:${formatNumber(crop.aspectRatio)}">` +
+    `<div class="figure"><div class="crop" style="width:${formatNumber(width)}mm;` +
+    `aspect-ratio:${formatNumber(crop.aspectRatio)}">` +
     `<img src="${source}" alt="" style="width:${formatNumber(crop.widthPercent)}%;` +
     `height:${formatNumber(crop.heightPercent)}%;left:${formatNumber(crop.leftPercent)}%;` +
     `top:${formatNumber(crop.topPercent)}%"></div></div>`
@@ -197,7 +250,7 @@ function renderPracticeProblem(
     (problem.subjectName.length > 0
       ? `<span class="tag">${escapeHtml(problem.subjectName)}</span>`
       : '') +
-    `</div>${renderStem(problem)}${image === null ? '' : renderImageHtml(image)}` +
+    `</div>${renderStem(problem)}${image === null ? '' : renderImageHtml(image, options.figureSize)}` +
     (spaceHeight > 0
       ? `<div class="answer-space" style="height:${spaceHeight}mm"></div>`
       : '') +
@@ -250,7 +303,7 @@ function renderNotebookProblem(
       ? `<span class="tag">${escapeHtml(problem.subjectName)}</span>`
       : '') +
     `<span class="mastery">掌握度 ${renderMasteryDots(problem.masteryLevel)}</span></div>` +
-    `${renderStem(problem)}${image === null ? '' : renderImageHtml(image)}` +
+    `${renderStem(problem)}${image === null ? '' : renderImageHtml(image, options.figureSize)}` +
     `${answerBlock}${causeBlock}${knowledge}</section>`
   );
 }
@@ -272,9 +325,9 @@ header .fill { color: #17142C; }
 .mastery { margin-left: auto; color: #6B6885; font-size: 9pt; letter-spacing: 1px; }
 .stem { white-space: normal; }
 .latex { color: #2A2545; font-family: "Noto Sans Mono", monospace; font-size: 10pt; }
-.figure { margin: 6px 0; }
-.figure-full { max-width: 100%; max-height: 120mm; display: block; }
-.crop { position: relative; overflow: hidden; width: 100%; max-width: 170mm; border-radius: 4px; }
+.figure { margin: 4px 0; }
+.figure-full { display: block; }
+.crop { position: relative; overflow: hidden; max-width: 100%; border-radius: 4px; }
 .crop img { position: absolute; max-width: none; }
 .answer-space { border: 1px dashed #C9C4DD; border-radius: 6px; margin-top: 6px; }
 .block { margin-top: 6px; }
