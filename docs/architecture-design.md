@@ -541,7 +541,9 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **schema 6**：`problem.error_cause_category TEXT`、`review_attempt.recall_grade INTEGER`、`problem_attachment.role TEXT` 三列都可为 `null`，旧数据分别按「未归类 / 二档作答（`is_correct` 1 → 会了、0 → 不会）/ 原图」解释；`POST_MIGRATION_STATEMENTS` 追加 `index_problem_error_cause`。三列都进入 `entityDefinitions.ts` 的 `fieldColumns`，`normalizeLegacyBackupRecords()` 对 schema < 6 的记录补 `null`。
 
-**schema 7（当前 `SCHEMA_VERSION = 7`）**：`problem.question_type TEXT` 可为 `null`，存云端录入时打的题型标签，旧题与手动录入按「未标注题型」解释；`COLUMN_MIGRATIONS` 加列、`POST_MIGRATION_STATEMENTS` 追加 `index_problem_question_type`，列进入 `entityDefinitions.ts` 的 `problem.fieldColumns`，`normalizeLegacyBackupRecords()` 对 schema < 7 的 `problem` 记录补 `null`。同步两端 `schemaVersion` 不一致会被拒绝，升级时请把两端都升到同一版本。
+**schema 7**：`problem.question_type TEXT` 可为 `null`，存云端录入时打的题型标签，旧题与手动录入按「未标注题型」解释；`COLUMN_MIGRATIONS` 加列、`POST_MIGRATION_STATEMENTS` 追加 `index_problem_question_type`，列进入 `entityDefinitions.ts` 的 `problem.fieldColumns`，`normalizeLegacyBackupRecords()` 对 schema < 7 的 `problem` 记录补 `null`。
+
+**schema 8（当前 `SCHEMA_VERSION = 8`）**：`subject.photo_sha256 TEXT` 可为 `null`，与学生同名列一起承载头像照片；`COLUMN_MIGRATIONS` 加列、`entityDefinitions.ts` 的 `subject.fieldColumns` 扩列，`normalizeLegacyBackupRecords()` 对 schema < 8 的 `subject` 记录补 `null`（schema < 5 时连同 `icon_emoji` / `icon_color` 一起补）。照片文件登记进 `attachment` 表后由既有附件清单传播，协议版本仍是 v2；同步两端 `schemaVersion` 不一致会被拒绝，升级时请把两端都升到同一版本。
 
 **结构化错因**：`src/feature/error_cause/errorCauseCategory.ts` 定义七类（概念不清、计算失误、审题偏差、方法不当、粗心大意、记忆遗漏、其他），`classifyErrorCause()` 按关键词从错因文本归类；`insertProblem()` 未显式给分类时自动归类，云端诊断写回错因时同步更新分类，详情页 `ErrorCausePicker` 可改。错因分类功能在 `PROMPT_VERSION = '6'` 时引入。首页统计用 `countProblemsByErrorCause()` 画错因分布，错题库可按错因筛选与批量改错因。
 
