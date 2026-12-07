@@ -31,6 +31,7 @@ import {
   type StemSide,
 } from './boundingBoxExpansion';
 import { findSuspiciousBoundingBoxIndexes } from './boundingBoxValidation';
+import { mergeNumberedRowFragments } from './numberedRowMerging';
 import {
   splitCombinedResults,
   splitEditableCandidateText,
@@ -168,6 +169,7 @@ function describeStemSide(sectionTitle: string | null | undefined): StemSide {
 /**
  * 题界后处理顺序：先按大题把密集格子里漏掉的题干补回框里，再用面积/重叠阈值
  * 标出跨行或过大的框。补全不了的一并标成需要复核，交给校对页提示重画。
+ * 合并出来的编号行整行框也走这一步，因此照样会被提示复核。
  */
 function markSuspiciousBoundingBoxes(
   results: readonly ProblemCandidateResult[],
@@ -438,7 +440,8 @@ function buildCloudBatch(
  * 四个保证：
  * 1. 云端配置在「打开相机之前」检查，避免拍完照才发现没配置；
  * 2. 云端识别失败时默认保留照片并退回手动录入，不会把已拍的照片丢掉；
- * 3. 模型仍把多个词语合并成一道题时，解析层自动拆开并给出估算题界；
+ * 3. 模型仍把多个词语合并成一道题时，解析层自动拆开并给出估算题界；把编号小题
+ *    整行里的空格拆成碎题时，再按同一行的题界并回一道题；
  * 4. 超时或用户取消后不再发起第二次云端请求，避免等待翻倍。
  */
 export async function captureProblemCandidates(
@@ -493,7 +496,7 @@ export async function captureProblemCandidates(
       listSubjectNamesForPrompt(captureOptions.subjects ?? []),
     );
     results = markSuspiciousBoundingBoxes(
-      splitCombinedResults(multiple.problems, scope),
+      mergeNumberedRowFragments(splitCombinedResults(multiple.problems, scope)),
     );
     summary.groupTitle = multiple.groupTitle;
     summary.recognizedSubjectName = multiple.subject ?? null;

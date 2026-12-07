@@ -5,8 +5,8 @@ import {
 } from '../src/feature/artificial_intelligence/prompts';
 
 describe('整页多题识别提示词', () => {
-  it('版本号为 11（第十一版要求云端打题型标签），已入库结果可据此追溯', () => {
-    expect(PROMPT_VERSION).toBe('11');
+  it('版本号为 12（第十二版要求编号小题整行不拆），已入库结果可据此追溯', () => {
+    expect(PROMPT_VERSION).toBe('12');
   });
 
   it('每个 problem 都要给固定枚举里的题型标签', () => {
@@ -71,6 +71,18 @@ describe('整页多题识别提示词', () => {
     const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
     expect(prompt).toContain('并排的两个音节格属于同一道题');
     expect(prompt).toContain('不要再按单字或单个音节拆开');
+  });
+
+  it('编号小题整行一道题，行内多个空格不按数字逐个拆', () => {
+    const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
+    expect(prompt).toContain('带编号的小题以「一整行」为一道题');
+    expect(prompt).toContain('这条优先于「按每个待答项目拆」');
+    expect(prompt).toContain('「(1) 8、9、__、12、__」是一道找规律填数题');
+    expect(prompt).toContain('绝对不要按数字或按空格逐个拆成碎题');
+    expect(prompt).toContain('也不要把不同编号的行合并成一道题');
+    expect(prompt).toContain('同一编号行内的多个空格写在同一道里不算合并多个项目');
+    expect(prompt).toContain('编号小题的框要左右贴住该行外沿');
+    expect(prompt).toContain('禁止只框住单个数字或单个空格');
   });
 
   it('题界包住题干与答题格，密集格子仍逐格给框不跨行不跨列', () => {

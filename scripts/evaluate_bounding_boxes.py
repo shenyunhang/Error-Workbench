@@ -4,7 +4,7 @@
 与 App 保持一致：系统提示词与用户提示词从 prompts.ts 读取，图片按
 IMAGE_PICKER_OPTIONS 的参数缩放，坐标换算复刻 boundingBoxNormalization.ts，
 可疑框判定复刻 boundingBoxValidation.ts，分组扩框复刻 boundingBoxExpansion.ts，
-请求体与 cloudClient.ts 一致。
+编号行碎框合并复刻 numberedRowMerging.ts，请求体与 cloudClient.ts 一致。
 
 用法：
     OPENROUTER_API_KEY=... python3 scripts/evaluate_bounding_boxes.py \
@@ -164,6 +164,107 @@ def suspicious_indexes(boxes):
                 suspicious.add(first_index)
                 suspicious.add(second_index)
     return suspicious
+
+
+# 以下常量与复刻实现对齐 src/feature/capture/numberedRowMerging.ts。
+NUMBERED_ROW_MARKER = re.compile(r'[（(]\s*\d{1,2}\s*[)）]|^\s*\d{1,2}\s*[.)]')
+NUMBERED_ROW_MARKER_SCAN_LENGTH = 16
+NUMBERED_ROW_VERTICAL_TOLERANCE_RATIO = 0.6
+NUMBERED_ROW_HORIZONTAL_SPAN = 0.85
+NUMBERED_ROW_FRAGMENT_MAXIMUM_LENGTH = 40
+MINIMUM_NUMBERED_ROW_FRAGMENTS = 2
+
+
+def box_center_y(box):
+    return box['y'] + box['height'] / 2
+
+
+def is_same_numbered_row(anchor, fragment):
+    height_scale = max(anchor['height'], fragment['height'])
+    if (
+        abs(box_center_y(anchor) - box_center_y(fragment))
+        > height_scale * NUMBERED_ROW_VERTICAL_TOLERANCE_RATIO
+    ):
+        return False
+    center_x = fragment['x'] + fragment['width'] / 2
+    return (
+        center_x >= anchor['x'] - 0.02
+        and fragment['x'] <= anchor['x'] + NUMBERED_ROW_HORIZONTAL_SPAN
+    )
+
+
+def union_box(boxes):
+    left = min(box['x'] for box in boxes)
+    top = min(box['y'] for box in boxes)
+    right = max(box['x'] + box['width'] for box in boxes)
+    bottom = max(box['y'] + box['height'] for box in boxes)
+    return {
+        'x': clamp_unit_interval(left),
+        'y': clamp_unit_interval(top),
+        'width': max(0.01, clamp_unit_interval(right) - clamp_unit_interval(left)),
+        'height': max(0.01, clamp_unit_interval(bottom) - clamp_unit_interval(top)),
+    }
+
+
+def merge_numbered_row_fragments(problems, boxes):
+    """复刻编号行碎框合并，返回 (合并后的 problems, boxes, 被吸收的碎片数)。
+
+    题界评测只关心题目数与框，因此文本字段保留编号锚的原文，不做拼接。
+    """
+    groups = {}
+    for index, (item, box) in enumerate(zip(problems, boxes)):
+        if box is None:
+            continue
+        key = (item.get('sectionTitle') or '').strip()
+        group = groups.setdefault(key, {'anchors': [], 'fragments': []})
+        stem = item.get('stemText') or ''
+        if NUMBERED_ROW_MARKER.search(stem[:NUMBERED_ROW_MARKER_SCAN_LENGTH]):
+            group['anchors'].append(index)
+        elif 0 < len(stem.strip()) <= NUMBERED_ROW_FRAGMENT_MAXIMUM_LENGTH:
+            group['fragments'].append(index)
+
+    absorbed = {}
+    for group in groups.values():
+        if (
+            not group['anchors']
+            or len(group['fragments']) < MINIMUM_NUMBERED_ROW_FRAGMENTS
+        ):
+            continue
+        for fragment_index in group['fragments']:
+            fragment = boxes[fragment_index]
+            candidates = [
+                anchor_index
+                for anchor_index in group['anchors']
+                if is_same_numbered_row(boxes[anchor_index], fragment)
+            ]
+            if not candidates:
+                continue
+            candidates.sort(
+                key=lambda anchor_index: (
+                    abs(box_center_y(boxes[anchor_index]) - box_center_y(fragment)),
+                    abs(boxes[anchor_index]['x'] - fragment['x']),
+                )
+            )
+            absorbed.setdefault(candidates[0], []).append(fragment_index)
+
+    if not absorbed:
+        return problems, boxes, 0
+    absorbed_indexes = {
+        index for indexes in absorbed.values() for index in indexes
+    }
+    merged_problems, merged_boxes = [], []
+    for index, (item, box) in enumerate(zip(problems, boxes)):
+        if index in absorbed_indexes:
+            continue
+        fragment_indexes = absorbed.get(index)
+        if fragment_indexes is None:
+            merged_problems.append(item)
+            merged_boxes.append(box)
+        else:
+            row_boxes = [boxes[i] for i in [index] + fragment_indexes if boxes[i] is not None]
+            merged_problems.append(item)
+            merged_boxes.append(union_box(row_boxes))
+    return merged_problems, merged_boxes, len(absorbed_indexes)
 
 
 def describe_boxes(boxes):
@@ -528,8 +629,12 @@ def main():
                 ]
                 raw_boxes = [item.get('boundingBox') for item in problems]
                 normalized = [normalize_box(box, width, height) for box in raw_boxes]
+                problems, normalized, merged_fragment_count = (
+                    merge_numbered_row_fragments(problems, normalized)
+                )
                 entry.update(answer)
                 entry.pop('content', None)
+                entry['mergedFragmentCount'] = merged_fragment_count
                 entry.update(describe_boxes(normalized))
                 if ground_truth and path.name == ground_truth['sample']:
                     truths = ground_truth['boxes']
