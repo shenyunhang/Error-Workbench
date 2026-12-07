@@ -123,7 +123,7 @@ export function classifyHttpFailure(status: number): {
   if (status === 401) {
     return {
       reason: 'unauthorized',
-      message: 'HTTP 401：API Key 无效或已过期，请到「设置 → 云端模型」重新填写',
+      message: 'HTTP 401：API Key 无效或已过期，请到「设置 → AI 设置」重新填写',
     };
   }
   if (status === 403) {
@@ -192,7 +192,7 @@ export async function runConnectivityTest(
   if (!isConfigurationComplete) {
     return buildFailureResult({
       reason: 'configuration-missing',
-      message: '服务地址、模型名称或 API Key 为空，请先在「设置 → 云端模型」里填好并保存',
+      message: '服务地址、模型名称或 API Key 为空，请先在「设置 → AI 设置」里填好并保存',
       options,
       endpoint,
       testedAt: startedAt,

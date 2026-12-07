@@ -7,12 +7,11 @@ import {
   type SettingsCategoryKey,
 } from '../../settingsCategories';
 import type { AutomaticUpdateViewState } from '../../useAutomaticUpdate';
-import CloudModelSettings from './CloudModelSettings';
+import AiSettings from './AiSettings';
 import DeviceInformationSettings from './DeviceInformationSettings';
 import GitHubUpdatesSettings from './GitHubUpdatesSettings';
 import LocalBackupSettings from './LocalBackupSettings';
 import PermissionsAndRemindersSettings from './PermissionsAndRemindersSettings';
-import RecognitionSettings from './RecognitionSettings';
 
 interface SettingsCategoryScreenProps {
   isDarkMode: boolean;
@@ -47,10 +46,8 @@ export default function SettingsCategoryScreen({
             onMessage={onMessage}
           />
         );
-      case 'cloud-model':
-        return <CloudModelSettings isDarkMode={isDarkMode} onMessage={onMessage} />;
-      case 'recognition':
-        return <RecognitionSettings isDarkMode={isDarkMode} onMessage={onMessage} />;
+      case 'ai-settings':
+        return <AiSettings isDarkMode={isDarkMode} onMessage={onMessage} />;
       case 'github-updates':
         return (
           <GitHubUpdatesSettings

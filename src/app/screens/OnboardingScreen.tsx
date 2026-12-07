@@ -19,7 +19,7 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
     title: '先配置云端模型',
     description: '识别题目、诊断错因和 AI 讲解都依赖一个 OpenAI 兼容的多模态模型。',
     bullets: [
-      '到「设置 → 云端模型」填写服务地址、模型名与 API Key',
+      '到「设置 → AI 设置」填写服务地址、模型名与 API Key',
       '点「测试连通性」确认能识别图片',
       '多台设备可用局域网同步一次性带过去',
     ],

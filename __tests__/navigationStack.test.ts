@@ -229,7 +229,7 @@ describe('二级页与底部高亮', () => {
   test('从设置进分类二级页，返回回设置且底部高亮设置', () => {
     const state = openRoute(atTab('settings'), {
       kind: 'settings-category',
-      category: 'cloud-model',
+      category: 'ai-settings',
     });
     expect(resolveHighlightedTab(state)).toBe('settings');
     expect(describeBackTargetLabel(state)).toBe('返回设置');

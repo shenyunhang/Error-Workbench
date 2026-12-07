@@ -33,10 +33,7 @@ import {
   type BoundingBoxDimension,
 } from '../../feature/capture/boundingBox';
 import type { NormalizedBoundingBox } from '../../feature/artificial_intelligence/types';
-import {
-  UNCLASSIFIED_STUDENT_LABEL,
-  UNCLASSIFIED_SUBJECT_LABEL,
-} from '../../feature/dimensions/dimensionConstants';
+import { UNCLASSIFIED_SUBJECT_LABEL } from '../../feature/dimensions/dimensionConstants';
 import { useDimensions } from '../DimensionContext';
 import { describeSkippedSections } from '../../feature/artificial_intelligence/recognitionFilters';
 import { describeSubjectRecognition } from '../../feature/capture/subjectRecognition';
@@ -61,6 +58,8 @@ interface CaptureReviewScreenProps {
   backLabel: string;
   onBack: () => void;
   onCancel: () => void;
+  /** 用同一张照片重跑云端识别；返回失败原因，成功返回 null。 */
+  onReRecognize: (batch: CaptureCandidateBatch) => Promise<string | null>;
   onCommitted: (problemCount: number) => void;
 }
 
@@ -94,6 +93,7 @@ export default function CaptureReviewScreen({
   backLabel,
   onBack,
   onCancel,
+  onReRecognize,
   onCommitted,
 }: CaptureReviewScreenProps) {
   const palette = usePalette(isDarkMode);
@@ -109,6 +109,8 @@ export default function CaptureReviewScreen({
   );
   const [message, setMessage] = useState<string | null>(null);
   const [isCommitting, setIsCommitting] = useState(false);
+  const [isReRecognizing, setIsReRecognizing] = useState(false);
+  const [reRecognizeError, setReRecognizeError] = useState<string | null>(null);
   const [draftBox, setDraftBox] = useState<NormalizedBoundingBox | null>(null);
   const [surfaceSize, setSurfaceSize] = useState({ width: 1, height: 1 });
   const [drawMode, setDrawMode] = useState<BoundingBoxDrawMode>({ kind: 'off' });
@@ -378,6 +380,27 @@ export default function CaptureReviewScreen({
     batch.subjectId,
   );
 
+  /** 成功时顶层会换掉本页的批次与 key，失败时保留当前编辑内容并显示原因。 */
+  const handleReRecognize = useCallback(async () => {
+    if (isReRecognizing || isCommitting) {
+      return;
+    }
+    setIsReRecognizing(true);
+    setReRecognizeError(null);
+    try {
+      const failure = await onReRecognize(batch);
+      if (failure !== null) {
+        setReRecognizeError(`重新识别失败：${failure}`);
+      }
+    } catch (error) {
+      setReRecognizeError(
+        error instanceof Error ? error.message : '重新识别失败',
+      );
+    } finally {
+      setIsReRecognizing(false);
+    }
+  }, [batch, isCommitting, isReRecognizing, onReRecognize]);
+
   const handleCommit = useCallback(async () => {
     setIsCommitting(true);
     setMessage('正在写入本地数据库…');
@@ -443,6 +466,22 @@ export default function CaptureReviewScreen({
         onBack={onBack}
         isDarkMode={isDarkMode}
       />
+      {/* 不管上次云端识别成功还是失败，都能用同一张照片再识别一次。 */}
+      <ActionButton
+        label={isReRecognizing ? '正在重新识别…' : '重新识别'}
+        onPress={handleReRecognize}
+        disabled={isReRecognizing || isCommitting}
+        tone="secondary"
+        isDarkMode={isDarkMode}
+      />
+      <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+        用同一张照片再调一次云端模型；成功后用新结果替换当前候选题，还没入库的修改会丢失，失败则保留当前内容。
+      </Text>
+      {reRecognizeError !== null ? (
+        <MessageText isDarkMode={isDarkMode} tone="error">
+          {reRecognizeError}
+        </MessageText>
+      ) : null}
       {batch.notice !== null ? (
         <Card isDarkMode={isDarkMode}>
           <MessageText isDarkMode={isDarkMode} tone="error">
@@ -480,7 +519,7 @@ export default function CaptureReviewScreen({
           整批归属
         </Text>
         <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-          本批题目统一归入所选学科与学生；保存后仍可在题目详情里逐题修改。
+          本批题目统一归入所选学科与学生；学生只列已有档案，需要新增可到「学科与学生」。保存后仍可在题目详情里逐题修改。
         </Text>
         {subjectDescription !== null ? (
           <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
@@ -502,13 +541,10 @@ export default function CaptureReviewScreen({
         />
         <DimensionAssignmentPicker
           heading="学生"
-          choices={[
-            ...students.map(profile => ({
-              identifier: profile.id,
-              label: profile.name,
-            })),
-            { identifier: null, label: UNCLASSIFIED_STUDENT_LABEL },
-          ]}
+          choices={students.map(profile => ({
+            identifier: profile.id,
+            label: profile.name,
+          }))}
           activeIdentifier={batchStudentId}
           onSelect={setBatchStudentId}
           isDarkMode={isDarkMode}

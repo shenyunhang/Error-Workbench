@@ -38,8 +38,8 @@ describe('设置分类定义', () => {
     }
   });
 
-  test('六个分类进二级页，学科与学生、局域网同步走已有页面', () => {
-    expect(CATEGORY_KEYS).toHaveLength(6);
+  test('五个分类进二级页，学科与学生、局域网同步走已有页面', () => {
+    expect(CATEGORY_KEYS).toHaveLength(5);
     expect(isSettingsCategoryKey('dimensions')).toBe(false);
     expect(isSettingsCategoryKey('synchronization')).toBe(false);
     for (const key of CATEGORY_KEYS) {
@@ -58,7 +58,7 @@ describe('每个分类都有自己的二级页', () => {
   const homeSource = readSource('src/app/screens/SettingsScreen.tsx');
   const applicationSource = readSource('src/app/App.tsx');
 
-  test('六个分类在二级页外壳里都有分发分支且各有独立组件', () => {
+  test('五个分类在二级页外壳里都有分发分支且各有独立组件', () => {
     for (const key of CATEGORY_KEYS) {
       expect(shellSource).toContain(`case '${key}':`);
     }
@@ -98,9 +98,9 @@ describe('每个分类都有自己的二级页', () => {
     expect(applicationSource).toContain('onOpenCategory={handleOpenSettingsCategory}');
   });
 
-  test('引导完成与录入页跳设置都直达云端模型分类', () => {
+  test('引导完成与录入页跳设置都直达 AI 设置分类', () => {
     expect(
-      applicationSource.match(/category: 'cloud-model'/g),
+      applicationSource.match(/category: 'ai-settings'/g),
     ).toHaveLength(2);
   });
 });
@@ -125,9 +125,39 @@ describe('设置分类页在导航栈里的行为', () => {
       describeBackTargetLabel(
         openRoute(openRoute(atSettingsTab, route), {
           kind: 'settings-category',
-          category: 'cloud-model',
+          category: 'ai-settings',
         }),
       ),
     ).toBe('返回GitHub 自更新');
+  });
+});
+
+describe('AI 设置合并', () => {
+  const definitionsSource = readSource('src/app/settingsCategories.ts');
+  const aiSettingsSource = readSource(
+    'src/app/screens/settings/AiSettings.tsx',
+  );
+  const shellSource = readSource(
+    'src/app/screens/settings/SettingsCategoryScreen.tsx',
+  );
+
+  test('主页只留一个 AI 设置入口，不再有识别设置分类', () => {
+    expect(CATEGORY_KEYS).toContain('ai-settings');
+    expect(CATEGORY_KEYS).not.toContain('recognition');
+    expect(
+      SETTINGS_ENTRIES.find(entry => entry.key === 'ai-settings')?.title,
+    ).toBe('AI 设置');
+    expect(definitionsSource).not.toContain('识别设置');
+  });
+
+  test('模型配置、去手写与识别超时都在同一页里', () => {
+    expect(aiSettingsSource).toContain('<CloudModelConfigurationSection');
+    expect(aiSettingsSource).toContain('<RecognitionEffectSection');
+    expect(aiSettingsSource).toContain('<HandwritingRemovalSettingsCard');
+    expect(aiSettingsSource).toContain('CAPTURE_TIMEOUT_SECONDS_OPTIONS');
+    expect(aiSettingsSource).toContain('testConfiguredCloudModel');
+    expect(shellSource).toContain("case 'ai-settings':");
+    expect(shellSource).toContain('<AiSettings');
+    expect(shellSource).not.toContain('RecognitionSettings');
   });
 });

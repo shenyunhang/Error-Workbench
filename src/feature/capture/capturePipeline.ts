@@ -128,6 +128,8 @@ export interface CaptureOptions {
   assignment?: DimensionAssignment;
   /** 本机学科档案：名称列进提示词，识别出的学科按它对到档案标识。 */
   subjects?: readonly SubjectChoice[];
+  /** 重新识别时复用校对页里已有的照片，不再打开相机 / 相册。 */
+  asset?: CapturedImageAsset;
 }
 
 export interface CommitResult {
@@ -452,12 +454,13 @@ export async function captureProblemCandidates(
   } catch (error) {
     throw new CaptureError(
       'provider-not-configured',
-      `${error instanceof Error ? error.message : '云端模型配置不完整'}。请到「设置 → 云端模型」配置并测试连通性；也可以改用「手动录入」。`,
+      `${error instanceof Error ? error.message : '云端模型配置不完整'}。请到「设置 → AI 设置」配置并测试连通性；也可以改用「手动录入」。`,
     );
   }
 
-  const asset = await pickProblemImage(source);
-  // 用户可能在系统相机里停留很久，期间点了取消：不要把照片再发到云端。
+  const asset = captureOptions.asset ?? (await pickProblemImage(source));
+  // 用户可能在系统相机里停留很久，期间点了取消：不要把照片再发到云端；
+  // 复用已有照片时同样先检查一次，取消后不发起云端请求。
   if (isAborted(signal)) {
     throw new CaptureError('cancelled', '已取消识别，未写入任何题目');
   }
@@ -530,7 +533,7 @@ export async function captureProblemCandidates(
       if (allowManualFallback) {
         return buildManualBatch(
           asset,
-          `云端识别失败（${reason}）。照片已保留，可手动填写题干后入库；也可到「设置 → 云端模型」测试连通性。`,
+          `云端识别失败（${reason}）。照片已保留，可手动填写题干后入库；也可到「设置 → AI 设置」测试连通性。`,
           scope,
           assignment,
         );
@@ -585,6 +588,22 @@ export async function captureProblemCandidates(
     summary,
     captureOptions,
   );
+}
+
+/**
+ * 校对页「重新识别」：用同一张照片再跑一次云端识别，不打开相机 / 相册。
+ * 失败时抛错而不是退回手动批次：校对页当前已编辑的内容要原样留着，
+ * 由调用方把失败原因显示出来；只有成功才替换整页候选题。
+ */
+export async function reRecognizeCapturedImage(
+  asset: CapturedImageAsset,
+  captureOptions: CaptureOptions = {},
+): Promise<CaptureCandidateBatch> {
+  return captureProblemCandidates(asset.source, undefined, {
+    ...captureOptions,
+    asset,
+    allowManualFallback: false,
+  });
 }
 
 function insertSelectedProblem(

@@ -7,8 +7,7 @@
  */
 export type SettingsCategoryKey =
   | 'permissions-and-reminders'
-  | 'cloud-model'
-  | 'recognition'
+  | 'ai-settings'
   | 'github-updates'
   | 'local-backup'
   | 'device-information';
@@ -46,16 +45,10 @@ export const SETTINGS_ENTRIES: readonly SettingsEntryDefinition[] = [
     icon: '⇄',
   },
   {
-    key: 'cloud-model',
-    title: '云端模型',
-    description: '服务地址、模型名、API Key、配置导入导出与连通性测试',
+    key: 'ai-settings',
+    title: 'AI 设置',
+    description: '模型地址与凭据、连通性测试、去手写与识别超时',
     icon: '✧',
-  },
-  {
-    key: 'recognition',
-    title: '识别设置',
-    description: '去手写实验开关与整页识别的超时上限',
-    icon: '▧',
   },
   {
     key: 'github-updates',

@@ -47,7 +47,9 @@ import {
   commitProblemCandidates,
   createManualCandidate,
   createFullPageBoundingBox,
+  reRecognizeCapturedImage,
   splitEditableCandidate,
+  type CapturedImageAsset,
 } from '../src/feature/capture/capturePipeline';
 import {
   CloudRequestError,
@@ -129,7 +131,7 @@ describe('拍照录入：配置前置检查与手动回退', () => {
     buildOptions.mockRejectedValue(new Error('尚未配置云端模型'));
     await expect(captureProblemCandidates('camera')).rejects.toMatchObject({
       reason: 'provider-not-configured',
-      message: expect.stringContaining('设置 → 云端模型'),
+      message: expect.stringContaining('设置 → AI 设置'),
     });
     expect(pickCamera).not.toHaveBeenCalled();
   });
@@ -446,5 +448,51 @@ describe('识别等待与题界坐标', () => {
     });
     expect(batch.asset.width).toBe(1400);
     expect(batch.asset.height).toBe(1050);
+  });
+});
+
+describe('重新识别复用校对页里已有的照片', () => {
+  const storedAsset: CapturedImageAsset = {
+    base64Data: 'AAEC',
+    mimeType: 'image/jpeg',
+    byteLength: 3,
+    sha256: 'a'.repeat(64),
+    source: 'camera',
+    width: 1400,
+    height: 1050,
+  };
+
+  it('不再打开相机，用同一张照片返回 cloud 批次', async () => {
+    const batch = await reRecognizeCapturedImage(storedAsset, {
+      scope: 'entire-page',
+    });
+    expect(pickCamera).not.toHaveBeenCalled();
+    expect(batch.mode).toBe('cloud');
+    expect(batch.asset).toBe(storedAsset);
+    expect(batch.scope).toBe('entire-page');
+    expect(structureMultiple.mock.calls[0][1]).toMatchObject({
+      base64Data: 'AAEC',
+      width: 1400,
+      height: 1050,
+    });
+    expect(structureMultiple.mock.calls[0][3]).toBe('entire-page');
+  });
+
+  it('云端失败时抛错而不是退回手动批次', async () => {
+    structureMultiple.mockRejectedValue(new Error('HTTP 401'));
+    await expect(reRecognizeCapturedImage(storedAsset)).rejects.toMatchObject({
+      reason: 'cloud-failed',
+      message: 'HTTP 401',
+    });
+    expect(pickCamera).not.toHaveBeenCalled();
+  });
+
+  it('已经取消的信号不发起云端请求', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      reRecognizeCapturedImage(storedAsset, { signal: controller.signal }),
+    ).rejects.toMatchObject({ reason: 'cancelled' });
+    expect(structureMultiple).not.toHaveBeenCalled();
   });
 });

@@ -81,7 +81,7 @@ export async function inspectCloudConfiguration(): Promise<CloudConfigurationSta
       return {
         isReady: false,
         issue: 'provider-missing',
-        message: '尚未配置云端模型：请到「设置 → 云端模型」填写服务地址、模型名称与 API Key',
+        message: '尚未配置云端模型：请到「设置 → AI 设置」填写服务地址、模型名称与 API Key',
         modelName: null,
         baseUrl: null,
         hasCredential: false,
@@ -93,7 +93,7 @@ export async function inspectCloudConfiguration(): Promise<CloudConfigurationSta
       return {
         isReady: false,
         issue: 'base-url-invalid',
-        message: '服务地址为空或不是 HTTPS：请到「设置 → 云端模型」修正',
+        message: '服务地址为空或不是 HTTPS：请到「设置 → AI 设置」修正',
         modelName,
         baseUrl,
         hasCredential: false,
@@ -103,7 +103,7 @@ export async function inspectCloudConfiguration(): Promise<CloudConfigurationSta
       return {
         isReady: false,
         issue: 'model-name-missing',
-        message: '模型名称为空：请到「设置 → 云端模型」填写',
+        message: '模型名称为空：请到「设置 → AI 设置」填写',
         modelName: null,
         baseUrl,
         hasCredential: false,
@@ -114,7 +114,7 @@ export async function inspectCloudConfiguration(): Promise<CloudConfigurationSta
       return {
         isReady: false,
         issue: 'credential-missing',
-        message: '尚未保存模型 API Key：请到「设置 → 云端模型」重新填写并保存',
+        message: '尚未保存模型 API Key：请到「设置 → AI 设置」重新填写并保存',
         modelName,
         baseUrl,
         hasCredential: false,

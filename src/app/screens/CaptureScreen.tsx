@@ -179,7 +179,7 @@ export default function CaptureScreen({
           ) : null}
           {cloudIssue !== null ? (
             <ActionButton
-              label="去设置云端模型"
+              label="去设置 AI 设置"
               onPress={onOpenSettings}
               tone="ghost"
               size="small"

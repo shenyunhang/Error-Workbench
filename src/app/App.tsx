@@ -20,6 +20,7 @@ import {
 import {
   captureManualProblemCandidates,
   captureProblemCandidates,
+  reRecognizeCapturedImage,
   type CaptureCandidateBatch,
   type CaptureScope,
   type CaptureSource,
@@ -90,6 +91,8 @@ export default function WorkbenchApp() {
   const [captureElapsedSeconds, setCaptureElapsedSeconds] = useState(0);
   const [canCancelCapture, setCanCancelCapture] = useState(false);
   const [capturePhase, setCapturePhase] = useState<CapturePhase>('idle');
+  // 重新识别会替换栈顶的校对页；换 key 才能让页面状态按新批次重新挂载。
+  const [captureReviewRevision, setCaptureReviewRevision] = useState(0);
   const captureControllerRef = useRef<AbortController | null>(null);
   // 同步重入守卫：setIsCapturing 生效前的极快双击可能让两次识别同时进相机。
   const captureInFlightRef = useRef(false);
@@ -203,11 +206,12 @@ export default function WorkbenchApp() {
     return () => clearInterval(timer);
   }, [isCapturing]);
 
-  /** 离开录入页等于放弃这次识别：中止云端请求，不写入任何题目。 */
+  /** 离开录入页或校对页等于放弃这次识别：中止云端请求，不写入任何题目。 */
   const abortCaptureWhenLeaving = useCallback((action: BackAction) => {
     if (
       action.kind === 'pop' &&
-      action.closed.kind === 'capture' &&
+      (action.closed.kind === 'capture' ||
+        action.closed.kind === 'capture-review') &&
       captureControllerRef.current !== null
     ) {
       captureControllerRef.current.abort();
@@ -388,13 +392,13 @@ export default function WorkbenchApp() {
     [handleCapture, handleManualCapture],
   );
 
-  /** 录入页里「去设置云端模型」：放弃识别后直接落到云端模型那一页。 */
+  /** 录入页里「去设置 AI 设置」：放弃识别后直接落到 AI 设置那一页。 */
   const handleOpenSettingsFromCapture = useCallback(() => {
     captureControllerRef.current?.abort();
     setNavigation(current =>
       openRoute(switchToTab(current, 'settings'), {
         kind: 'settings-category',
-        category: 'cloud-model',
+        category: 'ai-settings',
       }),
     );
   }, []);
@@ -410,6 +414,55 @@ export default function WorkbenchApp() {
       );
     },
     [],
+  );
+
+  /**
+   * 校对页「重新识别」：复用同一张照片重跑云端识别，成功后替换当前校对页。
+   * 返回 null 表示成功或已取消，返回字符串是给校对页显示的失败原因；
+   * 失败时不动路由，用户已编辑但还没入库的内容原样保留。
+   */
+  const handleReRecognize = useCallback(
+    async (batch: CaptureCandidateBatch): Promise<string | null> => {
+      if (captureInFlightRef.current) {
+        return '已有识别正在进行';
+      }
+      captureInFlightRef.current = true;
+      const controller = new AbortController();
+      captureControllerRef.current = controller;
+      try {
+        const nextBatch = await reRecognizeCapturedImage(batch.asset, {
+          scope: batch.scope,
+          signal: controller.signal,
+          assignment: dimensions.captureAssignment,
+          subjects: dimensions.subjects,
+        });
+        if (controller.signal.aborted) {
+          return null;
+        }
+        setNavigation(current =>
+          topRoute(current)?.kind === 'capture-review'
+            ? replaceTopRoute(current, {
+                kind: 'capture-review',
+                batch: nextBatch,
+              })
+            : current,
+        );
+        setCaptureReviewRevision(current => current + 1);
+        return null;
+      } catch (error) {
+        if (controller.signal.aborted) {
+          return null;
+        }
+        return error instanceof Error ? error.message : '重新识别失败';
+      } finally {
+        // 旧任务的 finally 不能清掉后来那次识别的 controller。
+        if (captureControllerRef.current === controller) {
+          captureControllerRef.current = null;
+        }
+        captureInFlightRef.current = false;
+      }
+    },
+    [dimensions.captureAssignment, dimensions.subjects],
   );
 
   const handleCaptureCommitted = useCallback(
@@ -511,11 +564,13 @@ export default function WorkbenchApp() {
       if (route.kind === 'capture-review') {
         return (
           <CaptureReviewScreen
+            key={captureReviewRevision}
             isDarkMode={isDarkMode}
             batch={route.batch}
             backLabel={backLabel}
             onBack={goBack}
             onCancel={goBack}
+            onReRecognize={handleReRecognize}
             onCommitted={handleCaptureCommitted}
           />
         );
@@ -569,7 +624,7 @@ export default function WorkbenchApp() {
                 return destination === 'settings'
                   ? openRoute(switchToTab(base, 'settings'), {
                       kind: 'settings-category',
-                      category: 'cloud-model',
+                      category: 'ai-settings',
                     })
                   : switchToTab(base, 'home');
               });

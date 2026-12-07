@@ -240,7 +240,7 @@ error-workbench/
 
 边界与代价必须写在设置页：**数据存储在本地，但每道题的原图与文字都会发往用户配置的第三方模型服务**。断网时可查阅与复习已入库内容，也可用手动录入保存新题（不调用模型）。图片上传前压缩到长边上限 1600px，质量 0.8。
 
-录入入口在打开相机之前先只读检查服务地址、模型名称与钥匙串凭据：未配置时直接走手动录入，不让用户白拍一张；已配置但云端识别失败时，照片会保留并作为手动候选进入校对页，顶部写明失败原因。只有「快速录入（跳过人工校对）」要求云端可用，否则给出明确提示并跳转设置页。识别结果一律先进入校对页，勾选后才写库，不产生半条脏记录。
+录入入口在打开相机之前先只读检查服务地址、模型名称与钥匙串凭据：未配置时直接走手动录入，不让用户白拍一张；已配置但云端识别失败时，照片会保留并作为手动候选进入校对页，顶部写明失败原因。只有「快速录入（跳过人工校对）」要求云端可用，否则给出明确提示并跳转设置页。识别结果一律先进入校对页，勾选后才写库，不产生半条脏记录。校对页顶部常驻「重新识别」：用同一张照片再跑一次云端识别，成功替换整页候选题，失败保留当前编辑内容。
 
 **题目粒度**：以「可独立作答、可独立判分的最小单位」为一道题，表格、田字格、方格、填空、词语格按每个格子或每个空拆分。一页「看词语，写拼音」（3 列 × 8 行）是 1 道大题、24 个可独立判分的格子；只收错题时入库的是其中写错的几格，整页录入时是 24 格。把多个词语合并进同一个 `stemText` 会让掌握度、复习排程和知识点正确率按一个整体记账，因此是必须避免的错误粒度。口径、自动拆分与两级结构见 6.10。
 
@@ -257,7 +257,7 @@ error-workbench/
 | 讲解对话（流式） | 题目详情「AI 流式讲解对话」 | 题目上下文 + 历史消息 | SSE 流式回答 | `ai_conversation` + `ai_conversation_message` | 已实现 |
 | 举一反三 | 题目详情 | 原题 + 答案 + 解析 + 知识点 | 变式题 + 答案 + 解析 | `generated_variation` + `variation_attempt` | 已实现 |
 | 薄弱点总结 | 首页统计区 | 按知识点/难度/日期聚合的文本 | 文本小结 | 不落库 | 已实现 |
-| 连通性测试 | 设置页云端模型分类 | 一条极短文本 | 状态、耗时、HTTP 状态、失败分类 | 不落库 | 已实现 |
+| 连通性测试 | 设置页 AI 设置分类 | 一条极短文本 | 状态、耗时、HTTP 状态、失败分类 | 不落库 | 已实现 |
 
 ### 6.4 局域网同步（对等临时服务）
 
@@ -434,7 +434,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **等待链路**：`App.tsx` 的 `handleCapture()` 为每次云端识别创建一个 `AbortController`，把 `signal` 经 `buildCloudRequestOptions(signal)` → `captureProblemCandidates()` → `cloudClient.requestChatCompletion()` 传到 `fetch`。内部超时定时器与用户取消共用一个 controller：取消时抛 `CloudRequestError('cancelled')`，超时时抛 `CloudRequestError('timeout')`，两者都与普通网络错误区分开。录入页在 `isCapturing` 期间每秒刷新「已用时 N 秒 · 上限 M 秒」与进度条，并给出「取消识别」；`capturePhase` 区分打开相机 / 相册与云端识别两个阶段，阶段文案、进度换算由 `src/app/captureEntry.ts` 的 `describeCapturePhase()` / `computeCaptureProgress()` / `describeCaptureElapsed()` 给出。识别中的状态只显示在录入页，不再写进全局提示条，首页也不再有任何识别中的状态。
 
-**录入页**：首页只有一个「录入错题」按钮，调用 `onOpenCapture()`，`App.tsx` 的 `handleOpenCapture()` 压入 `{ kind: 'capture' }` 路由（覆盖层，不显示顶栏与底部导航）。`CaptureScreen` 用 `readLastCaptureMethod()` 默认选中上次用的方式（`local_capture_method`，默认拍照），切换时 `saveLastCaptureMethod()` 写回；识别范围只在拍照 / 相册两种云端方式下显示，上次选择由 `capturePreferences.ts` 的 `readLastCaptureScope()` / `saveLastCaptureScope()` 读写 `local_capture_scope`。页面挂载时只读调用一次 `inspectCloudConfiguration()`，未配置时显示警告条与「去设置云端模型」（会先中止进行中的识别再切到设置 tab）。开始按钮调用 `handleStartCapture(method, scope)`：`manual` 走 `handleManualCapture()`，其余走 `handleCapture()`。`openCaptureReview()` 只在栈顶仍是录入页时压入校对页，所以校对页叠在录入页之上、返回回到录入页；提交后 `switchToTab('library')` 一次清掉两层。离开录入页时，`goBack()` 与全局 `hardwareBackPress` 都先经 `abortCaptureWhenLeaving()`：弹出的是 `capture` 路由且有在途请求就 `abort()`，不写入任何题目。`shouldShowGlobalMessage()` 让全局提示条在录入页例外可见，打开相机失败、识别失败与「已取消识别」能直接显示在录入页上方。
+**录入页**：首页只有一个「录入错题」按钮，调用 `onOpenCapture()`，`App.tsx` 的 `handleOpenCapture()` 压入 `{ kind: 'capture' }` 路由（覆盖层，不显示顶栏与底部导航）。`CaptureScreen` 用 `readLastCaptureMethod()` 默认选中上次用的方式（`local_capture_method`，默认拍照），切换时 `saveLastCaptureMethod()` 写回；识别范围只在拍照 / 相册两种云端方式下显示，上次选择由 `capturePreferences.ts` 的 `readLastCaptureScope()` / `saveLastCaptureScope()` 读写 `local_capture_scope`。页面挂载时只读调用一次 `inspectCloudConfiguration()`，未配置时显示警告条与「去设置 AI 设置」（会先中止进行中的识别再切到设置 tab）。开始按钮调用 `handleStartCapture(method, scope)`：`manual` 走 `handleManualCapture()`，其余走 `handleCapture()`。`openCaptureReview()` 只在栈顶仍是录入页时压入校对页，所以校对页叠在录入页之上、返回回到录入页；提交后 `switchToTab('library')` 一次清掉两层。离开录入页时，`goBack()` 与全局 `hardwareBackPress` 都先经 `abortCaptureWhenLeaving()`：弹出的是 `capture` 或 `capture-review` 路由且有在途请求就 `abort()`，不写入任何题目。`shouldShowGlobalMessage()` 让全局提示条在录入页例外可见，打开相机失败、识别失败与「已取消识别」能直接显示在录入页上方。
 
 **单次请求**：`captureProblemCandidates()` 以前在多题请求失败时无条件再发一次单题请求，且两次都用同样的 60 秒上限，超时场景下最坏等待翻倍。现在只有 `response-not-json` / `response-shape-invalid` 这类「服务返回了内容但格式不兼容」才重试一次，且把这次重试的超时压到 20 秒；超时、网络中断、401/403、用户取消都直接保留照片退回手动录入。`IMAGE_PICKER_OPTIONS` 用长边 1600px、质量 0.8：密集田字格在低分辨率下边框容易糊在一起，小模型给的归一化题界会偏大或跨行，保住格子边框比省一点上传体积更重要；坐标是归一化的，改参数不影响题界。识别上限由 `capturePreferences.ts` 读写 `local_capture_timeout_seconds`（30 / 60 / 120 / 180 秒，默认 60 秒，`local_` 前缀不参与局域网同步），设置页可选，首页与云端请求读同一个值。
 
@@ -462,7 +462,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **组件层**：`src/app/components.tsx` 提供 `BrandLogo`、`ScreenHeader`、`PageHeader`、`CircularBackButton`、`CircularPageHeader`、`StatCard`、`Pill`、`Banner`、`ProgressBar`、`EmptyState`、`QuickAction` 与升级后的 `Card` / `ActionButton` / `ChoiceChip` / `ToggleRow`。`CircularBackButton` 是 44dp 的浅底圆形细箭头，文案只作 `accessibilityLabel`，按压反馈复用 `usePressScale()`，另有 `tone="light"` 供固定深色底的白底圆按钮使用。`CircularPageHeader` 把它与等宽占位包成一行，让标题与可选副标题居中；八个二级页/覆盖层页（录入、校对、AI 讲解、档案划分、组卷打印、题目详情、设置分类、局域网同步）全部用它替换原来的「整行 `ActionButton` + `PageHeader`」，主 tab 页仍保留品牌竖条页头。校对页新增 `backLabel` / `onBack`，顶部圆形箭头与底部「取消录入」都接 `goBack()`。回归见 `__tests__/circularBackButton.test.ts`。`ActionButton` 的 `secondary` 从绿色实心改为白底描边，`tone` 增加 `success` / `ghost`；新增 `trailingAccessory?: React.ReactNode`，用 `buttonTrailingAccessory` 的 `marginLeft: 'auto'` 把独立次入口顶到按钮内部右侧，次入口自己响应点击，不连带触发主按钮的 `onPress`；未显式传 `isDarkMode` 时回落到 `useColorScheme()`。`ChoiceChip` 选中态改为品牌色实心。`QuickAction` 仍保留在组件库，但首页快捷录入区移除后已无调用方。
 
-**信息架构**：v0.4.1 时首页为品牌头 + 主录入 CTA + 四格统计 + 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息（v0.8.1 起识别范围与识别进度移到录入页）；v0.6.0 起权限、云端配置、版本更新与本机信息统一收进设置页（见 6.14）。统计内容不再单独占一个 tab，全部平铺进首页下半部的 `HomeStatisticsSections`，底部导航从五项收敛为四项（首页 / 错题库 / 复习 / 设置）；`TabKey` 只保留底部四项，`synchronization` / `dimensions` 与覆盖层一起由 `navigationStack.ts` 的路由栈承载（见下文「导航栈与 Android 返回键」），二级页可见时 `resolveHighlightedTab()` 让底部仍高亮「设置」。设置主页不再平铺内容：`settingsCategories.ts` 定义八个入口，其中六个由 `settings-category` 路由开各自的分类二级页（`SettingsCategoryScreen.tsx` 统一壳，`src/app/screens/settings/` 下每个分类一个组件，各自读自己需要的设置），`dimensions` / `synchronization` 沿用原有页面；分类标题同一个定义供 `describeRouteLabel()` 生成返回文案。更新徽标放在主页入口上，确认卡与检查下载留在 GitHub 自更新分类页。
+**信息架构**：v0.4.1 时首页为品牌头 + 主录入 CTA + 四格统计 + 识别范围 + 快捷录入 + 版本更新 + 可折叠本机信息（v0.8.1 起识别范围与识别进度移到录入页）；v0.6.0 起权限、云端配置、版本更新与本机信息统一收进设置页（见 6.14）。统计内容不再单独占一个 tab，全部平铺进首页下半部的 `HomeStatisticsSections`，底部导航从五项收敛为四项（首页 / 错题库 / 复习 / 设置）；`TabKey` 只保留底部四项，`synchronization` / `dimensions` 与覆盖层一起由 `navigationStack.ts` 的路由栈承载（见下文「导航栈与 Android 返回键」），二级页可见时 `resolveHighlightedTab()` 让底部仍高亮「设置」。设置主页不再平铺内容：`settingsCategories.ts` 定义七个入口，其中五个由 `settings-category` 路由开各自的分类二级页；`ai-settings` 一个分类页收齐模型配置、凭据交换、连通性测试、去手写与识别超时，不再单列「识别设置」（`SettingsCategoryScreen.tsx` 统一壳，`src/app/screens/settings/` 下每个分类一个组件，各自读自己需要的设置），`dimensions` / `synchronization` 沿用原有页面；分类标题同一个定义供 `describeRouteLabel()` 生成返回文案。更新徽标放在主页入口上，确认卡与检查下载留在 GitHub 自更新分类页。
 
 **导航栈与 Android 返回键**：App 是单 Activity（不引入 react-navigation），`src/app/navigationStack.ts` 用纯数据 `NavigationState { tab, stack }` 记录页面位置：底部四项是底座，二级页（`synchronization` / `dimensions` / `settings-category`）与覆盖层（`capture-review` / `problem-detail` / `ai-chat` / `dimension-drawer`）按打开顺序入栈。`topRoute()` 决定渲染哪一屏，`resolveBackAction()` 统一裁决「弹栈 → 回首页 → 二次确认退出」，`describeBackTargetLabel()` 按栈里真实的下一层生成返回按钮文案；二级页改成圆形箭头后，这份文案继续作为无障碍标签与识别中「（取消识别）」提示的来源，不再铺成整行按钮。`App.tsx` 是全项目唯一注册 `BackHandler.addEventListener('hardwareBackPress', ...)` 的地方，抽屉不再自己订阅，避免两个 handler 抢事件；系统返回键与 `AiChatScreen` / `ProblemDetailScreen` / `DimensionManagementScreen` / `SynchronizationScreen` / `CaptureReviewScreen` 的返回或取消按钮共用 `goBack()`。栈空且 `tab !== 'home'` 时先回首页；已在首页时第一次返回显示「再按一次返回键退出」并消费事件，两秒内的第二次返回才交给 `ReactActivity` 默认处理真正退出。抽屉里的「＋ 新增科目」用 `replaceTopRoute()` 把栈顶换成档案页，因此从错题库打开抽屉再进档案页，返回会回到错题库，而不是写死的设置页。点底部导航用 `switchToTab()` 清栈；`shouldShowDimensionSummary()` 与 `resolveHighlightedTab()` 让摘要条与底部高亮在二级页、覆盖层、抽屉三种情况下保持一致；二级页高亮沿用 `state.tab`，因此从抽屉进档案页仍高亮打开抽屉的那个 tab，但摘要条在二级页一律隐藏。回归见 `__tests__/navigationStack.test.ts`。
 
@@ -484,7 +484,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 ### 6.13 学科与学生划分（schema 4 / 5）
 
-**产品口径**：「学生」是多档案 + 当前学生全局切换，不是仅作标签；首页、错题库、复习、首页统计区与 Markdown 导出默认按当前学生隔离，可切到「全部学生」；「未分配学生」仍是筛选协议里合法的值，但抽屉不再提供入口，已存下来的该值由摘要条照常翻译。「学科」复用既有 `subject` 档案表而非自由文本，`problem.subject_id` 指向档案 id。两个维度正交，可同时使用。
+**产品口径**：「学生」是多档案 + 当前学生全局切换，不是仅作标签；首页、错题库、复习、首页统计区与 Markdown 导出默认按当前学生隔离，可切到「全部学生」；「未分配学生」仍是筛选协议里合法的值，但抽屉与校对页「整批归属」的学生选项都不再提供入口，已存下来的该值由摘要条照常翻译。「学科」复用既有 `subject` 档案表而非自由文本，`problem.subject_id` 指向档案 id。两个维度正交，可同时使用。
 
 **schema 4**：`CREATE_TABLE_STATEMENTS` 新增 `student` 表，`problem` 建表语句加入可空的 `subject_id TEXT` / `student_id TEXT`。`COLUMN_MIGRATIONS` 追加两条 `ALTER TABLE problem ADD COLUMN`；`POST_MIGRATION_STATEMENTS` 追加 `index_problem_subject` / `index_problem_student`。`SYNCHRONIZED_TABLE_NAMES` 加入 `student`，`SynchronizedEntityName` 同步扩展，`entityDefinitions.ts` 增加 `student` 定义并把 `problem.fieldColumns` 补上两列。
 

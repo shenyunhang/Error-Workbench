@@ -11,6 +11,12 @@ import {
 import type { ConnectivityTestResult } from '../../../feature/artificial_intelligence/connectivityTest';
 import { STRUCTURE_PROBLEM_SYSTEM_PROMPT } from '../../../feature/artificial_intelligence/prompts';
 import {
+  CAPTURE_TIMEOUT_SECONDS_OPTIONS,
+  DEFAULT_CAPTURE_TIMEOUT_SECONDS,
+  readCaptureTimeoutSeconds,
+  saveCaptureTimeoutSeconds,
+} from '../../../feature/settings/capturePreferences';
+import {
   DEFAULT_PROVIDER_IDENTIFIER,
   applyProviderConfigurationTransfer,
   readProviderConfigurationTransfer,
@@ -19,23 +25,25 @@ import {
 import {
   ActionButton,
   Card,
+  ChoiceChip,
   MessageText,
   SectionTitle,
   StatusLine,
   TextField,
   usePalette,
 } from '../../components';
+import { HandwritingRemovalSettingsCard } from '../../HandwritingRemovalSettingsCard';
 import { applicationStyles } from '../../styles';
 
-interface CloudModelSettingsProps {
+interface AiSettingsProps {
   isDarkMode: boolean;
   onMessage: (message: string) => void;
 }
 
-export default function CloudModelSettings({
+function CloudModelConfigurationSection({
   isDarkMode,
   onMessage,
-}: CloudModelSettingsProps) {
+}: AiSettingsProps) {
   const palette = usePalette(isDarkMode);
   const [providerForm, setProviderForm] = useState({
     baseUrl: '',
@@ -310,6 +318,80 @@ export default function CloudModelSettings({
       {localMessage !== null ? (
         <MessageText isDarkMode={isDarkMode}>{localMessage}</MessageText>
       ) : null}
+    </>
+  );
+}
+
+/** 去手写实验开关与识别超时：都算影响大模型识别效果的设置，收在 AI 设置里。 */
+function RecognitionEffectSection({
+  isDarkMode,
+  onMessage,
+}: AiSettingsProps) {
+  const palette = usePalette(isDarkMode);
+  const [captureTimeoutSeconds, setCaptureTimeoutSeconds] = useState(
+    DEFAULT_CAPTURE_TIMEOUT_SECONDS,
+  );
+
+  useEffect(() => {
+    setCaptureTimeoutSeconds(readCaptureTimeoutSeconds());
+  }, []);
+
+  const handleChangeCaptureTimeout = useCallback(
+    (seconds: number) => {
+      try {
+        saveCaptureTimeoutSeconds(seconds);
+        setCaptureTimeoutSeconds(seconds);
+        onMessage(`识别超时已设为 ${seconds} 秒`);
+      } catch (error) {
+        onMessage(error instanceof Error ? error.message : '保存识别超时失败');
+      }
+    },
+    [onMessage],
+  );
+
+  return (
+    <>
+      <SectionTitle isDarkMode={isDarkMode}>去手写（实验）</SectionTitle>
+      <HandwritingRemovalSettingsCard isDarkMode={isDarkMode} onMessage={onMessage} />
+
+      <SectionTitle isDarkMode={isDarkMode}>识别超时</SectionTitle>
+      <Card isDarkMode={isDarkMode}>
+        <StatusLine
+          label="当前上限"
+          value={`${captureTimeoutSeconds} 秒`}
+          isDarkMode={isDarkMode}
+        />
+        <View style={applicationStyles.chipRow}>
+          {CAPTURE_TIMEOUT_SECONDS_OPTIONS.map(seconds => (
+            <ChoiceChip
+              key={seconds}
+              label={`${seconds} 秒`}
+              isSelected={captureTimeoutSeconds === seconds}
+              onPress={() => handleChangeCaptureTimeout(seconds)}
+              isDarkMode={isDarkMode}
+            />
+          ))}
+        </View>
+        <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+          推理型视觉模型整页识别较慢，可调长上限；等待期间录入页会显示已用时与进度条，并可随时点「取消识别」。超时后照片保留并退回手动录入，不会丢图。此设置只保存在本机，不参与局域网同步。
+        </Text>
+      </Card>
+    </>
+  );
+}
+
+/** AI 设置：模型配置、连通性测试与影响识别效果的实验开关、超时都在同一页。 */
+export default function AiSettings({
+  isDarkMode,
+  onMessage,
+}: AiSettingsProps) {
+  return (
+    <>
+      <CloudModelConfigurationSection
+        isDarkMode={isDarkMode}
+        onMessage={onMessage}
+      />
+      <RecognitionEffectSection isDarkMode={isDarkMode} onMessage={onMessage} />
     </>
   );
 }

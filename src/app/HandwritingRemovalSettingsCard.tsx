@@ -24,7 +24,7 @@ function describeStatus(status: ImageEditConfigurationResult | null): string {
     : `已就绪 · ${status.configuration.modelName}`;
 }
 
-/** 设置页「去手写（实验）」：配置 OpenAI 兼容的 images/edits 图像编辑接口。 */
+/** AI 设置页「去手写（实验）」：配置 OpenAI 兼容的 images/edits 图像编辑接口。 */
 export function HandwritingRemovalSettingsCard({
   isDarkMode,
   onMessage,
