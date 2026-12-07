@@ -38,23 +38,53 @@ jobs:
       # 不读根项目 ext，因此还必须显式装 platforms;android-35，否则 AGP 会在
       # 解析 :react-native-image-picker:compileReleaseJavaWithJavac 依赖时失败。
       # 其余库通过 safeExtGet / getExtOrDefault 读取根项目 ext 的 compileSdkVersion=37。
+      #
+      # 这里不能吞掉 sdkmanager 的错误：早期版本用 `> /dev/null || true` 静默跳过，
+      # 一旦预览通道的 android-37.0 下架或 runner 镜像换了 cmdline-tools，
+      # 安装失败会拖到 Gradle 配置阶段才报一个与根因无关的错，且日志里没有线索。
+      # 因此保留安装输出、显式校验四个必需目录，缺哪个就在这里失败。
       - name: Ensure Android SDK packages
         run: |
+          set -eu
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then
             SDKMANAGER="$ANDROID_HOME/tools/bin/sdkmanager"
           fi
-          if [ -x "$SDKMANAGER" ]; then
-            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-            "$SDKMANAGER" --channel=3 --install \
-              "platforms;android-37.0" \
-              "platforms;android-35" \
-              "build-tools;37.0.0" \
-              "ndk;27.1.12297006" > /dev/null || true
-          else
-            echo "未找到 sdkmanager，交给 Android Gradle Plugin 自动下载缺失组件"
+          if [ ! -x "$SDKMANAGER" ]; then
+            echo "::error::未找到 sdkmanager，ANDROID_HOME=$ANDROID_HOME"
+            ls -la "$ANDROID_HOME" || true
+            exit 1
           fi
-          ls -1 "$ANDROID_HOME/platforms" || true
+          echo "sdkmanager: $SDKMANAGER"
+          "$SDKMANAGER" --version
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          install_package() {
+            echo "安装 $1"
+            "$SDKMANAGER" --channel=3 --install "$1"
+          }
+          # API 37 若从预览通道转入正式通道，包名会从 android-37.0 变成 android-37，
+          # 两个名字都试，最终由目录校验裁决是否装齐。
+          if ! install_package "platforms;android-37.0"; then
+            install_package "platforms;android-37"
+          fi
+          install_package "platforms;android-35"
+          install_package "build-tools;37.0.0"
+          install_package "ndk;27.1.12297006"
+          echo "--- 已安装平台 ---"
+          ls -1 "$ANDROID_HOME/platforms"
+          echo "--- 已安装 build-tools ---"
+          ls -1 "$ANDROID_HOME/build-tools"
+          echo "--- 已安装 NDK ---"
+          ls -1 "$ANDROID_HOME/ndk"
+          { test -d "$ANDROID_HOME/platforms/android-37.0" || \
+            test -d "$ANDROID_HOME/platforms/android-37"; } || {
+            echo "::error::缺少 API 37 平台"; exit 1; }
+          test -d "$ANDROID_HOME/platforms/android-35" || {
+            echo "::error::缺少 platforms;android-35（image-picker 硬编码 compileSdk 35）"; exit 1; }
+          test -d "$ANDROID_HOME/build-tools/37.0.0" || {
+            echo "::error::缺少 build-tools;37.0.0"; exit 1; }
+          test -d "$ANDROID_HOME/ndk/27.1.12297006" || {
+            echo "::error::缺少 ndk;27.1.12297006（prefab / CMake 需要）"; exit 1; }
 
       # 首个版本允许在没有 release keystore Secrets 的情况下出包：
       # 退化到仓库内的 debug keystore，签名在后续版本间保持一致。
@@ -95,6 +125,28 @@ jobs:
           ERROR_WORKBENCH_VERSION_CODE: ${{ env.ERROR_WORKBENCH_VERSION_CODE }}
           ERROR_WORKBENCH_VERSION_NAME: ${{ env.ERROR_WORKBENCH_VERSION_NAME }}
         run: bash ./gradlew assembleRelease --no-daemon --stacktrace
+
+      # 构建在配置阶段就能失败（SDK/NDK 缺件、依赖解析失败），把环境快照打印出来，
+      # 免得整段日志只剩一句 "Process completed with exit code 1."。
+      - name: Diagnose failed build
+        if: failure()
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          echo "JAVA_HOME=$JAVA_HOME"
+          java -version 2>&1 || true
+          echo "--- SDK 顶层 ---"
+          ls -la "$ANDROID_HOME" || true
+          echo "--- platforms ---"
+          ls -1 "$ANDROID_HOME/platforms" || true
+          echo "--- build-tools ---"
+          ls -1 "$ANDROID_HOME/build-tools" || true
+          echo "--- ndk ---"
+          ls -1 "$ANDROID_HOME/ndk" || true
+          echo "--- cmdline-tools ---"
+          ls -1 "$ANDROID_HOME/cmdline-tools" || true
+          echo "--- Gradle / C++ 产物 ---"
+          find android/app/build -maxdepth 4 \( -name '*.log' -o -name '*.json' -o -name '*.txt' \) 2>/dev/null | head -40 || true
 
       # 按 ABI 拆包后每个版本产出两个 APK。version.json 用 variants 描述全部产物，
       # 同时保留顶层 apkFileName / sha256 指向 arm64-v8a 包——v0.8.5 及更早的客户端
