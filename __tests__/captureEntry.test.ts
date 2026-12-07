@@ -89,6 +89,11 @@ describe('识别范围', () => {
     ]);
     expect(describeCaptureScope('incorrect-only')).toContain('只保存学生答错');
     expect(describeCaptureScope('entire-page')).toContain('答对的也入库');
+    expect(
+      CAPTURE_SCOPE_CHOICES.every(choice =>
+        choice.description.includes('带编号的小题以整行为一道题'),
+      ),
+    ).toBe(true);
   });
 
   test('未保存过时默认只收错题', () => {

@@ -275,6 +275,18 @@ describe('识别结果与提示词接线', () => {
     expect(pipelineSource).toContain('findSuspiciousBoundingBoxIndexes(boxes)');
   });
 
+  test('录入页、校对页与静态预览的口径说明都写明编号行整行一道题', () => {
+    expect(
+      readSource('src/app/captureEntry.ts'),
+    ).toContain('带编号的小题以整行为一道题');
+    expect(
+      readSource('src/app/screens/CaptureReviewScreen.tsx'),
+    ).toContain('带编号的小题整行算一道');
+    expect(
+      readSource('docs/ui-preview.html'),
+    ).toContain('带编号的小题以整行为一道题');
+  });
+
   test('第十二版提示词要求编号行整行一道题并给整行框', () => {
     expect(promptSource).toContain("export const PROMPT_VERSION = '12'");
     expect(promptSource).toContain('带编号的小题以「一整行」为一道题');

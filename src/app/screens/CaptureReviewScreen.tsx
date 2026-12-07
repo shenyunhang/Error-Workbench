@@ -523,8 +523,8 @@ export default function CaptureReviewScreen({
         </Text>
         <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
           {batch.scope === 'incorrect-only'
-            ? '每个可独立判分的格子或填空各算一道题；答对的项目不会入库。'
-            : '每个格子或填空各算一道题，答对的也会入库。'}
+            ? '每个可独立判分的格子或填空各算一道题，带编号的小题整行算一道；答对的项目不会入库。'
+            : '每个格子或填空各算一道题，带编号的小题整行算一道，答对的也会入库。'}
           {batch.groupTitle !== null
             ? ` 云端给出大题标题「${batch.groupTitle}」，保存 2 道以上小题时会自动建立大题分组。`
             : ''}
