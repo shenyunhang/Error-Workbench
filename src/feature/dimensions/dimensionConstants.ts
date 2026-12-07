@@ -6,6 +6,12 @@
 /** 档案种类：学生档案走头像字段，学科档案走图标字段，编辑页与导航栈共用。 */
 export type DimensionKind = 'student' | 'subject';
 
+/** 档案照片登记进 attachment 表时用的来源标记，与题目照片、同步落地的附件区分。 */
+export const PROFILE_PHOTO_SOURCE_TYPE = 'profile-photo';
+/** 头像只需要小图：取图时把长边压到 512，避免一张手机原图占满同步清单。 */
+export const PROFILE_PHOTO_MAXIMUM_EDGE = 512;
+export const PROFILE_PHOTO_QUALITY = 0.8 as const;
+
 /** 筛选值中的「全部」：不加任何 WHERE 条件。 */
 export const ALL_DIMENSIONS_SELECTION = '__all__';
 

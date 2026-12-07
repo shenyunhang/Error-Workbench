@@ -10,8 +10,16 @@ import {
   DIMENSION_COLOR_CHOICES,
   normalizeDimensionColor,
   normalizeDimensionEmoji,
+  normalizeProfilePhotoSha256,
 } from '../../feature/dimensions/dimensionAppearance';
 import { isSystemDefaultStudentProfile } from '../../feature/dimensions/dimensionConstants';
+import {
+  persistProfilePhoto,
+  pickProfilePhoto,
+  resolveProfilePhotoUri,
+  type PickedProfilePhoto,
+  type ProfilePhotoSource,
+} from '../../feature/dimensions/profilePhoto';
 import {
   createStudentProfile,
   createSubjectProfile,
@@ -25,6 +33,7 @@ import {
   Card,
   ChoiceChip,
   CircularPageHeader,
+  CompactButton,
   EmptyState,
   StatusLine,
   TextField,
@@ -97,7 +106,16 @@ export default function DimensionProfileEditorScreen({
     setForm(toProfileForm(profile, dimensionKind));
   }, [dimensionKind, profile]);
 
+  /** 新选但还没保存的照片：留在内存里，取消编辑不会写进附件清单。 */
+  const [pendingPhoto, setPendingPhoto] = useState<PickedProfilePhoto | null>(
+    null,
+  );
+  const [isPickingPhoto, setIsPickingPhoto] = useState(false);
   const formAppearance = resolveFormAppearance(form, dimensionKind);
+  const photoUri =
+    pendingPhoto !== null
+      ? `data:${pendingPhoto.mimeType};base64,${pendingPhoto.base64Data}`
+      : resolveProfilePhotoUri(form.photoSha256);
   const isProtected =
     dimensionKind === 'student' &&
     profileIdentifier !== null &&
@@ -110,7 +128,25 @@ export default function DimensionProfileEditorScreen({
     onFinish();
   };
 
-  const handleSubmit = () => {
+  /** 拍照 / 从相册选：只把图片放内存里，保存时才落盘并登记附件清单。 */
+  const handlePickPhoto = async (source: ProfilePhotoSource) => {
+    if (isPickingPhoto) {
+      return;
+    }
+    setIsPickingPhoto(true);
+    try {
+      const photo = await pickProfilePhoto(source);
+      if (photo !== null) {
+        setPendingPhoto(photo);
+      }
+    } catch (error) {
+      Alert.alert('取图失败', error instanceof Error ? error.message : '取图失败');
+    } finally {
+      setIsPickingPhoto(false);
+    }
+  };
+
+  const handleSubmit = async () => {
     if (form.name.trim().length === 0 || isMissing) {
       return;
     }
@@ -126,6 +162,16 @@ export default function DimensionProfileEditorScreen({
     }
     const emoji = normalizeDimensionEmoji(form.emoji);
     const color = normalizeDimensionColor(form.color);
+    let photoSha256: string | null;
+    try {
+      photoSha256 =
+        pendingPhoto !== null
+          ? await persistProfilePhoto(pendingPhoto)
+          : normalizeProfilePhotoSha256(form.photoSha256);
+    } catch (error) {
+      Alert.alert('照片保存失败', error instanceof Error ? error.message : '照片保存失败');
+      return;
+    }
     if (isCreating) {
       if (dimensionKind === 'student') {
         createStudentProfile({
@@ -134,6 +180,7 @@ export default function DimensionProfileEditorScreen({
           note: form.note,
           avatarEmoji: emoji,
           avatarColor: color,
+          photoSha256,
         });
       } else {
         createSubjectProfile({
@@ -141,6 +188,7 @@ export default function DimensionProfileEditorScreen({
           grade: form.grade,
           iconEmoji: emoji,
           iconColor: color,
+          photoSha256,
         });
       }
       finish(`已新增${dimensionLabel}档案`);
@@ -153,6 +201,7 @@ export default function DimensionProfileEditorScreen({
         note: form.note,
         avatarEmoji: emoji,
         avatarColor: color,
+        photoSha256,
       });
     } else {
       updateSubjectProfile(profileIdentifier, {
@@ -160,6 +209,7 @@ export default function DimensionProfileEditorScreen({
         grade: form.grade,
         iconEmoji: emoji,
         iconColor: color,
+        photoSha256,
       });
     }
     finish(`已更新${dimensionLabel}档案`);
@@ -219,7 +269,7 @@ export default function DimensionProfileEditorScreen({
             </Banner>
           ) : null}
           <Banner tone="info" icon="◇" isDarkMode={isDarkMode}>
-            {`${appearanceLabel}与配色会随局域网同步到其它设备；留空则按名称自动匹配。保存后回到档案划分列表。`}
+            {`可以拍照或从相册选一张${appearanceLabel}照片，有照片时盖住${appearanceLabel}字形；移除照片就回到 emoji 与配色。照片、${appearanceLabel}与配色都会随局域网同步，保存后回到档案划分列表。`}
           </Banner>
 
           <Card isDarkMode={isDarkMode}>
@@ -257,10 +307,48 @@ export default function DimensionProfileEditorScreen({
               <AppearanceBadge
                 glyph={formAppearance.glyph}
                 backgroundColor={formAppearance.backgroundColor}
+                photoUri={photoUri}
               />
               <Text style={{ color: palette.textSubtle, fontSize: FONT_SIZE.note }}>
-                当前预览
+                {photoUri === null ? '当前预览' : '当前预览 · 照片'}
               </Text>
+            </View>
+
+            <Text
+              style={{
+                color: palette.textSubtle,
+                fontSize: FONT_SIZE.note,
+                marginBottom: SPACING.small,
+              }}>
+              {appearanceLabel}照片
+            </Text>
+            <View style={applicationStyles.compactButtonRow}>
+              <CompactButton
+                label="拍照"
+                onPress={() => {
+                  handlePickPhoto('camera');
+                }}
+                isDarkMode={isDarkMode}
+                disabled={isPickingPhoto}
+              />
+              <CompactButton
+                label="从相册选"
+                onPress={() => {
+                  handlePickPhoto('library');
+                }}
+                isDarkMode={isDarkMode}
+                disabled={isPickingPhoto}
+              />
+              {pendingPhoto !== null || form.photoSha256.length > 0 ? (
+                <CompactButton
+                  label="移除照片"
+                  onPress={() => {
+                    setPendingPhoto(null);
+                    setForm(current => ({ ...current, photoSha256: '' }));
+                  }}
+                  isDarkMode={isDarkMode}
+                />
+              ) : null}
             </View>
 
             <TextField

@@ -108,6 +108,7 @@ const STUDENT_APPEARANCE_COLUMNS: readonly string[] = [
 const SUBJECT_APPEARANCE_COLUMNS: readonly string[] = [
   'icon_emoji',
   'icon_color',
+  'photo_sha256',
 ];
 
 /**
@@ -119,7 +120,9 @@ const SUBJECT_APPEARANCE_COLUMNS: readonly string[] = [
  * 统一归到默认学生、学科留空（未分类），与本机升级时的回填口径一致。
  * schema 1/2/3/4 都缺 v5 的档案外观列，补齐为 null 后由展示层按名称映射兜底；
  * schema 1–5 都缺 v6 的结构化错因、三档自评与附件角色列，补齐为 null，分别
- * 解释为「未归类」「二档作答」「原图」。已经有值的字段不覆盖。
+ * 解释为「未归类」「二档作答」「原图」；v7 归档缺 problem.question_type，按
+ * 「未标注题型」解释；v5/6/7 归档缺 subject.photo_sha256，按「回到 emoji 图标」
+ * 解释。已经有值的字段不覆盖。
  */
 export function normalizeLegacyBackupRecords(
   records: readonly SynchronizedRecord[],
@@ -160,6 +163,13 @@ export function normalizeLegacyBackupRecords(
       for (const column of SUBJECT_APPEARANCE_COLUMNS) {
         defaults.push([column, null]);
       }
+    } else if (
+      schemaVersion < 8 &&
+      record.entityName === TABLE_NAMES.subject
+    ) {
+      // schema 8 才给 subject 加 photo_sha256；schema 5/6/7 的归档补 null，
+      // 由外观层回退到 emoji / 按名称映射，已有值一律不覆盖。
+      defaults.push(['photo_sha256', null]);
     } else if (
       schemaVersion < 6 &&
       record.entityName === TABLE_NAMES.reviewAttempt

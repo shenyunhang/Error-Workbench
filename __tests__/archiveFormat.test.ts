@@ -220,8 +220,30 @@ describe('旧 schema 归档的字段补齐', () => {
     expect(normalizedStudent.fields.photo_sha256).toBeNull();
     expect(normalizedSubject.fields.icon_emoji).toBeNull();
     expect(normalizedSubject.fields.icon_color).toBeNull();
+    expect(normalizedSubject.fields.photo_sha256).toBeNull();
     // 原对象不被改写，checksum 仍按归档内 schemaVersion 计算。
     expect(student.fields.avatar_emoji).toBeUndefined();
+  });
+
+  test('schema 7 归档的 subject 记录只补 schema 8 的照片列，不覆盖已有外观', () => {
+    const subject: SynchronizedRecord = {
+      ...RECORD,
+      entityName: 'subject',
+      identifier: 'subject-custom',
+      fields: {
+        id: 'subject-custom',
+        name: '物理',
+        grade: null,
+        sort_order: 1,
+        icon_emoji: '📐',
+        icon_color: '#2159C7',
+      },
+    };
+    const [normalized] = normalizeLegacyBackupRecords([subject], 7);
+    expect(normalized.fields.photo_sha256).toBeNull();
+    expect(normalized.fields.icon_emoji).toBe('📐');
+    expect(normalized.fields.icon_color).toBe('#2159C7');
+    expect(subject.fields.photo_sha256).toBeUndefined();
   });
 
   test('schema 4 的 problem 记录不再被回填归属列，只补错因分类', () => {

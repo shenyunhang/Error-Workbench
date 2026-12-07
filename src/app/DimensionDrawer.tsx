@@ -1,6 +1,7 @@
 /* eslint-disable react-native/no-inline-styles -- 抽屉选中态随档案与同步状态动态着色。 */
 import React, { useEffect, useState } from 'react';
 import {
+  Image,
   ScrollView,
   Text,
   TouchableOpacity,
@@ -17,6 +18,7 @@ import {
   buildSubjectDrawerChoices,
   type DrawerDimensionChoice,
 } from '../feature/dimensions/dimensionAppearance';
+import { resolveProfilePhotoUri } from '../feature/dimensions/profilePhoto';
 import { BrandLogo } from './components';
 import { useDimensions } from './DimensionContext';
 import { applicationStyles } from './styles';
@@ -141,6 +143,8 @@ function DrawerChoiceRow({
   const badgeSize = isStudent ? 34 : 26;
   const badgeBackgroundColor =
     choice.backgroundColor ?? DRAWER_COLORS.backgroundElevated;
+  const badgeBorderRadius = isStudent ? badgeSize / 2 : RADIUS.small;
+  const photoUri = resolveProfilePhotoUri(choice.photoSha256);
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -166,20 +170,34 @@ function DrawerChoiceRow({
         style={{
           width: badgeSize,
           height: badgeSize,
-          borderRadius: isStudent ? badgeSize / 2 : RADIUS.small,
+          borderRadius: badgeBorderRadius,
           backgroundColor: badgeBackgroundColor,
           alignItems: 'center',
           justifyContent: 'center',
         }}>
-        <Text
-          style={{
-            color: DRAWER_COLORS.white,
-            fontSize: isStudent ? FONT_SIZE.label : 15,
-            fontWeight: isStudent ? '700' : '500',
-            textAlign: 'center',
-          }}>
-          {choice.glyph}
-        </Text>
+        {photoUri !== null ? (
+          <Image
+            source={{ uri: photoUri }}
+            resizeMode="cover"
+            accessibilityLabel="档案照片"
+            style={{
+              width: badgeSize,
+              height: badgeSize,
+              borderRadius: badgeBorderRadius,
+              backgroundColor: badgeBackgroundColor,
+            }}
+          />
+        ) : (
+          <Text
+            style={{
+              color: DRAWER_COLORS.white,
+              fontSize: isStudent ? FONT_SIZE.label : 15,
+              fontWeight: isStudent ? '700' : '500',
+              textAlign: 'center',
+            }}>
+            {choice.glyph}
+          </Text>
+        )}
       </View>
       <Text
         numberOfLines={1}

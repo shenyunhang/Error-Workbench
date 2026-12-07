@@ -4,7 +4,7 @@
  * 这里不碰数据库、不碰导航：编辑动作由编辑页调用仓储层，列表页只负责跳过去。
  */
 import React from 'react';
-import { Text, View } from 'react-native';
+import { Image, Text, View } from 'react-native';
 import {
   DIMENSION_EMOJI_CHOICES,
   resolveStudentAvatar,
@@ -24,6 +24,8 @@ export interface ProfileItem {
   avatarColor?: string | null;
   iconEmoji?: string | null;
   iconColor?: string | null;
+  /** 头像 / 学科照片在 attachment 表里的 sha256；null 表示回到 emoji。 */
+  photoSha256?: string | null;
 }
 
 export interface ProfileInput {
@@ -34,6 +36,8 @@ export interface ProfileInput {
   emoji: string;
   /** 空串表示回到按名称自动；非空时只能是 DIMENSION_COLOR_CHOICES 里的值。 */
   color: string;
+  /** 已选照片的 sha256；空串表示没有照片，保存时才写到档案表。 */
+  photoSha256: string;
 }
 
 export const EMPTY_FORM: ProfileInput = {
@@ -42,6 +46,7 @@ export const EMPTY_FORM: ProfileInput = {
   note: '',
   emoji: '',
   color: '',
+  photoSha256: '',
 };
 
 export const QUICK_EMOJI_CHOICES = DIMENSION_EMOJI_CHOICES.slice(0, 12);
@@ -78,6 +83,7 @@ export function toProfileForm(
     note: profile.note ?? '',
     emoji: readStoredEmoji(profile, dimensionKind) ?? '',
     color: readStoredColor(profile, dimensionKind) ?? '',
+    photoSha256: profile.photoSha256 ?? '',
   };
 }
 
@@ -103,19 +109,39 @@ export function resolveProfileAppearance(
   });
 }
 
-/** 表单「当前预览」与列表卡片共用的圆形头像 / 图标。 */
+/** 表单「当前预览」与列表卡片共用的圆形头像 / 图标；有照片时直接盖住字形。 */
 export function AppearanceBadge({
   glyph,
   backgroundColor,
+  photoUri = null,
+  size = 32,
 }: {
   glyph: string;
   backgroundColor: string;
+  /** 由 resolveProfilePhotoUri() 按 photo_sha256 解析出的本机文件路径。 */
+  photoUri?: string | null;
+  size?: number;
 }): React.ReactElement {
+  if (photoUri !== null) {
+    return (
+      <Image
+        source={{ uri: photoUri }}
+        resizeMode="cover"
+        accessibilityLabel="档案照片"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: RADIUS.pill,
+          backgroundColor,
+        }}
+      />
+    );
+  }
   return (
     <View
       style={{
-        width: 32,
-        height: 32,
+        width: size,
+        height: size,
         borderRadius: RADIUS.pill,
         backgroundColor,
         alignItems: 'center',

@@ -9,6 +9,7 @@ import { countProblems } from '../../data/database/repository';
 import { TABLE_NAMES } from '../../data/database/schema';
 import { softDeleteDimensionProfile } from '../../feature/dimensions/dimensionRepository';
 import { isSystemDefaultStudentProfile } from '../../feature/dimensions/dimensionConstants';
+import { resolveProfilePhotoUri } from '../../feature/dimensions/profilePhoto';
 import {
   ActionButton,
   Banner,
@@ -131,6 +132,7 @@ function ProfileSection({
                 <AppearanceBadge
                   glyph={appearance.glyph}
                   backgroundColor={appearance.backgroundColor}
+                  photoUri={resolveProfilePhotoUri(profile.photoSha256)}
                 />
                 <Text
                   numberOfLines={1}

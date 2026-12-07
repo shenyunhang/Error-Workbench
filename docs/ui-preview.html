@@ -225,6 +225,10 @@
     align-items: center; justify-content: center; }
   .appearance-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
   .appearance-row .muted { margin: 0; }
+  /* 档案照片头像：静态预览用渐变 + 人像字形示意真实照片盖住 emoji 的效果 */
+  .avatar-photo { background: linear-gradient(135deg, #8C6FE8, #C93B3B); }
+  .topbar-photo { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 17px;
+    display: flex; align-items: center; justify-content: center; font-size: 18px; }
   /* 顶栏：圆形菜单按钮（上长下短两道横线）+ 当前学生 / 学科与同步状态，整行点开抽屉 */
   .topbar { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; }
   .menu-button { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 20px; background: white;
@@ -599,10 +603,10 @@
           <div class="circular-header"><div class="circular-back">‹</div><div class="circular-title">档案划分</div><div class="circular-spacer"></div></div>
           <div class="tag muted" style="display:block;text-align:center;margin:4px 0 12px">学生档案 · 学科档案</div>
           <div class="section"><span class="bar"></span>学生档案</div>
-          <div class="card note">◇ 首页、错题库、复习与统计默认只显示当前学生的题目；要切换学生或学科，点左上角的圆形菜单按钮打开侧滑抽屉。点「编辑」或「新增」进入独立编辑页。</div>
+          <div class="card note">◇ 首页、错题库、复习与统计默认只显示当前学生的题目；要切换学生或学科，点左上角的圆形菜单按钮打开侧滑抽屉。点「编辑」或「新增」进入独立编辑页；有照片时头像直接显示照片。</div>
           <div class="btn outline">＋ 新增学生档案</div>
           <div class="card" style="padding:10px">
-            <div class="strong">小明</div>
+            <div class="appearance-row" style="margin-top:0"><div class="appearance-badge avatar-photo">🧑</div><div class="strong" style="margin:0">小明</div></div>
             <div class="row"><span class="muted">年级 / 备注</span><span class="muted">三年级 · 晚自习</span></div>
             <div class="row"><span class="muted">题目数</span><span class="muted">24</span></div>
             <div class="chips" style="margin-top:6px"><span class="chip">编辑</span><span class="chip">删除</span></div>
@@ -738,6 +742,7 @@
           <div class="page-header"><span class="bar"></span><span class="name">首页工作台</span></div>
           <div class="topbar">
             <div class="menu-button"><i></i><i></i></div>
+            <div class="topbar-photo avatar-photo">🧑</div>
             <div style="min-width:0">
               <div class="topbar-title">小满</div>
               <div class="topbar-sub"><span class="topbar-glyph">📖<b></b></span>语文<span class="topbar-divider"></span>已同步 ›</div>
@@ -770,7 +775,7 @@
               <div class="drawer-check">✓</div>
             </div>
             <div class="drawer-student">
-              <div class="drawer-avatar" style="background:#C93B3B">🐱</div>
+              <div class="drawer-avatar avatar-photo">🧑</div>
               <div class="txt">小禾 · 二年级</div>
             </div>
             <div class="drawer-add"><span class="ico">＋</span>新增学生</div>
@@ -799,7 +804,7 @@
         <div class="screen">
           <div class="circular-header"><div class="circular-back">‹</div><div class="circular-title">编辑学生档案</div><div class="circular-spacer"></div></div>
           <div class="tag muted" style="display:block;text-align:center;margin:4px 0 12px">学生档案 · 头像与配色</div>
-          <div class="card note">◇ 头像与配色会随局域网同步到其它设备；留空则按名称自动匹配。保存后回到档案划分列表。</div>
+          <div class="card note">◇ 可以拍照或从相册选一张头像照片，有照片时盖住头像字形；移除照片就回到 emoji 与配色。照片、头像与配色都会随局域网同步。</div>
           <div class="card" style="padding:10px">
             <div class="form-label">修改名称</div>
             <div class="search" style="margin:0">小禾</div>
@@ -808,8 +813,12 @@
             <div class="form-label">备注（可选）</div>
             <div class="search" style="margin:0">晚自习</div>
             <div class="appearance-row">
-              <div class="appearance-badge" style="background:#C93B3B">🐱</div>
-              <span class="muted">当前预览</span>
+              <div class="appearance-badge avatar-photo">🧑</div>
+              <span class="muted">当前预览 · 照片</span>
+            </div>
+            <div class="form-label">头像照片</div>
+            <div class="chips" style="margin-top:4px">
+              <span class="chip">拍照</span><span class="chip">从相册选</span><span class="chip">移除照片</span>
             </div>
             <div class="form-label">头像（emoji 或单个字符，留空按名称自动）</div>
             <div class="search" style="margin:0">🐱</div>

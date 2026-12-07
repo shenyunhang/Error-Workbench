@@ -137,7 +137,7 @@ describe('同步实体定义', () => {
     for (const column of ['avatar_emoji', 'avatar_color', 'photo_sha256']) {
       expect(student.fieldColumns).toContain(column);
     }
-    for (const column of ['icon_emoji', 'icon_color']) {
+    for (const column of ['icon_emoji', 'icon_color', 'photo_sha256']) {
       expect(subject.fieldColumns).toContain(column);
     }
     expect(subject.fieldColumns).toEqual([
@@ -147,13 +147,14 @@ describe('同步实体定义', () => {
       'sort_order',
       'icon_emoji',
       'icon_color',
+      'photo_sha256',
     ]);
   });
 });
 
-describe('schema 7 列迁移', () => {
-  test('版本号为 7，v3/v4/v5/v6/v7 新列都有对应的 ALTER 语句', () => {
-    expect(SCHEMA_VERSION).toBe(7);
+describe('schema 8 列迁移', () => {
+  test('版本号为 8，v3/v4/v5/v6/v7/v8 新列都有对应的 ALTER 语句', () => {
+    expect(SCHEMA_VERSION).toBe(8);
     expect(COLUMN_MIGRATIONS.map(migration => migration.columnName)).toEqual([
       'parent_problem_id',
       'is_group',
@@ -168,6 +169,7 @@ describe('schema 7 列迁移', () => {
       'recall_grade',
       'role',
       'question_type',
+      'photo_sha256',
     ]);
     for (const migration of COLUMN_MIGRATIONS) {
       const expectedType =

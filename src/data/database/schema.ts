@@ -10,11 +10,13 @@
  *    二档作答 / 原图」解释。
  * v7 给 problem 增加 question_type（云端录入时打的题型标签），供错题库按题型
  *    分组。可为 null，旧数据与手动录入按「未标注题型」解释，不猜题型。
+ * v8 给 subject 增加 photo_sha256，与学生档案已有的同名列一起承载头像照片；
+ *    照片文件登记进 attachment 表后随局域网同步与备份传播，字段只存内容摘要。
  *
  * 新建表靠 CREATE TABLE IF NOT EXISTS；给已存在的表加列必须走 ALTER，
  * 由 openDatabaseClient() 在每次冷启动时按 PRAGMA table_info 判断后执行。
  */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const TABLE_NAMES = {
   student: 'student',
@@ -130,6 +132,11 @@ export const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
     columnName: 'question_type',
     addColumnStatement: 'ALTER TABLE problem ADD COLUMN question_type TEXT',
   },
+  {
+    tableName: TABLE_NAMES.subject,
+    columnName: 'photo_sha256',
+    addColumnStatement: 'ALTER TABLE subject ADD COLUMN photo_sha256 TEXT',
+  },
 ];
 
 /**
@@ -165,6 +172,7 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
     sort_order INTEGER NOT NULL DEFAULT 0,
     icon_emoji TEXT,
     icon_color TEXT,
+    photo_sha256 TEXT,
     updated_at INTEGER NOT NULL,
     modified_by_device_id TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,

@@ -1,6 +1,6 @@
 /* eslint-disable react-native/no-inline-styles -- 顶栏按钮与同步圆点随主题和同步状态动态着色。 */
 import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
+import { Image, Text, TouchableOpacity, View } from 'react-native';
 import {
   buildStudentSummaryChoices,
   buildSubjectDrawerChoices,
@@ -10,6 +10,7 @@ import {
   describeDrawerSynchronization,
   type DrawerSynchronizationTone,
 } from '../feature/dimensions/dimensionPresentation';
+import { resolveProfilePhotoUri } from '../feature/dimensions/profilePhoto';
 import { usePalette } from './components';
 import { useDimensions } from './DimensionContext';
 import { BRAND_COLORS, SPACING, type ApplicationPalette } from './theme';
@@ -73,6 +74,7 @@ export function DimensionSummaryBar({
   const dotColor = synchronizationDotColor(synchronization.tone, palette);
   const studentLabel = student?.label ?? '';
   const subjectLabel = subject?.label ?? '';
+  const studentPhotoUri = resolveProfilePhotoUri(student?.photoSha256);
 
   return (
     <TouchableOpacity
@@ -101,6 +103,19 @@ export function DimensionSummaryBar({
         }}>
         <MenuGlyph color={palette.text} />
       </View>
+      {studentPhotoUri !== null ? (
+        <Image
+          source={{ uri: studentPhotoUri }}
+          resizeMode="cover"
+          accessibilityLabel="当前学生头像"
+          style={{
+            width: 34,
+            height: 34,
+            borderRadius: 17,
+            backgroundColor: palette.surface,
+          }}
+        />
+      ) : null}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text
           numberOfLines={1}

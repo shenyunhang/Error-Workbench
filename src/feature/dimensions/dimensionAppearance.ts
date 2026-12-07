@@ -27,6 +27,9 @@ export { DIMENSION_COLOR_CHOICES, DIMENSION_EMOJI_CHOICES };
 /** emoji 可能带变体选择符，按 Unicode 码点计，留出余量但不接受整段文字。 */
 const MAXIMUM_GLYPH_CODE_POINTS = 8;
 
+/** 头像照片在 attachment 表里按内容寻址，字段只存 64 位小写十六进制摘要。 */
+const PROFILE_PHOTO_SHA256_PATTERN = /^[0-9a-f]{64}$/i;
+
 export interface StudentAppearanceFields {
   name: string;
   avatarEmoji: string | null;
@@ -82,6 +85,18 @@ export function normalizeDimensionColor(value: unknown): string | null {
   );
 }
 
+/**
+ * 档案照片摘要可能由另一台设备同步写入：不是 64 位十六进制就当没有照片，
+ * 避免拿脏值拼出文件路径或让展示层读到一个不存在的附件。
+ */
+export function normalizeProfilePhotoSha256(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+  const normalized = value.trim().toLowerCase();
+  return PROFILE_PHOTO_SHA256_PATTERN.test(normalized) ? normalized : null;
+}
+
 export function resolveStudentAvatar(
   fields: StudentAppearanceFields,
 ): StudentAvatarPresentation {
@@ -116,6 +131,8 @@ export interface DrawerStudentProfile {
   grade: string | null;
   avatarEmoji: string | null;
   avatarColor: string | null;
+  /** 可选：头像照片的内容摘要；null 或缺字段时继续用 emoji / 首字。 */
+  photoSha256?: string | null;
 }
 
 export interface DrawerSubjectProfile {
@@ -123,6 +140,8 @@ export interface DrawerSubjectProfile {
   name: string;
   iconEmoji: string | null;
   iconColor: string | null;
+  /** 可选：学科照片的内容摘要；null 或缺字段时继续用 emoji。 */
+  photoSha256?: string | null;
 }
 
 export interface DrawerDimensionChoice {
@@ -131,6 +150,8 @@ export interface DrawerDimensionChoice {
   glyph: string;
   /** 特殊筛选值没有档案配色，返回 null 由抽屉用固定令牌着色。 */
   backgroundColor: string | null;
+  /** 有照片时由 UI 层解析成 file:// 路径，盖住 glyph；纯逻辑层不碰文件系统。 */
+  photoSha256: string | null;
   isSpecial: boolean;
 }
 
@@ -139,7 +160,14 @@ function buildSpecialChoice(
   label: string,
   glyph: string,
 ): DrawerDimensionChoice {
-  return { identifier, label, glyph, backgroundColor: null, isSpecial: true };
+  return {
+    identifier,
+    label,
+    glyph,
+    backgroundColor: null,
+    photoSha256: null,
+    isSpecial: true,
+  };
 }
 
 /**
@@ -166,6 +194,7 @@ export function buildStudentDrawerChoices(
         label: describeStudentDisplayName(profile.name, profile.grade),
         glyph: avatar.glyph,
         backgroundColor: avatar.backgroundColor,
+        photoSha256: normalizeProfilePhotoSha256(profile.photoSha256),
         isSpecial: false,
       } satisfies DrawerDimensionChoice;
     }),
@@ -210,6 +239,7 @@ export function buildSubjectDrawerChoices(
         label: profile.name,
         glyph: icon.glyph,
         backgroundColor: icon.backgroundColor,
+        photoSha256: normalizeProfilePhotoSha256(profile.photoSha256),
         isSpecial: false,
       } satisfies DrawerDimensionChoice;
     }),
