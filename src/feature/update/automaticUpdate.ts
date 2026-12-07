@@ -15,7 +15,9 @@ import type { ReleaseCheckResult, ReleaseInformation } from './releaseClient';
 export type AutomaticCheckOutcome =
   | 'up-to-date'
   | 'update-available'
-  | 'check-failed';
+  | 'check-failed'
+  // 有新版但网络条件不满足、下载根本没启动：同样按短间隔重试。
+  | 'awaiting-user-action';
 
 export interface AutomaticUpdateDependencies {
   now: () => number;
@@ -109,7 +111,8 @@ function persistCheckOutcome(
   dependencies.writePreferences({
     ...preferences,
     lastCheckedAt: dependencies.now(),
-    lastCheckFailed: outcome === 'check-failed',
+    lastCheckFailed:
+      outcome === 'check-failed' || outcome === 'awaiting-user-action',
   });
 }
 
@@ -169,6 +172,9 @@ export async function runAutomaticUpdate(
     networkType,
   );
   if (!downloadDecision.download) {
+    // 没启动下载却按成功写入时间戳，会让 12 小时节流把「联网后自动继续」
+    // 变成一句空话；置成失败态复用 1 小时重试间隔。
+    persistCheckOutcome(dependencies, preferences, 'awaiting-user-action');
     return {
       status: 'awaiting-user-action',
       release,

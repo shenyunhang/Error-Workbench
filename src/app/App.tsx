@@ -91,6 +91,8 @@ export default function WorkbenchApp() {
   const [canCancelCapture, setCanCancelCapture] = useState(false);
   const [capturePhase, setCapturePhase] = useState<CapturePhase>('idle');
   const captureControllerRef = useRef<AbortController | null>(null);
+  // 同步重入守卫：setIsCapturing 生效前的极快双击可能让两次识别同时进相机。
+  const captureInFlightRef = useRef(false);
   const navigationRef = useRef(navigation);
   const lastExitPressAtRef = useRef(0);
   // 页面内的临时状态（例如错题库多选）可以先消费一次返回键；仍只有这一个订阅。
@@ -297,6 +299,10 @@ export default function WorkbenchApp() {
 
   const handleCapture = useCallback(
     async (source: CaptureSource, scope: CaptureScope) => {
+      if (captureInFlightRef.current) {
+        return;
+      }
+      captureInFlightRef.current = true;
       setIsCapturing(true);
       setCapturePhase('camera');
       setMessage(null);
@@ -331,7 +337,11 @@ export default function WorkbenchApp() {
       } catch (error) {
         setMessage(error instanceof Error ? error.message : '录入失败');
       } finally {
-        captureControllerRef.current = null;
+        // 旧任务的 finally 不能清掉后来那次识别的 controller。
+        if (captureControllerRef.current === controller) {
+          captureControllerRef.current = null;
+        }
+        captureInFlightRef.current = false;
         setCanCancelCapture(false);
         setCapturePhase('idle');
         setIsCapturing(false);
@@ -342,6 +352,10 @@ export default function WorkbenchApp() {
 
   const handleManualCapture = useCallback(
     async (source: CaptureSource, scope: CaptureScope) => {
+      if (captureInFlightRef.current) {
+        return;
+      }
+      captureInFlightRef.current = true;
       setIsCapturing(true);
       setCapturePhase('camera');
       setMessage(null);
@@ -355,6 +369,7 @@ export default function WorkbenchApp() {
       } catch (error) {
         setMessage(error instanceof Error ? error.message : '录入失败');
       } finally {
+        captureInFlightRef.current = false;
         setCapturePhase('idle');
         setIsCapturing(false);
       }

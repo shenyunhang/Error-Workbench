@@ -89,6 +89,10 @@ describe('自动更新编排器', () => {
       reason: 'waiting-for-wifi',
     });
     expect(deps.downloaded).toHaveLength(0);
+    // 没启动下载要按短间隔重试，否则 12 小时节流会吞掉「联网后自动继续」。
+    expect(deps.written).toHaveLength(2);
+    expect(deps.written[1].lastCheckedAt).toBe(NOW);
+    expect(deps.written[1].lastCheckFailed).toBe(true);
   });
 
   it('关闭自动下载时只提示，不发起下载', async () => {

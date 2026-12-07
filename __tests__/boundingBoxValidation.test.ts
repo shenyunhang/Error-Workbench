@@ -92,8 +92,41 @@ describe('识别结果接入', () => {
     expect(pipelineSource).toContain('findSuspiciousBoundingBoxIndexes');
   });
 
-  test('校对页提示同时覆盖估算与跨行重叠两种情况', () => {
-    expect(reviewSource).toContain('自动拆分估算或云端给的框跨行、重叠');
+  test('校对页提示覆盖估算、跨行重叠与制式无法识别而丢框', () => {
+    expect(reviewSource).toContain('自动拆分估算、云端给的框跨行重叠，或坐标制式无法识别而丢框');
     expect(reviewSource).toContain('点「重画题界」');
+  });
+});
+
+describe('题界复核标记在编辑后要清掉', () => {
+  const reviewSource = readSource('src/app/screens/CaptureReviewScreen.tsx');
+  const cloudSource = readSource(
+    'src/feature/artificial_intelligence/cloudClient.ts',
+  );
+  const applicationSource = readSource('src/app/App.tsx');
+
+  test('云端给了值但归一化后丢框时标记需要复核', () => {
+    expect(cloudSource).toContain('item.boundingBox !== null');
+    expect(cloudSource).toContain('boundingBox === null');
+    expect(cloudSource).toContain('boundingBoxIsEstimated:');
+  });
+
+  test('清除、微调、重置整页与补整页框都清标记', () => {
+    expect(reviewSource).toContain("'boundingBox' in changes");
+    expect(reviewSource).toContain('next.boundingBoxIsEstimated = false');
+    expect(reviewSource).toContain('boundingBoxIsEstimated: false');
+    expect(reviewSource).toContain('boundingBox: nudgeBoundingBox(');
+  });
+
+  test('拖拽坐标夹回照片容器，避免越出后下游 clamp 成整页框', () => {
+    expect(reviewSource).toContain('clampPointerCoordinate');
+    expect(reviewSource).toContain('Math.min(1, Math.max(0, value / extent))');
+  });
+
+  test('识别入口用同步 ref 防重入，finally 不清掉新任务的 controller', () => {
+    expect(applicationSource).toContain('captureInFlightRef');
+    expect(applicationSource).toContain(
+      'captureControllerRef.current === controller',
+    );
   });
 });

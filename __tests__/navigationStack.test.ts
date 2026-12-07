@@ -210,6 +210,16 @@ describe('二级页与底部高亮', () => {
     expect(pressBack(state)).toEqual(atTab('settings'));
   });
 
+  test('从错题库抽屉进档案页，底部高亮仍是错题库且摘要条不显示', () => {
+    const state = replaceTopRoute(
+      openRoute(atTab('library'), { kind: 'dimension-drawer' }),
+      { kind: 'dimensions' },
+    );
+    expect(resolveHighlightedTab(state)).toBe('library');
+    expect(shouldShowDimensionSummary(state)).toBe(false);
+    expect(pressBack(state)).toEqual(atTab('library'));
+  });
+
   test('从设置进档案页，返回回设置', () => {
     const state = openRoute(atTab('settings'), { kind: 'dimensions' });
     expect(resolveHighlightedTab(state)).toBe('settings');

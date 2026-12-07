@@ -291,17 +291,25 @@ export const cloudClient: CloudClient = {
         (item): item is Record<string, unknown> =>
           item !== null && typeof item === 'object' && !Array.isArray(item),
       )
-      .map(item => ({
-        ...mapStructuredProblemResult(item),
-        sectionTitle: requireString(item.sectionTitle).trim(),
-        boundingBox: normalizeCloudBoundingBox(item.boundingBox, {
+      .map(item => {
+        const boundingBox = normalizeCloudBoundingBox(item.boundingBox, {
           width: image.width ?? null,
           height: image.height ?? null,
-        }),
-        boundingBoxIsEstimated: false,
-        isIncorrect:
-          typeof item.isIncorrect === 'boolean' ? item.isIncorrect : null,
-      }));
+        });
+        return {
+          ...mapStructuredProblemResult(item),
+          sectionTitle: requireString(item.sectionTitle).trim(),
+          boundingBox,
+          // 云端给了值但制式认不出来时归一化层会丢框；把「需要复核」传下去，
+          // 校对页才会提示手动重框，而不是少一个框还不说明原因。
+          boundingBoxIsEstimated:
+            item.boundingBox !== null &&
+            item.boundingBox !== undefined &&
+            boundingBox === null,
+          isIncorrect:
+            typeof item.isIncorrect === 'boolean' ? item.isIncorrect : null,
+        };
+      });
     // 提示词已要求跳过听力题与抄写题；模型漏判时这里按大题标题再剔一次。
     const { kept: problems, skippedSections } =
       excludeListeningAndCopyingProblems(

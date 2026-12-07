@@ -15,6 +15,7 @@ import type {
 import { hasVerifiedApk } from '../feature/update/androidUpdater';
 import { describePendingUpdatePrompt } from '../feature/update/pendingUpdatePrompt';
 import {
+  discardPendingBackgroundDownload,
   downloadUpdateInBackground,
   readPendingBackgroundDownload,
 } from '../feature/update/backgroundApkDownload';
@@ -71,10 +72,10 @@ function describeAwaitingReason(
   versionName: string,
 ): string {
   if (reason === 'offline') {
-    return `发现 ${versionName}，当前无网络，联网后会自动继续下载`;
+    return `发现 ${versionName}，当前无网络，联网后 1 小时内会自动重试`;
   }
   if (reason === 'waiting-for-wifi') {
-    return `发现 ${versionName}，当前非 WiFi，连接 WiFi 后会自动下载`;
+    return `发现 ${versionName}，当前非 WiFi，连接 WiFi 后 1 小时内会自动重试`;
   }
   return `发现 ${versionName}，已关闭自动下载，可手动下载更新包或跳过此版本`;
 }
@@ -163,7 +164,9 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       ) {
         // 安装已唤起、包已损坏或还在下载中时都不该留着旧的确认卡。
         // permission-required 要保留：用户开启权限后回来还要再点一次「立即安装」。
-        setCurrentConfirmation(null);
+        // 「稍后再说」之后 confirmationRef 已空但落盘记录还在：本次流程没有
+        // 卡片可清，不能把另一份已保留的安装包记录一起抹掉。
+        setCurrentConfirmation(null, confirmationRef.current !== null);
       }
       if (summary.keepRelease) {
         setCurrentRelease(target);
@@ -241,6 +244,13 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       }
       const pending = readPendingBackgroundDownload();
       if (pending === null) {
+        await run(forced);
+        return;
+      }
+      // 会话内跳过版本之后，冷启动的作废逻辑还来不及跑：直接附着会把包下完
+      // 并弹出一张装不上的确认卡。这里用同一判据实时作废，再走一次检查。
+      if (isStoredUpdateObsoleteNow(pending.release.versionCode)) {
+        await discardPendingBackgroundDownload(pending);
         await run(forced);
         return;
       }
@@ -443,6 +453,9 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       return;
     }
     skipAutomaticReleaseVersion(target.versionCode);
+    // 跳过的是「这个版本及更低」的版本：在途的挂起下载可能正好是它，
+    // 立刻作废，否则回前台或 5 分钟轮询会把它接着下完。
+    discardObsoletePendingDownload().catch(() => undefined);
     setCurrentConfirmation(null);
     setCurrentRelease(null);
     setPhase('idle');

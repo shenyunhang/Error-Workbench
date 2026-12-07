@@ -85,22 +85,25 @@ export function isDimensionDrawerOpen(state: NavigationState): boolean {
   return topRoute(state)?.kind === 'dimension-drawer';
 }
 
-/** 设置的各个二级页都不占导航项，底部仍高亮「设置」。 */
+/** 二级页不占导航项：从设置页进去高亮设置，从抽屉进去高亮打开抽屉时的 tab。 */
+const SECONDARY_ROUTE_KINDS: readonly NavigationRoute['kind'][] = [
+  'synchronization',
+  'dimensions',
+  'settings-category',
+];
+
 export function resolveHighlightedTab(state: NavigationState): TabKey {
-  const current = topRoute(state);
-  if (
-    current?.kind === 'synchronization' ||
-    current?.kind === 'dimensions' ||
-    current?.kind === 'settings-category'
-  ) {
-    return 'settings';
-  }
   return state.tab;
 }
 
 export function shouldShowDimensionSummary(state: NavigationState): boolean {
+  const current = topRoute(state);
+  const isSecondaryPage =
+    current !== null &&
+    SECONDARY_ROUTE_KINDS.some(kind => kind === current.kind);
   return (
     !hasVisibleOverlay(state) &&
+    !isSecondaryPage &&
     DIMENSION_SUMMARY_TABS.includes(resolveHighlightedTab(state))
   );
 }

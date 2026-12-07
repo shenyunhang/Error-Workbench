@@ -69,6 +69,14 @@ interface Point {
   y: number;
 }
 
+/** 手指移出照片容器后 RN 仍会上报 locationX/Y，先夹回容器内再算归一化坐标。 */
+function clampPointerCoordinate(value: number, extent: number): number {
+  if (extent <= 0) {
+    return 0;
+  }
+  return Math.min(1, Math.max(0, value / extent));
+}
+
 function buildBox(start: Point, end: Point): NormalizedBoundingBox {
   const left = Math.min(start.x, end.x);
   const top = Math.min(start.y, end.y);
@@ -131,8 +139,8 @@ export default function CaptureReviewScreen({
         }
         const size = surfaceSizeRef.current;
         const point = {
-          x: event.nativeEvent.locationX / size.width,
-          y: event.nativeEvent.locationY / size.height,
+          x: clampPointerCoordinate(event.nativeEvent.locationX, size.width),
+          y: clampPointerCoordinate(event.nativeEvent.locationY, size.height),
         };
         startPoint.current = point;
         assignDraftBox({ ...point, width: 0, height: 0 });
@@ -143,8 +151,8 @@ export default function CaptureReviewScreen({
         }
         const size = surfaceSizeRef.current;
         const point = {
-          x: event.nativeEvent.locationX / size.width,
-          y: event.nativeEvent.locationY / size.height,
+          x: clampPointerCoordinate(event.nativeEvent.locationX, size.width),
+          y: clampPointerCoordinate(event.nativeEvent.locationY, size.height),
         };
         assignDraftBox(buildBox(startPoint.current, point));
       },
@@ -214,11 +222,21 @@ export default function CaptureReviewScreen({
       changes: Partial<EditableProblemCandidate>,
     ) => {
       setCandidates(current =>
-        current.map(candidate =>
-          candidate.localIdentifier === identifier
-            ? { ...candidate, ...changes }
-            : candidate,
-        ),
+        current.map(candidate => {
+          if (candidate.localIdentifier !== identifier) {
+            return candidate;
+          }
+          const next = { ...candidate, ...changes };
+          // 用户主动改过题界（清除、微调、重置整页、补整页框）就算已复核，
+          // 不再挂着「题界可能不准」的提示；redraw 自己也会显式清标记。
+          if (
+            'boundingBox' in changes &&
+            !('boundingBoxIsEstimated' in changes)
+          ) {
+            next.boundingBoxIsEstimated = false;
+          }
+          return next;
+        }),
       );
     },
     [],
@@ -245,6 +263,7 @@ export default function CaptureReviewScreen({
               dimension,
               direction * BOUNDING_BOX_NUDGE_STEP,
             ),
+            boundingBoxIsEstimated: false,
           };
         }),
       );
@@ -610,7 +629,7 @@ export default function CaptureReviewScreen({
           ) : null}
           {candidate.boundingBoxIsEstimated ? (
             <MessageText isDarkMode={isDarkMode} tone="error">
-              题界可能不准（自动拆分估算或云端给的框跨行、重叠）；点「重画题界」在照片上拖一次即可修正。
+              题界需要复核（自动拆分估算、云端给的框跨行重叠，或坐标制式无法识别而丢框）；点「重画题界」在照片上拖一次即可修正。
             </MessageText>
           ) : null}
           <View style={applicationStyles.compactButtonRow}>
