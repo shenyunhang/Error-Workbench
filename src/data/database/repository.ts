@@ -116,6 +116,9 @@ export interface ProblemAttachmentInput {
   sourceType: string;
   boundingBox?: string | null;
   pageIndex?: number | null;
+  /** 取图时 image picker 报告的像素尺寸；与云端输入同源，供详情页对齐题界坐标系。 */
+  width?: number | null;
+  height?: number | null;
 }
 
 export interface NewProblemInput {
@@ -212,6 +215,9 @@ export interface ProblemAttachmentRecord {
   boundingBox: string | null;
   /** 原图或去手写后的空白题图；schema 6 之前的附件一律视为原图。 */
   role: ProblemAttachmentRole;
+  /** 取图时记下的像素尺寸；旧附件为 null，详情页回退到从文件读取。 */
+  width: number | null;
+  height: number | null;
 }
 
 function relativePathForAttachment(input: ProblemAttachmentInput): string {
@@ -298,14 +304,28 @@ export function insertProblem(input: NewProblemInput): string {
     statements.push({
       statement: `INSERT OR IGNORE INTO ${TABLE_NAMES.attachment}
         (sha256, relative_path, mime_type, width, height, source_type, byte_length, created_at)
-        VALUES (?, ?, ?, NULL, NULL, ?, ?, ?)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       parameters: [
         attachment.sha256,
         relativePathForAttachment(attachment),
         attachment.mimeType,
+        attachment.width ?? null,
+        attachment.height ?? null,
         attachment.sourceType,
         attachment.byteLength,
         now,
+      ],
+    });
+    // 同一张照片被再次录入时文件已存在，旧行的尺寸仍是 NULL：补齐后
+    // 详情页才能与校对页用同一个宽高比，而不是去猜 EXIF 方向。
+    statements.push({
+      statement: `UPDATE ${TABLE_NAMES.attachment}
+        SET width = ?, height = ?
+        WHERE sha256 = ? AND width IS NULL AND height IS NULL`,
+      parameters: [
+        attachment.width ?? null,
+        attachment.height ?? null,
+        attachment.sha256,
       ],
     });
     statements.push({
@@ -582,7 +602,8 @@ export function getProblemById(identifier: string): ProblemDetail | null {
     [identifier],
   );
   const attachmentRows = database.query<DatabaseRow>(
-    `SELECT pa.sha256, pa.bounding_box, pa.role, a.relative_path, a.mime_type
+    `SELECT pa.sha256, pa.bounding_box, pa.role, a.relative_path, a.mime_type,
+            a.width, a.height
      FROM ${TABLE_NAMES.problemAttachment} pa
      LEFT JOIN ${TABLE_NAMES.attachment} a ON a.sha256 = pa.sha256
      WHERE pa.problem_id = ? AND pa.deleted_at IS NULL
@@ -638,6 +659,9 @@ export function getProblemById(identifier: string): ProblemDetail | null {
       boundingBox:
         row.bounding_box === null ? null : String(row.bounding_box),
       role: parseAttachmentRole(row.role),
+      width: row.width === null || row.width === undefined ? null : Number(row.width),
+      height:
+        row.height === null || row.height === undefined ? null : Number(row.height),
     })),
     updatedAt: Number(problem.updated_at ?? 0),
     parentProblemIdentifier,

@@ -340,6 +340,8 @@ export const applicationStyles = StyleSheet.create({
     borderRadius: RADIUS.medium,
     overflow: 'hidden',
   },
+  /** 外层只测可用宽度；等比布局可能更窄，居中后图片、题界与手势仍共用一个容器。 */
+  imageSurfaceFrame: { width: '100%', alignItems: 'center' },
   flexFill: { flex: 1 },
   messageContainer: { paddingHorizontal: SPACING.large, paddingTop: SPACING.small },
   fieldLabelSpacing: { marginBottom: 5 },

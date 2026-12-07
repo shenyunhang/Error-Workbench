@@ -40,7 +40,10 @@ import {
 } from '../components';
 import { ErrorCausePicker, ErrorCausePill } from '../ErrorCausePicker';
 import { describeErrorCauseCategory } from '../../feature/error_cause/errorCauseCategory';
-import { computeImageDisplayHeight } from '../../feature/capture/imageDisplay';
+import {
+  computeImageDisplayLayout,
+  resolveAttachmentImageSize,
+} from '../../feature/capture/imageDisplay';
 import { parseNormalizedBoundingBox } from '../../feature/capture/boundingBox';
 import type { ImageViewerTarget } from '../navigationStack';
 import { DimensionAssignmentPicker } from '../DimensionAssignmentPicker';
@@ -157,14 +160,24 @@ export default function ProblemDetailScreen({
     width: number;
     height: number;
   } | null>(null);
-  const [imageSurfaceWidth, setImageSurfaceWidth] = useState(1);
+  /** 外层可用宽度；图片容器按它算出等比布局后可能更窄并居中。 */
+  const [availableWidth, setAvailableWidth] = useState(1);
   const attachmentPath = detail?.attachments.find(
     entry => entry.role === 'original' && entry.relativePath.length > 0,
   )?.relativePath;
 
-  // 详情页也要按原图比例显示，否则框与照片会落在两套坐标系里。
+  // 旧附件没有入库尺寸时才从文件读一次，避免 EXIF 方向不同的尺寸干扰。
   useEffect(() => {
-    if (attachmentPath === undefined) {
+    const recorded = detail?.attachments.find(
+      entry => entry.role === 'original' && entry.relativePath.length > 0,
+    );
+    const hasRecordedSize =
+      recorded !== undefined &&
+      typeof recorded.width === 'number' &&
+      recorded.width > 0 &&
+      typeof recorded.height === 'number' &&
+      recorded.height > 0;
+    if (attachmentPath === undefined || hasRecordedSize) {
       setAttachmentDimensions(null);
       return undefined;
     }
@@ -185,7 +198,7 @@ export default function ProblemDetailScreen({
     return () => {
       isMounted = false;
     };
-  }, [attachmentPath]);
+  }, [attachmentPath, detail]);
 
   const refreshExtra = useCallback(() => {
     try {
@@ -394,10 +407,17 @@ export default function ProblemDetailScreen({
   );
   const boundingBox =
     attachment === undefined ? null : parseNormalizedBoundingBox(attachment.boundingBox);
-  const imageDisplayHeight = computeImageDisplayHeight(
-    imageSurfaceWidth,
-    attachmentDimensions?.width ?? null,
-    attachmentDimensions?.height ?? null,
+  // 优先用入库时与校对页同源的 asset 尺寸；旧附件才回退到从文件读到的尺寸。
+  const imageSize = resolveAttachmentImageSize(
+    attachment === undefined
+      ? null
+      : { width: attachment.width, height: attachment.height },
+    attachmentDimensions,
+  );
+  const imageDisplayLayout = computeImageDisplayLayout(
+    availableWidth,
+    imageSize?.width ?? null,
+    imageSize?.height ?? null,
   );
 
   return (
@@ -522,49 +542,55 @@ export default function ProblemDetailScreen({
           ) : null}
 
           {attachment !== undefined ? (
-            <TouchableOpacity
-              activeOpacity={0.9}
-              accessibilityRole="imagebutton"
-              accessibilityLabel="查看原图"
-              onPress={() =>
-                onOpenImageViewer({
-                  relativePath: attachment.relativePath,
-                  boundingBox: attachment.boundingBox,
-                  title: '题目原图',
-                })
-              }
-              style={[
-                applicationStyles.cropSurface,
-                { height: imageDisplayHeight },
-              ]}
+            <View
+              style={applicationStyles.imageSurfaceFrame}
               onLayout={event =>
-                setImageSurfaceWidth(event.nativeEvent.layout.width)
+                setAvailableWidth(event.nativeEvent.layout.width)
               }>
-              <Image
-                source={{
-                  uri: `file://${resolveAttachmentAbsolutePath(attachment.relativePath)}`,
-                }}
-                style={applicationStyles.attachmentImage}
-                resizeMode="stretch"
-              />
-              {boundingBox !== null ? (
-                <View
-                  pointerEvents="none"
-                  style={[
-                    applicationStyles.boundingBox,
-                    {
-                      left: `${boundingBox.x * 100}%`,
-                      top: `${boundingBox.y * 100}%`,
-                      width: `${boundingBox.width * 100}%`,
-                      height: `${boundingBox.height * 100}%`,
-                    },
-                  ]}
+              <TouchableOpacity
+                activeOpacity={0.9}
+                accessibilityRole="imagebutton"
+                accessibilityLabel="查看原图"
+                onPress={() =>
+                  onOpenImageViewer({
+                    relativePath: attachment.relativePath,
+                    boundingBox: attachment.boundingBox,
+                    title: '题目原图',
+                  })
+                }
+                style={[
+                  applicationStyles.cropSurface,
+                  {
+                    width: imageDisplayLayout.width,
+                    height: imageDisplayLayout.height,
+                  },
+                ]}>
+                <Image
+                  source={{
+                    uri: `file://${resolveAttachmentAbsolutePath(attachment.relativePath)}`,
+                  }}
+                  style={applicationStyles.attachmentImage}
+                  resizeMode="stretch"
                 />
-              ) : null}
-              <View pointerEvents="none" style={applicationStyles.imageZoomHint}>
-                <Text style={applicationStyles.imageZoomHintText}>⤢ 点击放大</Text>
-              </View>
-            </TouchableOpacity>
+                {boundingBox !== null ? (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      applicationStyles.boundingBox,
+                      {
+                        left: `${boundingBox.x * 100}%`,
+                        top: `${boundingBox.y * 100}%`,
+                        width: `${boundingBox.width * 100}%`,
+                        height: `${boundingBox.height * 100}%`,
+                      },
+                    ]}
+                  />
+                ) : null}
+                <View pointerEvents="none" style={applicationStyles.imageZoomHint}>
+                  <Text style={applicationStyles.imageZoomHintText}>⤢ 点击放大</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
           ) : null}
 
           {detail.isGroup ? null : (

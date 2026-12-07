@@ -148,6 +148,9 @@ export interface AttachmentDescriptor {
   sha256: string;
   mimeType: string;
   byteLength: number;
+  /** 可选：原图像素尺寸；旧版本忽略，不参与两端 schema 版本协商。 */
+  width?: number | null;
+  height?: number | null;
 }
 
 /** 除 GET /capabilities 外，请求体与响应体都套一层加密信封。 */

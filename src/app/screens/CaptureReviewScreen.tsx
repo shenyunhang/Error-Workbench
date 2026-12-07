@@ -17,7 +17,7 @@ import {
   type EditableProblemCandidate,
 } from '../../feature/capture/capturePipeline';
 import { extractProblemItems } from '../../feature/capture/problemSplitting';
-import { computeImageDisplayHeight } from '../../feature/capture/imageDisplay';
+import { computeImageDisplayLayout } from '../../feature/capture/imageDisplay';
 import {
   describeBoundingBoxDrawMode,
   isBoundingBoxDrawingEnabled,
@@ -119,6 +119,8 @@ export default function CaptureReviewScreen({
   const [reRecognizeError, setReRecognizeError] = useState<string | null>(null);
   const [draftBox, setDraftBox] = useState<NormalizedBoundingBox | null>(null);
   const [surfaceSize, setSurfaceSize] = useState({ width: 1, height: 1 });
+  /** 外层可用宽度；等比布局可能比它窄，测量与画框容器分开避免互相反馈。 */
+  const [availableWidth, setAvailableWidth] = useState(1);
   const [drawMode, setDrawMode] = useState<BoundingBoxDrawMode>({ kind: 'off' });
   /** 候选题默认折叠成一行，只展开正在编辑的那几道，避免整页题目拉出很长的表单。 */
   const [expandedIdentifiers, setExpandedIdentifiers] = useState<
@@ -221,9 +223,9 @@ export default function CaptureReviewScreen({
     }
   }, []);
 
-  // 按原图宽高比决定显示高度：图片、题界、拖拽手势三者共用同一个容器。
-  const displayHeight = computeImageDisplayHeight(
-    surfaceSize.width,
+  // 与详情页共用同一套等比布局与原图尺寸：图片、题界、拖拽手势共用一个容器。
+  const displayLayout = computeImageDisplayLayout(
+    availableWidth,
     batch.asset.width,
     batch.asset.height,
   );
@@ -599,60 +601,67 @@ export default function CaptureReviewScreen({
       ) : null}
 
       <View
-        style={[applicationStyles.cropSurface, { height: displayHeight }]}
-        onLayout={handleSurfaceLayout}>
-        <Image
-          source={{
-            uri: `data:${batch.asset.mimeType};base64,${batch.asset.base64Data}`,
-          }}
-          style={applicationStyles.attachmentImage}
-          resizeMode="stretch"
-        />
-        {candidates.map(candidate =>
-          candidate.boundingBox === null
-            ? null
-            : renderBox(candidate.boundingBox, candidate.localIdentifier, false),
-        )}
-        {draftBox === null ? null : renderBox(draftBox, 'draft', true)}
+        style={applicationStyles.imageSurfaceFrame}
+        onLayout={event => setAvailableWidth(event.nativeEvent.layout.width)}>
         <View
-          style={applicationStyles.absoluteFill}
-          {...panResponder.panHandlers}
-        />
-        {/* 删除按钮放在手势层之上：外层 box-none 把其它位置的触摸透传回去。 */}
-        {drawMode.kind === 'off' ? (
+          style={[
+            applicationStyles.cropSurface,
+            { width: displayLayout.width, height: displayLayout.height },
+          ]}
+          onLayout={handleSurfaceLayout}>
+          <Image
+            source={{
+              uri: `data:${batch.asset.mimeType};base64,${batch.asset.base64Data}`,
+            }}
+            style={applicationStyles.attachmentImage}
+            resizeMode="stretch"
+          />
+          {candidates.map(candidate =>
+            candidate.boundingBox === null
+              ? null
+              : renderBox(candidate.boundingBox, candidate.localIdentifier, false),
+          )}
+          {draftBox === null ? null : renderBox(draftBox, 'draft', true)}
           <View
             style={applicationStyles.absoluteFill}
-            pointerEvents="box-none">
-            {candidates.map((candidate, index) => {
-              const box = candidate.boundingBox;
-              if (box === null) {
-                return null;
-              }
-              return (
-                <TouchableOpacity
-                  key={`delete-${candidate.localIdentifier}`}
-                  style={[
-                    applicationStyles.boundingBoxDelete,
-                    {
-                      left: `${(box.x + box.width) * 100}%`,
-                      top: `${box.y * 100}%`,
-                    },
-                  ]}
-                  onPress={() =>
-                    handleDeleteCandidate(candidate.localIdentifier, index + 1)
-                  }
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  activeOpacity={0.8}
-                  accessibilityRole="button"
-                  accessibilityLabel={`删除第 ${index + 1} 题的题界`}>
-                  <Text style={applicationStyles.boundingBoxDeleteText}>
-                    ✕
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        ) : null}
+            {...panResponder.panHandlers}
+          />
+          {/* 删除按钮放在手势层之上：外层 box-none 把其它位置的触摸透传回去。 */}
+          {drawMode.kind === 'off' ? (
+            <View
+              style={applicationStyles.absoluteFill}
+              pointerEvents="box-none">
+              {candidates.map((candidate, index) => {
+                const box = candidate.boundingBox;
+                if (box === null) {
+                  return null;
+                }
+                return (
+                  <TouchableOpacity
+                    key={`delete-${candidate.localIdentifier}`}
+                    style={[
+                      applicationStyles.boundingBoxDelete,
+                      {
+                        left: `${(box.x + box.width) * 100}%`,
+                        top: `${box.y * 100}%`,
+                      },
+                    ]}
+                    onPress={() =>
+                      handleDeleteCandidate(candidate.localIdentifier, index + 1)
+                    }
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    activeOpacity={0.8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`删除第 ${index + 1} 题的题界`}>
+                    <Text style={applicationStyles.boundingBoxDeleteText}>
+                      ✕
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
       </View>
 
       <SectionTitle isDarkMode={isDarkMode}>

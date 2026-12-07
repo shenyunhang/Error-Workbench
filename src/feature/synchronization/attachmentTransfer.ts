@@ -11,6 +11,9 @@ export interface AttachmentDescriptor {
   sha256: string;
   mimeType: string;
   byteLength: number;
+  /** 可选：原图像素尺寸，随附件一起同步，让对端详情页也用同一套题界坐标系。 */
+  width?: number | null;
+  height?: number | null;
 }
 
 export interface AttachmentPayload extends AttachmentDescriptor {
@@ -21,17 +24,26 @@ interface AttachmentRow extends Record<string, unknown> {
   sha256: string;
   mime_type: string;
   byte_length: number;
+  width?: number | null;
+  height?: number | null;
+}
+
+function optionalDimension(value: number | null | undefined): number | null {
+  return value === null || value === undefined ? null : Number(value);
 }
 
 export function listAttachmentInventory(): AttachmentDescriptor[] {
   const rows = openDatabaseClient().query<AttachmentRow>(
-    `SELECT sha256, mime_type, byte_length FROM ${TABLE_NAMES.attachment}
+    `SELECT sha256, mime_type, byte_length, width, height
+     FROM ${TABLE_NAMES.attachment}
      ORDER BY sha256 ASC`,
   );
   return rows.map(row => ({
     sha256: String(row.sha256),
     mimeType: String(row.mime_type),
     byteLength: Number(row.byte_length),
+    width: optionalDimension(row.width),
+    height: optionalDimension(row.height),
   }));
 }
 
@@ -50,11 +62,13 @@ export function registerAttachmentRecord(
   openDatabaseClient().execute(
     `INSERT OR IGNORE INTO ${TABLE_NAMES.attachment}
       (sha256, relative_path, mime_type, width, height, source_type, byte_length, created_at)
-     VALUES (?, ?, ?, NULL, NULL, 'synchronization', ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, 'synchronization', ?, ?)`,
     [
       descriptor.sha256,
       relativePath,
       descriptor.mimeType,
+      descriptor.width ?? null,
+      descriptor.height ?? null,
       descriptor.byteLength,
       Date.now(),
     ],
@@ -65,7 +79,8 @@ export async function readAttachmentPayload(
   sha256: string,
 ): Promise<AttachmentPayload | null> {
   const rows = openDatabaseClient().query<AttachmentRow>(
-    `SELECT sha256, mime_type, byte_length FROM ${TABLE_NAMES.attachment}
+    `SELECT sha256, mime_type, byte_length, width, height
+     FROM ${TABLE_NAMES.attachment}
      WHERE sha256 = ?`,
     [sha256],
   );
@@ -83,6 +98,8 @@ export async function readAttachmentPayload(
       sha256: String(row.sha256),
       mimeType: String(row.mime_type),
       byteLength: Number(row.byte_length),
+      width: optionalDimension(row.width),
+      height: optionalDimension(row.height),
       base64Data,
     };
   } catch {
@@ -116,6 +133,8 @@ export async function writeAttachmentPayload(
       sha256: payload.sha256,
       mimeType: payload.mimeType,
       byteLength: payload.byteLength,
+      width: payload.width ?? null,
+      height: payload.height ?? null,
     },
     relativePath,
   );

@@ -645,6 +645,9 @@ function insertSelectedProblem(
           ? null
           : JSON.stringify(candidate.boundingBox),
       pageIndex: null,
+      // 与云端输入、校对页显示同一份像素尺寸，详情页不用再从文件猜 EXIF 方向。
+      width: batch.asset.width,
+      height: batch.asset.height,
     },
   });
 }

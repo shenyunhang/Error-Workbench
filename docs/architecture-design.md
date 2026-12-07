@@ -439,7 +439,9 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **单次请求**：`captureProblemCandidates()` 以前在多题请求失败时无条件再发一次单题请求，且两次都用同样的 60 秒上限，超时场景下最坏等待翻倍。现在只有 `response-not-json` / `response-shape-invalid` 这类「服务返回了内容但格式不兼容」才重试一次，且把这次重试的超时压到 20 秒；超时、网络中断、401/403、用户取消都直接保留照片退回手动录入。`IMAGE_PICKER_OPTIONS` 用长边 1600px、质量 0.8：密集田字格在低分辨率下边框容易糊在一起，小模型给的归一化题界会偏大或跨行，保住格子边框比省一点上传体积更重要；坐标是归一化的，改参数不影响题界。识别上限由 `capturePreferences.ts` 读写 `local_capture_timeout_seconds`（30 / 60 / 120 / 180 秒，默认 60 秒，`local_` 前缀不参与局域网同步），设置页可选，首页与云端请求读同一个值。
 
-**坐标系**：`capture/imageDisplay.ts` 的 `computeImageDisplayHeight()` 按原图宽高比算出显示高度，校对页与详情页都把 `<Image>` 设成 `height: '100%'` 铺满同一个 `cropSurface`，题界叠图与 `PanResponder` 也用这个容器。旧实现图片固定 240dp 高、容器固定 260dp 高，详情页还用 `resizeMode="contain"` 留白，同一个 `y=0.8` 在照片与框上落在不同像素位置，越靠下偏差越大。现在图片、题界、拖拽三者共用一套归一化坐标，且不再被拉伸或留白扭曲。
+**坐标系**：`capture/imageDisplay.ts` 的 `computeImageDisplayLayout()` 返回等比布局（高度受 200～600 约束时宽度一起缩放），校对页与详情页都把 `<Image>` 设成 `width/height: '100%'` 铺满同一个 `cropSurface`，题界叠图与 `PanResponder` 也用这个容器；外层 `imageSurfaceFrame` 只测可用宽度并居中，容器自己的 `onLayout` 继续供手势换算，避免测量与布局互相反馈。旧实现图片固定 240dp 高、容器固定 260dp 高，详情页还用 `resizeMode="contain"` 留白，同一个 `y=0.8` 在照片与框上落在不同像素位置，越靠下偏差越大；后来只夹高度而把宽度留在 100%，带 EXIF 方向的照片仍会被 `stretch` 非等比拉伸。`computeImageDisplayHeight()` 只保留给没有题界的图片卡片（空白题图）。
+
+**尺寸同源**：校对页用 `CapturedImageAsset.width/height`（image picker 报告），详情页曾用 `Image.getSize(file://)`；两者对带 EXIF 方向的照片可能不一致。现在 `insertProblem()` 把 `batch.asset.width/height` 写进 `attachment.width/height`（`INSERT OR IGNORE` 之外再补一条 `UPDATE ... WHERE width IS NULL AND height IS NULL`，覆盖同图重复录入的旧行），`getProblemById()` 带出到 `ProblemAttachmentRecord`，详情页的 `resolveAttachmentImageSize()` 优先用入库尺寸、只在旧附件为 null 时回退 `Image.getSize`。`AttachmentDescriptor` 与 `AttachmentInventoryResponse` 的可选 `width`/`height` 让局域网同步与单文件备份把同一份尺寸传到对端，`writeAttachmentPayload()` 注册附件行时一并写入；旧版本忽略这两个可选字段，不参与 schema 版本协商。回归见 `__tests__/imageDisplayConsistency.test.ts`。
 
 **坐标制式容错**：`artificial_intelligence/boundingBoxNormalization.ts` 按数量级判断云端返回的题界：0 到 1（允许轻微越界后 clamp）、百分比按 100、0 到 1000 网格按 1000、超过 1000 且有原图尺寸时按像素除以宽高；判断不了就返回 `null`，不再像旧 `requireBoundingBox()` 那样把大于 1 的值一律截到 1、把框画到右下角。`pickProblemImage()` 把 `react-native-image-picker` 返回的 `width` / `height` 带进 `CapturedImageAsset` 与 `ProblemImageInput`，供像素换算与按原图比例显示。
 
@@ -586,7 +588,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 举一反三变式题 | 云端生成 + 作答记录 | 生成结果可关联原题 | 已实现 |
 | P1 | 统计 Dashboard | 知识点/难度/时间维度正确率 + 云端薄弱点总结 | 数据与 `review_attempt` 聚合结果一致 | 已实现 |
 | P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 | 已实现 |
-| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、过大/重叠框标记复核、密集格子题干补全、第十版整题提示词、重画题界、显式「＋ 添加题界」模式与框角 ✕ 删除 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算；非编辑态在照片上滑动只滚动页面、不新增框；样本 51 的 25 题真值框上题干覆盖率约 0.77 | 已实现；倒置、横置、透视拍摄的真值框评测未覆盖 |
+| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、等比布局与尺寸同源、坐标制式容错、过大/重叠框标记复核、密集格子题干补全、第十版整题提示词、重画题界、显式「＋ 添加题界」模式与框角 ✕ 删除 | 图片与题界共用同一容器，校对页与详情页同尺寸同比例，云端百分比/千分格/像素坐标都能换算；非编辑态在照片上滑动只滚动页面、不新增框；样本 51 的 25 题真值框上题干覆盖率约 0.77 | 已实现；倒置、横置、透视拍摄的真值框评测未覆盖 |
 | P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、失败不再二次请求 | 取消后立即返回，超时不翻倍等待 | 已实现 |
 | Android 首期 | 学科与学生档案划分 | schema 4（`student` 表、`problem.subject_id` / `student_id`）、默认档案与升级回填、同步实体与旧备份兼容 | 旧题归入默认学生，两端同步后档案与归属一致，旧 `.ewbbackup` 可导入 | 已实现 |
 | Android 首期 | 学科与学生侧滑抽屉 | 三个主 tab 只读顶栏（圆形菜单按钮 + 当前学生 / 学科 / 同步状态）、遮罩 + 固定深色面板、含「全部 / 未分类」的切换列表与「＋ 新增学生 / ＋ 新增科目」入口、底部同步状态、字段优先的头像与图标 | 点一行即切换当前学生 / 学科，特殊值行同样高亮；主 tab 不再有可点选的维度 chip；不加运行时权限 | 已实现；真机待复核 |
