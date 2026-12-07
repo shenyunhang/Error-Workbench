@@ -143,6 +143,9 @@ export function normalizeLegacyBackupRecords(
       if (schemaVersion < 6) {
         defaults.push(['error_cause_category', null]);
       }
+      if (schemaVersion < 7) {
+        defaults.push(['question_type', null]);
+      }
     } else if (
       schemaVersion < 5 &&
       record.entityName === TABLE_NAMES.student

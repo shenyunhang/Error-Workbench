@@ -34,6 +34,12 @@ import {
 } from '../../feature/capture/boundingBox';
 import type { NormalizedBoundingBox } from '../../feature/artificial_intelligence/types';
 import { UNCLASSIFIED_SUBJECT_LABEL } from '../../feature/dimensions/dimensionConstants';
+import {
+  QUESTION_TYPES,
+  QUESTION_TYPE_LABELS,
+  UNLABELED_QUESTION_TYPE_LABEL,
+  describeQuestionType,
+} from '../../feature/artificial_intelligence/questionType';
 import { useDimensions } from '../DimensionContext';
 import { describeSkippedSections } from '../../feature/artificial_intelligence/recognitionFilters';
 import { describeSubjectRecognition } from '../../feature/capture/subjectRecognition';
@@ -679,7 +685,7 @@ export default function CaptureReviewScreen({
                   </Text>
                   <Text
                     style={[applicationStyles.note, { color: palette.mutedText }]}>
-                    ▸ 展开编辑题干、答案与题界
+                    {`${describeQuestionType(candidate.questionType)} · ▸ 展开编辑题干、答案与题界`}
                   </Text>
                 </TouchableOpacity>
                 <ChoiceChip
@@ -725,6 +731,26 @@ export default function CaptureReviewScreen({
               云端判断：{candidate.isIncorrect ? '答错' : '答对'}
             </Text>
           ) : null}
+          <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
+            题型（云端录入时打的标签，可改）
+          </Text>
+          <View style={applicationStyles.chipRow}>
+            {QUESTION_TYPES.map(type => (
+              <ChoiceChip
+                key={type}
+                label={QUESTION_TYPE_LABELS[type]}
+                isSelected={candidate.questionType === type}
+                onPress={() => updateCandidate(identifier, { questionType: type })}
+                isDarkMode={isDarkMode}
+              />
+            ))}
+            <ChoiceChip
+              label={UNLABELED_QUESTION_TYPE_LABEL}
+              isSelected={candidate.questionType === null}
+              onPress={() => updateCandidate(identifier, { questionType: null })}
+              isDarkMode={isDarkMode}
+            />
+          </View>
           {candidate.boundingBoxIsEstimated ? (
             <MessageText isDarkMode={isDarkMode} tone="error">
               题界需要复核（自动拆分估算、云端给的框跨行重叠、坐标制式无法识别而丢框，或密集格子里只框到答题格没框到题干）；点「重画题界」在照片上拖一次即可修正。

@@ -1,4 +1,5 @@
 import type { SkippedSection } from './recognitionFilters';
+import type { QuestionType } from './questionType';
 
 export interface ProviderConfiguration {
   identifier: string;
@@ -41,6 +42,8 @@ export interface StructuredProblemResult {
   knowledgePoints: string[];
   difficulty: number;
   errorCause: string;
+  /** 云端在录入时打的题型标签；没给或认不出来为 null，按未标注处理。 */
+  questionType: QuestionType | null;
 }
 
 /** 归一化坐标，0 到 1，相对于整张图片。 */

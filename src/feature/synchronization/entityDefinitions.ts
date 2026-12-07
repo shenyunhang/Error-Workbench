@@ -69,6 +69,7 @@ export const SYNCHRONIZED_ENTITY_DEFINITIONS: readonly SynchronizedEntityDefinit
         'subject_id',
         'student_id',
         'error_cause_category',
+        'question_type',
       ],
     },
     {

@@ -158,6 +158,11 @@
 
   .search { background: #FAFAFE; border: 1px solid var(--border); border-radius: 12px;
     padding: 10px 12px; font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+  .group-header { display: flex; align-items: center; gap: 8px; background: white;
+    border: 1px solid var(--border); border-radius: 14px; padding: 9px 12px;
+    font-size: 12px; font-weight: 700; margin-bottom: 10px; }
+  .group-header .chevron { color: var(--violet); font-size: 13px; }
+  .group-header .name { flex: 1; }
   .problem { background: white; border: 1px solid var(--border); border-radius: 16px;
     padding: 13px; box-shadow: 0 4px 14px rgba(43,35,82,.05); margin-bottom: 10px; }
   .problem .stem { font-size: 13px; font-weight: 600; line-height: 20px; margin: 10px 0 6px; }
@@ -394,16 +399,22 @@
             </div>
           </div>
           <div class="page-header"><span class="bar"></span><span class="name">错题库</span></div>
-          <div class="tag muted" style="display:block;margin:-10px 0 12px">筛选 · 排序 · 多选组卷</div>
+          <div class="tag muted" style="display:block;margin:-10px 0 12px">筛选 · 分组 · 排序 · 多选组卷</div>
           <div class="search">搜索题干、答案或解析</div>
           <div class="chips" style="margin-bottom:8px">
             <span class="chip active">全部</span><span class="chip">待复习</span>
             <span class="chip">待巩固</span><span class="chip">已掌握</span>
           </div>
-          <div class="chips" style="margin-bottom:12px">
+          <div class="chips" style="margin-bottom:8px">
             <span class="chip">错因：全部 ▾</span><span class="chip">排序：最近更新 ▾</span>
           </div>
+          <div class="chips" style="margin-bottom:12px;align-items:center">
+            <span class="muted">分组</span><span class="chip">不分组</span>
+            <span class="chip active">按时间</span><span class="chip">按题型</span>
+            <span class="chip">全部展开</span>
+          </div>
           <div class="section"><span class="bar"></span>题目列表<span class="trail">共 36 题 · 长按多选</span></div>
+          <div class="group-header"><span class="chevron">▾</span><span class="name">今天</span><span class="pill neutral">2 题</span></div>
           <div class="problem">
             <div class="thumb-row">
               <div class="thumb">⅓ ¼</div>
@@ -425,6 +436,8 @@
               </div>
             </div>
           </div>
+          <div class="group-header"><span class="chevron">▸</span><span class="name">昨天</span><span class="pill neutral">12 题</span></div>
+          <div class="group-header"><span class="chevron">▸</span><span class="name">2026/11/30</span><span class="pill neutral">22 题</span></div>
           <div class="selection-bar">
             <span class="strong">已选 2 题</span>
             <span class="chip">改归属</span><span class="chip active">⎙ 组卷</span><span class="chip">删除</span><span class="chip">✕</span>
@@ -1056,7 +1069,7 @@
   </div>
 
   <p class="footer">
-    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。底部导航固定四项（首页 / 错题库 / 复习 / 设置），统计已全部平铺进首页下半部，第三屏展示的就是首页滚动后的统计与导出段；三个主 tab 顶部是顶栏：左边圆形菜单按钮（上长下短两道横线），右边大字写当前学生，小字写当前学科、同步状态圆点与「已同步 / 待首次同步 / 仅本机」，整行点击打开抽屉，不再有可点选的学生 / 学科 chip。第一屏只有一个「＋ 录入错题」入口，拍照、相册、手动三种方式都在录入页里选，原来的快捷录入区与快速入库已移除；首页只保留一套四格指标，统计区改用「累计作答 · 答对 · 正确率 · 涉及题目」一行紧凑总览。第四屏校对页顶部常驻「重新识别」，可用同一张照片重跑云端识别，成功后替换当前候选题；整批归属的「学生」只列已有档案；候选题默认折叠成一行、点开才展开完整表单，右侧勾选 chip 折叠态也能切换；下方会写明整页跳过的听力题与抄写题（例如「听力「Listen and tick」 4 题」），「整批归属」下方给出学科识别结果（「已按照片内容自动识别为「数学」」或档案里没有对应项时的提示）；校对页的橙框右上角带红色 ✕，点一下删掉整道候选题；默认在照片上滑动只会滚动页面，只有点「＋ 添加题界」或「重画题界」才进入一次性拖拽模式。第八屏是侧滑抽屉：固定深色品牌面，学生头像与学科图标优先读数据库字段、为空时按名称推导；抽屉是学生与学科的唯一切换入口，学生组按「全部 → 真实档案」列出、末尾是「＋ 新增学生」，学科组仍含「未分类学科」并以「＋ 新增科目」收尾，特殊值行用中性底与固定字形并同样可高亮，底部状态按配对与最近同步时间显示「已同步 / 待首次同步 / 仅本机」。第九屏是档案页的图标与配色选择：可填 emoji 或单个字符、点选预设、从固定六色色板挑配色，选「自动」清空字段回到按名称映射；这些字段随局域网同步与备份一起走。第十屏是 GitHub 自更新分类页里更新包下载完成后的待确认卡片，下方还画了冷启动询问窗：下载完不会自动安装，只有点「立即安装」才会唤起系统安装器，「稍后再说」保留安装包但不安装，下次打开 App 会再弹一次窗。所有二级页与覆盖层页统一用左上角圆形返回箭头、同排居中标题与居中副标题（全屏原图查看器用白底圆按钮），文案由导航栈按来处生成、只作无障碍标签；Android 返回键逐层回退到真实来处，栈空后先回首页、两秒内再按一次才退出。第二屏错题库每行带按题界裁切的缩略图与错因 pill，可按错因与排序方式筛选；长按进入多选，底部操作条提供改归属、组卷与删除，多选状态下返回键先退出多选。第七屏同步页显示本机地址，扫描不到对端时可手动输入 IPv4 地址连接；下方是同步前快照列表，可回滚到任一份，回滚前会自动再存一份当前状态。第六屏只列七个分类入口，点任一项进各自的二级页；第十屏与第十四屏展示的是分类页里的内容。第十一屏是复习三档自评，按钮下方预告下次出现的间隔。第十二屏是组卷打印：练习卷 / 错题本两种模板、三档作答空白、可选原图与空白题图，交给系统打印服务输出纸张或 PDF。第十三屏是全屏原图查看（双指 1～5 倍、双击 2.5 倍）与详情页的空白题图卡。第十四屏是权限与提醒、AI 设置两个分类页里的每日复习提醒（只在当天有到期题时通知）与去手写（实验）的图像编辑模型配置。第十五屏是录入错题页：同排居中写「录入错题」，识别中点圆形返回箭头会取消并在下方注明；首页唯一的录入入口进入这一页，默认选中上次用的方式，在这里选识别范围（记住上次选择，手动录入不显示）、点开始，识别中显示阶段、已用时与上限进度条，可取消，返回上一页也会取消；识别成功后校对页叠在它之上，从校对页返回可以直接重拍。首页不再显示识别范围与识别进度。
+    亮色块是图形填充色；浅底上的文字与统计数字使用加深后的语义文字色（绿 #0A7353、红 #C93B3B、橙 #A1600A、蓝 #2159C7），两套主题均有 WCAG AA 4.5:1 对比度回归测试。预览为静态还原，交互与真实文案以 App 为准。设计系统位于 <code>src/app/theme.ts</code>、<code>src/app/styles.ts</code>、<code>src/app/components.tsx</code>；品牌资源位于 <code>assets/brand/</code>，重新生成执行 <code>python scripts/generate_brand_assets.py</code>。Android 自适应图标位于 <code>android/app/src/main/res/mipmap-anydpi-v26/</code> 与 <code>drawable/ic_launcher_foreground.xml</code>。底部导航固定四项（首页 / 错题库 / 复习 / 设置），统计已全部平铺进首页下半部，第三屏展示的就是首页滚动后的统计与导出段；三个主 tab 顶部是顶栏：左边圆形菜单按钮（上长下短两道横线），右边大字写当前学生，小字写当前学科、同步状态圆点与「已同步 / 待首次同步 / 仅本机」，整行点击打开抽屉，不再有可点选的学生 / 学科 chip。第一屏只有一个「＋ 录入错题」入口，拍照、相册、手动三种方式都在录入页里选，原来的快捷录入区与快速入库已移除；首页只保留一套四格指标，统计区改用「累计作答 · 答对 · 正确率 · 涉及题目」一行紧凑总览。第四屏校对页顶部常驻「重新识别」，可用同一张照片重跑云端识别，成功后替换当前候选题；整批归属的「学生」只列已有档案；候选题默认折叠成一行、点开才展开完整表单，右侧勾选 chip 折叠态也能切换；下方会写明整页跳过的听力题与抄写题（例如「听力「Listen and tick」 4 题」），「整批归属」下方给出学科识别结果（「已按照片内容自动识别为「数学」」或档案里没有对应项时的提示）；校对页的橙框右上角带红色 ✕，点一下删掉整道候选题；默认在照片上滑动只会滚动页面，只有点「＋ 添加题界」或「重画题界」才进入一次性拖拽模式。第八屏是侧滑抽屉：固定深色品牌面，学生头像与学科图标优先读数据库字段、为空时按名称推导；抽屉是学生与学科的唯一切换入口，学生组按「全部 → 真实档案」列出、末尾是「＋ 新增学生」，学科组仍含「未分类学科」并以「＋ 新增科目」收尾，特殊值行用中性底与固定字形并同样可高亮，底部状态按配对与最近同步时间显示「已同步 / 待首次同步 / 仅本机」。第九屏是档案页的图标与配色选择：可填 emoji 或单个字符、点选预设、从固定六色色板挑配色，选「自动」清空字段回到按名称映射；这些字段随局域网同步与备份一起走。第十屏是 GitHub 自更新分类页里更新包下载完成后的待确认卡片，下方还画了冷启动询问窗：下载完不会自动安装，只有点「立即安装」才会唤起系统安装器，「稍后再说」保留安装包但不安装，下次打开 App 会再弹一次窗。所有二级页与覆盖层页统一用左上角圆形返回箭头、同排居中标题与居中副标题（全屏原图查看器用白底圆按钮），文案由导航栈按来处生成、只作无障碍标签；Android 返回键逐层回退到真实来处，栈空后先回首页、两秒内再按一次才退出。第二屏错题库每行带按题界裁切的缩略图与错因 pill，可按错因与排序方式筛选；上方「分组」可切不分组 / 按时间 / 按题型，默认按时间分组且组默认折叠，组标题给出日期或题型、题目数与展开箭头，也能一次全部展开或全部收起，输入关键词搜索时有命中的组自动展开；折叠只影响展示，筛选、排序、分页、多选与组卷仍按完整题目集合计算。长按进入多选，底部操作条提供改归属、组卷与删除，多选状态下返回键先退出多选。第七屏同步页显示本机地址，扫描不到对端时可手动输入 IPv4 地址连接；下方是同步前快照列表，可回滚到任一份，回滚前会自动再存一份当前状态。第六屏只列七个分类入口，点任一项进各自的二级页；第十屏与第十四屏展示的是分类页里的内容。第十一屏是复习三档自评，按钮下方预告下次出现的间隔。第十二屏是组卷打印：练习卷 / 错题本两种模板、三档作答空白、可选原图与空白题图，交给系统打印服务输出纸张或 PDF。第十三屏是全屏原图查看（双指 1～5 倍、双击 2.5 倍）与详情页的空白题图卡。第十四屏是权限与提醒、AI 设置两个分类页里的每日复习提醒（只在当天有到期题时通知）与去手写（实验）的图像编辑模型配置。第十五屏是录入错题页：同排居中写「录入错题」，识别中点圆形返回箭头会取消并在下方注明；首页唯一的录入入口进入这一页，默认选中上次用的方式，在这里选识别范围（记住上次选择，手动录入不显示）、点开始，识别中显示阶段、已用时与上限进度条，可取消，返回上一页也会取消；识别成功后校对页叠在它之上，从校对页返回可以直接重拍。首页不再显示识别范围与识别进度。
   </p>
 </div>
 </body>

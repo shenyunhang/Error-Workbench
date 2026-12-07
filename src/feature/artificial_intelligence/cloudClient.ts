@@ -23,6 +23,7 @@ import {
   excludeListeningAndCopyingProblems,
   parseSkippedSections,
 } from './recognitionFilters';
+import { normalizeQuestionType } from './questionType';
 import { describeStreamingHttpError } from './streamingChat';
 import {
   CloudRequestError,
@@ -229,6 +230,7 @@ function mapStructuredProblemResult(
     knowledgePoints: requireStringArray(result.knowledgePoints),
     difficulty: typeof result.difficulty === 'number' ? result.difficulty : 0,
     errorCause: requireString(result.errorCause),
+    questionType: normalizeQuestionType(result.questionType),
   };
 }
 

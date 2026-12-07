@@ -5,8 +5,15 @@ import {
 } from '../src/feature/artificial_intelligence/prompts';
 
 describe('整页多题识别提示词', () => {
-  it('版本号为 10（第十版要求题界包含题干与答题格），已入库结果可据此追溯', () => {
-    expect(PROMPT_VERSION).toBe('10');
+  it('版本号为 11（第十一版要求云端打题型标签），已入库结果可据此追溯', () => {
+    expect(PROMPT_VERSION).toBe('11');
+  });
+
+  it('每个 problem 都要给固定枚举里的题型标签', () => {
+    const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
+    expect(prompt).toContain('"questionType"');
+    expect(prompt).toContain('选择题、填空题、判断题、计算题、应用题、解答题、其它题型');
+    expect(prompt).toContain('每个 problem 都要给，不要留空');
   });
 
   it('要求先判断学科，并把跳过的大题写进 skippedSections', () => {

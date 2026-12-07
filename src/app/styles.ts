@@ -169,6 +169,18 @@ export const applicationStyles = StyleSheet.create({
   },
   listItemTitle: { fontSize: FONT_SIZE.label, lineHeight: 21, fontWeight: '600' },
   listItemMeta: { fontSize: FONT_SIZE.note, lineHeight: 18 },
+  /** 错题库分组标题：整行可点，箭头 + 标题 + 数量。 */
+  libraryGroupHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.small,
+    borderRadius: RADIUS.large,
+    borderWidth: 1,
+    paddingHorizontal: SPACING.medium,
+    paddingVertical: SPACING.small,
+  },
+  libraryGroupTitle: { flex: 1, fontSize: FONT_SIZE.label, fontWeight: '700' },
+  libraryGroupChevron: { fontSize: FONT_SIZE.label, fontWeight: '700' },
   divider: { height: StyleSheet.hairlineWidth, marginVertical: SPACING.tiny },
 
   // 品牌头

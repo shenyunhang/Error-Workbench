@@ -168,6 +168,7 @@ error-workbench/
 │   │   ├── dimensions/             # 维度常量、SQL 条件、默认档案、档案 CRUD
 │   │   ├── capture/                # 拍照、框选、云端识别校对
 │   │   ├── problem/                # 错题库、详情、筛选
+│   │   ├── library/                # 错题库分组、折叠与列表行纯逻辑层
 │   │   ├── review/                 # 复习队列、SM-2 排程
 │   │   ├── statistics/             # 统计（P1）
 │   │   ├── artificial_intelligence/# Provider 配置、Prompt 模板、云端客户端
@@ -446,6 +447,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **第十版提示词**：`PROMPT_VERSION = '10'`，把题界口径从「只框待答格子」改回「题干与待答格子一起包进同一个框」。第 6 条对两种版式分别举例：四列四行的「看拼音，写词语」上方一行拼音是题干、下方田字格是答题区；「看词语，写拼音」上方拼音格是答题区、下方词语是题干；并明确「只框答题格而把题干留在外面同样算错」。`structure_multiple_problems` 的逐格给框、不跨行不跨列、归一化小数坐标等约束保留。样本 51 的 25 题真值框上，`qwen4-35b-a3b` 的题干覆盖率从第九版的 0 提到 0.7738、平均 IoU 从 0.5095 提到 0.8006。已入库结果靠 `prompt_version` 区分口径。
 
+**第十一版提示词与题型标签**：`PROMPT_VERSION = '11'` 在单题与多题两段提示词里都新增逐题 `questionType`，要求从「选择题、填空题、判断题、计算题、应用题、解答题、其它题型」里选一个、每个 `problem` 都给。`src/feature/artificial_intelligence/questionType.ts` 是不含原生依赖的纯逻辑层：`normalizeQuestionType()` 收敛英文枚举、中文标签与常见别名（单选题 / 看拼音写词语 / 解决问题等），认不出或缺失返回 `null`；`describeQuestionType()` 统一显示「未标注题型」。链路是 `cloudClient.ts` 的 `mapStructuredProblemResult()` 归一化 → `StructuredProblemResult` → `ProblemCandidateResult` → `EditableProblemCandidate`（校对页可用 chips 逐题改，折叠行也显示标签）→ `insertProblem()` 写 `problem.question_type`（schema 7 的可空列，纳入 `COLUMN_MIGRATIONS` 与 `index_problem_question_type`）→ `searchProblems()` SELECT 带出，同步 `fieldColumns` 与旧备份补齐跟着走。手动录入与旧题为 `null`，不从题干规则临时推断题型。回归见 `__tests__/questionType.test.ts`。
+
 **题界题干补全**：第九版提示词要求「只框住待答格子」，模型严格执行后，样本 51 的 25 个框一个都没框到题干，真机截图里上半 9 框含词语、下半 16 框不含拼音，同页出现两种口径。`prompts.ts` 第十版把口径改成「题干与待答格子一起框」，并对两种版式分别举例；`capture/boundingBoxExpansion.ts` 是不含原生依赖的纯逻辑兜底：`describeStemSide()` 按 `sectionTitle` 判断题干在答题格上方（`看拼音`）还是下方（`写拼音`），`capturePipeline.ts` 按这个方向分组调用 `expandDenseBoundingBoxes()`。判定为规则密集网格需要至少 6 个框、中位框高不超过 0.12、且有一半以上的框能找到同列上下邻居；框高小于同列行距 72% 才认为漏了题干，扩展量取「行距 × 72% − 当前框高」，每侧最多吃相邻间隙的 45%，另一侧只补 15% 容差，扩后按 `MAXIMUM_REASONABLE_BOX_AREA` 与 `MAXIMUM_BOX_OVERLAP_RATIO` 校验，不过就回退到原框并加入 `unfixableIndexes`，由 `markSuspiciousBoundingBoxes()` 标成需要复核。间隙一律从原框计算，避免先扩的框吃掉后扩框的空间；回退只会缩小框，不会新增重叠。`__tests__/boundingBoxExpansion.test.ts` 锁住网格判定、方向、不跨行与 null 框。
 
 **离线题界评测**：`scripts/evaluate_bounding_boxes.py` 从 `prompts.ts` 读 `PROMPT_VERSION` 与两段提示词、从 `capturePipeline.ts` 读图片参数，复刻 `normalizeCloudBoundingBox()`、可疑框判定与 `boundingBoxExpansion.ts` 的分组扩框，请求体与 `cloudClient.ts` 对齐；把 `samples/` 里的原始照片按同一参数缩放后逐个模型请求，输出题目数、可疑框数、面积中位数与最大值、耗时与 token 用量到 `bounding-box-report.json`。样本与报告由 `.gitignore` 排除，`OPENROUTER_API_KEY` 只从环境变量读。第八版提示词那轮离线评测未覆盖题界精度，`seed2mini` 的跨行框正是由真机截图发现的，因此这一轮补上可比对的口径。实测结果见 README「题界精度实测」：整页口径下 `qwen4-35b-a3b` 与 `kimi-k3.1-pro` 在三张样本上都给足题数且没有可疑框，`seed-2.0-mini` 的框面积与高度约为前两者两倍，在密集格样本有 6 个可疑框、在倒置样本少给 3 题并有 4 个可疑框；只收错题口径下 `qwen4-35b-a3b` 仍偏保守。可疑框是面积/重叠的启发式阈值，那一轮样本没有人工标注真值框，不给 IoU 或像素精度；真机截图随后证实 0 可疑框并不代表框准。`scripts/bounding_box_ground_truth.json` 给样本 51 标了 25 个整题真值框与 25 个题干区域，`--ground-truth` 额外输出贪心最大 IoU 匹配后的平均 IoU、真值框覆盖率、题干覆盖率，以及按 App 扩框复刻后的同组指标。第十版实测见 README「题界真值框评测」：第九版 qwen 的题干覆盖率是 0、IoU 0.5095，安全扩框后分别到 0.3327 与 0.6826；第十版 qwen 与 `kimi-k3.1-pro` 的题干覆盖率约 0.77、IoU 约 0.77～0.80，`seed-2.0-mini` 有 6 个可疑框、只有 24 框能匹配真值。第十版三个模型的框已占满行距，扩框不再触发。真值只覆盖一页正向拍摄的样本，未覆盖倒置、横置、透视拍摄。
@@ -472,7 +475,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **品牌资源**：品牌标记「圈中的小纸片」：折角的奶油色错题纸片带「哎呀」小脸，被红笔圈像行星环一样环绕（上半圈在纸片后、下半圈在纸片前，收笔越过起笔向外散开）。`scripts/generate_brand_assets.py`（Python 3 + Pillow）是唯一来源：在 0～1 单位坐标里把纸片、折角、脸与按前后切开的锥形笔触算成多边形，再输出 `assets/brand/logo.svg`、4 倍超采样后 LANCZOS 缩小的 `logo-1024.png`、`logo-mark-1024.png`、`play-store-512.png`、`adaptive-foreground-432.png`、App 内使用的 `logo-192.png`，以及 `mipmap-mdpi` 到 `mipmap-xxxhdpi` 五档 `ic_launcher.png` / `ic_launcher_round.png`（48/72/96/144/192 px）。Android 8.0+ 走 `mipmap-anydpi-v26/` 的 adaptive icon，背景 `@color/ic_launcher_background`（`#6C4CF1`），前景 `drawable/ic_launcher_foreground.xml` 是 108dp viewport 的 vector drawable（脚本生成，按离中心最远的点缩放：红圈笔尖最远 35dp，落在 72dp 可见区内，纸片与脸在 66dp 安全区内），通知栏小图标 `drawable/ic_notification_review.xml` 也由脚本生成（单色剪影，脸用 evenOdd 镂空）。`strings.xml` 的 `app_name` 改为「错题工作台」，`styles.xml` 写入品牌 `colorPrimary` / `colorPrimaryDark` / `colorAccent`。App 内的 `BrandLogo` 直接显示 `logo-192.png`（随 Metro 打包），与启动器图标同源。
 
-**静态预览**：`docs/ui-preview.html` 用 HTML/CSS 还原首页录入入口、错题库、首页 · 统计与导出、校对、学科与学生档案、设置分类入口、局域网同步、学科与学生抽屉、档案图标与配色、更新包待确认、复习三档、组卷打印、原图查看与空白题图、每日提醒与去手写设置、录入错题十五屏与色板；第一屏是整宽的「＋ 录入错题」主按钮，第三屏是首页滚动后的统计段，去掉了原统计页头与第二套四格指标，改用一行紧凑总览；各屏 `tabbar` 都只有四项导航，第三屏高亮「首页」。第一、二、三屏顶部带只读顶栏（圆形菜单按钮 + 当前学生 / 学科 / 同步状态，整行打开抽屉），校对屏是 overlay 不带摘要条但带「整批归属」卡，设置屏承载明文 API Key、剪贴板交换与自更新，同步屏展示实时同步状态并带返回入口，抽屉屏用遮罩 + 左侧固定深蓝面板还原含「全部 / 未分类」在内的完整切换列表，档案外观屏展示 emoji 预设、圆形色板与当前预览，更新包待确认屏展示「立即安装 / 稍后再说」卡片。所有二级页与覆盖层示意屏统一成圆形返回箭头 + 居中标题 + 居中副标题，全屏原图查看器用白底圆按钮、录入页识别中的取消提示写在副标题里。生成脚本会把 `logo-1024.png` 以内嵌 data URI 写进页面，因此预览页是单文件自包含，脱离仓库目录、在预览面板或离线打开都能显示 Logo，无需编译 App。
+**静态预览**：`docs/ui-preview.html` 用 HTML/CSS 还原首页录入入口、错题库、首页 · 统计与导出、校对、学科与学生档案、设置分类入口、局域网同步、学科与学生抽屉、档案图标与配色、更新包待确认、复习三档、组卷打印、原图查看与空白题图、每日提醒与去手写设置、录入错题十五屏与色板；第一屏是整宽的「＋ 录入错题」主按钮，第三屏是首页滚动后的统计段，去掉了原统计页头与第二套四格指标，改用一行紧凑总览；各屏 `tabbar` 都只有四项导航，第三屏高亮「首页」。第二屏顶部补上「不分组 / 按时间 / 按题型」切换与「全部展开」，题目列表按日期分组、组标题带数量与折叠箭头，展开的组下面才列题目卡。第一、二、三屏顶部带只读顶栏（圆形菜单按钮 + 当前学生 / 学科 / 同步状态，整行打开抽屉），校对屏是 overlay 不带摘要条但带「整批归属」卡，设置屏承载明文 API Key、剪贴板交换与自更新，同步屏展示实时同步状态并带返回入口，抽屉屏用遮罩 + 左侧固定深蓝面板还原含「全部 / 未分类」在内的完整切换列表，档案外观屏展示 emoji 预设、圆形色板与当前预览，更新包待确认屏展示「立即安装 / 稍后再说」卡片。所有二级页与覆盖层示意屏统一成圆形返回箭头 + 居中标题 + 居中副标题，全屏原图查看器用白底圆按钮、录入页识别中的取消提示写在副标题里。生成脚本会把 `logo-1024.png` 以内嵌 data URI 写进页面，因此预览页是单文件自包含，脱离仓库目录、在预览面板或离线打开都能显示 Logo，无需编译 App。
 
 **同步边界**：品牌形状存在三份手工维护的表达——`scripts/generate_brand_assets.py` 的绘制函数与 SVG 字符串、`drawable/ic_launcher_foreground.xml` 的 path、`components.tsx` 的 `BrandLogo`。改形状时三处都要改；`adaptive-foreground-432.png` 只作参考，不参与 Android 构建。
 
@@ -528,13 +531,15 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 参考第 2 节两款产品与常见间隔复习工具，补齐「整理 → 复习 → 重练」闭环。以下能力已通过类型检查、lint、单测、Metro 生产包打包与 Kotlin 编译，模拟器与真机运行复核待做。
 
-**schema 6（当前 `SCHEMA_VERSION = 6`）**：`problem.error_cause_category TEXT`、`review_attempt.recall_grade INTEGER`、`problem_attachment.role TEXT` 三列都可为 `null`，旧数据分别按「未归类 / 二档作答（`is_correct` 1 → 会了、0 → 不会）/ 原图」解释；`POST_MIGRATION_STATEMENTS` 追加 `index_problem_error_cause`。三列都进入 `entityDefinitions.ts` 的 `fieldColumns`，`normalizeLegacyBackupRecords()` 对 schema < 6 的记录补 `null`。
+**schema 6**：`problem.error_cause_category TEXT`、`review_attempt.recall_grade INTEGER`、`problem_attachment.role TEXT` 三列都可为 `null`，旧数据分别按「未归类 / 二档作答（`is_correct` 1 → 会了、0 → 不会）/ 原图」解释；`POST_MIGRATION_STATEMENTS` 追加 `index_problem_error_cause`。三列都进入 `entityDefinitions.ts` 的 `fieldColumns`，`normalizeLegacyBackupRecords()` 对 schema < 6 的记录补 `null`。
+
+**schema 7（当前 `SCHEMA_VERSION = 7`）**：`problem.question_type TEXT` 可为 `null`，存云端录入时打的题型标签，旧题与手动录入按「未标注题型」解释；`COLUMN_MIGRATIONS` 加列、`POST_MIGRATION_STATEMENTS` 追加 `index_problem_question_type`，列进入 `entityDefinitions.ts` 的 `problem.fieldColumns`，`normalizeLegacyBackupRecords()` 对 schema < 7 的 `problem` 记录补 `null`。同步两端 `schemaVersion` 不一致会被拒绝，升级时请把两端都升到同一版本。
 
 **结构化错因**：`src/feature/error_cause/errorCauseCategory.ts` 定义七类（概念不清、计算失误、审题偏差、方法不当、粗心大意、记忆遗漏、其他），`classifyErrorCause()` 按关键词从错因文本归类；`insertProblem()` 未显式给分类时自动归类，云端诊断写回错因时同步更新分类，详情页 `ErrorCausePicker` 可改。错因分类功能在 `PROMPT_VERSION = '6'` 时引入。首页统计用 `countProblemsByErrorCause()` 画错因分布，错题库可按错因筛选与批量改错因。
 
 **复习三档**：`reviewScheduler.ts` 的 `scheduleNextReviewByGrade()`：「不会」回第一档、连续答对清零、掌握度 −1；「模糊」停在当前档、掌握度不变；「会了」进下一档、掌握度 +1；间隔表仍是 1/2/4/7/15/30 天。`previewIntervalDays()` 让按钮直接显示下次间隔。复习卡先给题图与题干，「看答案」后再翻出答案与解析，一轮结束显示各档计数的完成小结。`is_correct` 继续写入（会了 = 1，其余 = 0），统计口径不变。
 
-**错题库**：`FlatList` 虚拟列表 + `ProblemThumbnail`（`thumbnailCrop.ts` 按题界计算裁切变换）；四种排序、错因筛选；长按进入多选，`backInterceptorRef` 让返回键先退出多选；批量改归属 / 错因（`softDeleteProblems()` 等批量写入整批一个事务）、批量组卷、批量删除。
+**错题库**：`FlatList` 虚拟列表 + `ProblemThumbnail`（`thumbnailCrop.ts` 按题界计算裁切变换）；四种排序、错因筛选；长按进入多选，`backInterceptorRef` 让返回键先退出多选；批量改归属 / 错因（`softDeleteProblems()` 等批量写入整批一个事务）、批量组卷、批量删除。`src/feature/library/problemGrouping.ts` 是不含原生依赖的分组纯逻辑层：`buildProblemGroups()` 按 `updated_at` 的本地日历日或 `question_type` 的固定枚举切组（未标注题型单独成组），`resolveExpandedGroupKeys()` 在搜索时把命中组自动展开、同时尊重搜索期间手动收起的组，`buildLibraryRows()` 把组标题与展开组的题目拍平成 `LibraryListRow[]` 交给 `FlatList`。`LibraryScreen` 顶部提供「不分组 / 按时间 / 按题型」三选一切换与「全部展开 / 全部收起」，默认按时间分组且组默认折叠；组标题给日期或题型、数量与折叠箭头。折叠只裁剪展示行，筛选、排序、分页（`loadMore()` 按 `problems.length` 取偏移）、多选、全选与组卷仍基于完整的 `problems`；搜索口径仍是 SQL 的题干 / 答案 / 解析 LIKE，纯逻辑层的 `problemMatchesQuery()` 与它一致。回归见 `__tests__/problemGrouping.test.ts` 与 `__tests__/libraryGrouping.test.ts`。
 
 **组卷打印**：`src/feature/print/printDocument.ts` 是纯函数，输出 A4 HTML；练习卷 / 错题本两种模板，作答空白 无 / 小 / 大（0 / 28 / 60 mm），题图按题界用 overflow 裁切，单次最多 60 题。原生 `DocumentPrinterModule.kt` 用离屏 WebView 加载 HTML（基址为附件目录）后交给 `PrintManager`，用户可选打印机或「另存为 PDF」；同模块提供 `performHapticFeedback`。
 
@@ -595,6 +600,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 导出 Markdown | 按大题分组 | 导出内容含图与 LaTeX | 已实现 |
 | P1 | 结构化错因（schema 6） | 七类错因、自动归类、详情页可改、首页错因分布、错题库错因筛选 | 旧题按「未归类」显示，两端同步后分类一致 | 已实现 |
 | P1 | 错题库升级 | 虚拟列表、题界缩略图、四种排序、多选批量改归属 / 错因 / 组卷 / 删除 | 千条量级滚动流畅；返回键先退出多选 | 已实现；真机待复核 |
+| P1 | 题型标签与错题库分组（schema 7、提示词 11） | 云端录入时逐题打题型标签、校对页可改、随同步与备份兼容传播；错题库不分组 / 按时间 / 按题型三选一、组默认折叠、搜索命中组自动展开 | 旧题显示「未标注题型」；折叠不改变筛选、分页、多选与组卷结果 | 已实现；真机待复核 |
 | P1 | 复习三档自评与完成小结 | 不会 / 模糊 / 会了，按钮预告间隔，先题后答，一轮小结 | 旧二档记录按会了 / 不会解释，排程与统计口径一致 | 已实现 |
 | P1 | 组卷打印与 PDF | 练习卷 / 错题本两模板、作答空白、题界裁切、空白题图优先、系统打印框架 | 60 题以内可打印或另存为 PDF | 已实现；真机打印待复核 |
 | P1 | 原图全屏查看 | 双指缩放 1～5 倍、平移、双击切换 | 缩放后边界不露底 | 已实现；真机手势待复核 |

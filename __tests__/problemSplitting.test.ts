@@ -20,6 +20,7 @@ const COMBINED_RESULT: ProblemCandidateResult = {
   knowledgePoints: ['拼音'],
   difficulty: 2,
   errorCause: '',
+  questionType: 'fill-blank',
   boundingBox: { x: 0, y: 0, width: 1, height: 0.9 },
   boundingBoxIsEstimated: false,
   isIncorrect: true,

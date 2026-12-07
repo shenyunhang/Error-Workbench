@@ -8,11 +8,13 @@
  *    recall_grade（不会 / 模糊 / 会了三档自评），给 problem_attachment 增加 role
  *    （区分原图与去手写后的空白题图）。三列都可为 null，旧数据按「未归类 /
  *    二档作答 / 原图」解释。
+ * v7 给 problem 增加 question_type（云端录入时打的题型标签），供错题库按题型
+ *    分组。可为 null，旧数据与手动录入按「未标注题型」解释，不猜题型。
  *
  * 新建表靠 CREATE TABLE IF NOT EXISTS；给已存在的表加列必须走 ALTER，
  * 由 openDatabaseClient() 在每次冷启动时按 PRAGMA table_info 判断后执行。
  */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const TABLE_NAMES = {
   student: 'student',
@@ -123,6 +125,11 @@ export const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
     columnName: 'role',
     addColumnStatement: 'ALTER TABLE problem_attachment ADD COLUMN role TEXT',
   },
+  {
+    tableName: TABLE_NAMES.problem,
+    columnName: 'question_type',
+    addColumnStatement: 'ALTER TABLE problem ADD COLUMN question_type TEXT',
+  },
 ];
 
 /**
@@ -134,6 +141,7 @@ export const POST_MIGRATION_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS index_problem_subject ON problem (subject_id)`,
   `CREATE INDEX IF NOT EXISTS index_problem_student ON problem (student_id)`,
   `CREATE INDEX IF NOT EXISTS index_problem_error_cause ON problem (error_cause_category)`,
+  `CREATE INDEX IF NOT EXISTS index_problem_question_type ON problem (question_type)`,
 ];
 
 export const CREATE_TABLE_STATEMENTS: readonly string[] = [
@@ -188,6 +196,7 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
     subject_id TEXT,
     student_id TEXT,
     error_cause_category TEXT,
+    question_type TEXT,
     updated_at INTEGER NOT NULL,
     modified_by_device_id TEXT NOT NULL,
     version INTEGER NOT NULL DEFAULT 1,

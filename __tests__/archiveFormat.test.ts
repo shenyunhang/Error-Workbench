@@ -189,7 +189,9 @@ describe('旧 schema 归档的字段补齐', () => {
     expect(problem.fields.error_cause_category).toBeNull();
     expect(problem.fields.subject_id).toBeUndefined();
     expect(normalizedAttachment.fields.role).toBeNull();
-    expect(normalizeLegacyBackupRecords([RECORD], 6)).toEqual([RECORD]);
+    const [schemaSixProblem] = normalizeLegacyBackupRecords([RECORD], 6);
+    expect(schemaSixProblem.fields.question_type).toBeNull();
+    expect(schemaSixProblem.fields.error_cause_category).toBeUndefined();
     expect(normalizeLegacyBackupRecords([RECORD], 7)).toEqual([RECORD]);
   });
 
@@ -256,8 +258,10 @@ describe('旧 schema 归档的字段补齐', () => {
         error_cause_category: 'calculation',
       },
     };
-    expect(normalizeLegacyBackupRecords([withColumns], 2)).toEqual([
-      withColumns,
-    ]);
+    const [normalized] = normalizeLegacyBackupRecords([withColumns], 2);
+    expect(normalized.fields).toEqual({
+      ...withColumns.fields,
+      question_type: null,
+    });
   });
 });

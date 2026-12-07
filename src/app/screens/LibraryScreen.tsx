@@ -24,6 +24,16 @@ import {
   parseErrorCauseCategory,
   type ErrorCauseCategory,
 } from '../../feature/error_cause/errorCauseCategory';
+import {
+  PROBLEM_GROUPING_LABELS,
+  PROBLEM_GROUPING_MODES,
+  buildLibraryRows,
+  buildProblemGroups,
+  resolveExpandedGroupKeys,
+  toggleGroupKey,
+  type LibraryListRow,
+  type ProblemGroupingMode,
+} from '../../feature/library/problemGrouping';
 import { MAXIMUM_PRINT_PROBLEM_COUNT } from '../../feature/print/printDocument';
 import { triggerHaptic } from '../../platform/documentPrinter';
 import {
@@ -364,6 +374,13 @@ export default function LibraryScreen({
   const [selectedIdentifiers, setSelectedIdentifiers] = useState<Set<string>>(new Set());
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [isBulkSheetVisible, setIsBulkSheetVisible] = useState(false);
+  const [groupingMode, setGroupingMode] = useState<ProblemGroupingMode>('date');
+  /** 组默认折叠：只有用户点开的组标题才进这个集合。 */
+  const [expandedGroupKeys, setExpandedGroupKeys] = useState<readonly string[]>([]);
+  /** 搜索期间手动收起的组：不让「命中组自动展开」把它们重新顶开。 */
+  const [searchCollapsedKeys, setSearchCollapsedKeys] = useState<readonly string[]>(
+    [],
+  );
   const isLoadingMoreRef = useRef(false);
 
   const buildFilters = useCallback(
@@ -575,6 +592,73 @@ export default function LibraryScreen({
     }
   }, [buildFilters, onMessage, onOpenPrintComposer]);
 
+  // 分组只改展示行：筛选、排序、分页、多选、组卷始终用完整的 problems。
+  const groups = useMemo(
+    () => buildProblemGroups(problems, groupingMode),
+    [groupingMode, problems],
+  );
+  const effectiveExpandedKeys = useMemo(
+    () =>
+      resolveExpandedGroupKeys(
+        groups,
+        expandedGroupKeys,
+        query,
+        searchCollapsedKeys,
+      ),
+    [expandedGroupKeys, groups, query, searchCollapsedKeys],
+  );
+  const rows = useMemo<LibraryListRow<ProblemRecord>[]>(
+    () => buildLibraryRows(groups, groupingMode, effectiveExpandedKeys),
+    [effectiveExpandedKeys, groupingMode, groups],
+  );
+
+  const handleGroupingModeChange = useCallback((mode: ProblemGroupingMode) => {
+    setGroupingMode(mode);
+    setExpandedGroupKeys([]);
+    setSearchCollapsedKeys([]);
+  }, []);
+
+  const handleToggleGroup = useCallback(
+    (key: string) => {
+      const nextExpanded = toggleGroupKey(effectiveExpandedKeys, key);
+      if (query.trim().length > 0) {
+        // 搜索时只记「手动收起」，不清空搜索后用户原本的展开状态。
+        setSearchCollapsedKeys(current => {
+          const next = new Set(current);
+          if (nextExpanded.includes(key)) {
+            next.delete(key);
+          } else {
+            next.add(key);
+          }
+          return [...next];
+        });
+        return;
+      }
+      setExpandedGroupKeys(nextExpanded);
+    },
+    [effectiveExpandedKeys, query],
+  );
+
+  const isAllGroupsExpanded =
+    groupingMode !== 'none' &&
+    groups.length > 0 &&
+    groups.every(group => effectiveExpandedKeys.includes(group.key));
+
+  const handleToggleAllGroups = useCallback(() => {
+    const nextExpanded = isAllGroupsExpanded
+      ? []
+      : groups.map(group => group.key);
+    if (query.trim().length > 0) {
+      setSearchCollapsedKeys(
+        isAllGroupsExpanded
+          ? groups.map(group => group.key)
+          : [],
+      );
+      return;
+    }
+    setExpandedGroupKeys(nextExpanded);
+  }, [groups, isAllGroupsExpanded, query]);
+
   const totalCount = Array.from(errorCauseCounts.values()).reduce((sum, value) => sum + value, 0);
 
   const header = (
@@ -656,6 +740,28 @@ export default function LibraryScreen({
           ))}
         </View>
       </ScrollView>
+      <View style={applicationStyles.chipRow}>
+        <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
+          分组
+        </Text>
+        {PROBLEM_GROUPING_MODES.map(mode => (
+          <ChoiceChip
+            key={mode}
+            label={PROBLEM_GROUPING_LABELS[mode]}
+            isSelected={groupingMode === mode}
+            onPress={() => handleGroupingModeChange(mode)}
+            isDarkMode={isDarkMode}
+          />
+        ))}
+        {groupingMode !== 'none' ? (
+          <CompactButton
+            label={isAllGroupsExpanded ? '全部收起' : '全部展开'}
+            onPress={handleToggleAllGroups}
+            isDarkMode={isDarkMode}
+            disabled={groups.length === 0}
+          />
+        ) : null}
+      </View>
       <SectionTitle
         isDarkMode={isDarkMode}
         trailing={
@@ -673,18 +779,28 @@ export default function LibraryScreen({
   return (
     <View style={[applicationStyles.container, { backgroundColor: palette.background }]}>
       <FlatList
-        data={problems}
-        keyExtractor={problem => problem.id}
-        renderItem={({ item }) => (
-          <ProblemCard
-            problem={item}
-            isDarkMode={isDarkMode}
-            isSelectionMode={isSelectionMode}
-            isSelected={selectedIdentifiers.has(item.id)}
-            onPress={handlePress}
-            onLongPress={handleLongPress}
-          />
-        )}
+        data={rows}
+        keyExtractor={row => row.key}
+        renderItem={({ item }) =>
+          item.kind === 'group' ? (
+            <GroupHeader
+              title={item.title}
+              count={item.count}
+              isExpanded={item.isExpanded}
+              isDarkMode={isDarkMode}
+              onPress={() => handleToggleGroup(item.key)}
+            />
+          ) : (
+            <ProblemCard
+              problem={item.problem}
+              isDarkMode={isDarkMode}
+              isSelectionMode={isSelectionMode}
+              isSelected={selectedIdentifiers.has(item.problem.id)}
+              onPress={handlePress}
+              onLongPress={handleLongPress}
+            />
+          )
+        }
         extraData={selectedIdentifiers}
         ListHeaderComponent={header}
         ItemSeparatorComponent={ListSeparator}
@@ -763,4 +879,40 @@ export default function LibraryScreen({
 
 function ListSeparator() {
   return <View style={{ height: SPACING.medium }} />;
+}
+
+function GroupHeader({
+  title,
+  count,
+  isExpanded,
+  isDarkMode,
+  onPress,
+}: {
+  title: string;
+  count: number;
+  isExpanded: boolean;
+  isDarkMode: boolean;
+  onPress: () => void;
+}) {
+  const palette = usePalette(isDarkMode);
+  return (
+    <TouchableOpacity
+      style={[
+        applicationStyles.libraryGroupHeader,
+        { backgroundColor: palette.surface, borderColor: palette.border },
+      ]}
+      onPress={onPress}
+      activeOpacity={0.85}
+      accessibilityRole="button">
+      <Text style={[applicationStyles.libraryGroupChevron, { color: palette.primary }]}>
+        {isExpanded ? '▾' : '▸'}
+      </Text>
+      <Text
+        style={[applicationStyles.libraryGroupTitle, { color: palette.text }]}
+        numberOfLines={1}>
+        {title}
+      </Text>
+      <Pill label={`${count} 题`} tone="neutral" isDarkMode={isDarkMode} />
+    </TouchableOpacity>
+  );
 }

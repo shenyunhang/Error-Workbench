@@ -31,9 +31,9 @@ npm run android
 
 | 模块 | 落地内容 |
 | --- | --- |
-| 录入 | 拍照/相册取图压缩到长边 1600px、质量 0.8，云端模型一次返回多道题的题干、公式、答案、解析、知识点、难度、错因与归一化题界；结果先进入校对页，候选题默认折叠成一行、点开才展开编辑，右侧勾选 chip 折叠态也能直接切换；显式点「＋ 添加题界」后可在原图上拖拽补框，确认后才入库 |
+| 录入 | 拍照/相册取图压缩到长边 1600px、质量 0.8，云端模型一次返回多道题的题干、公式、答案、解析、知识点、难度、错因、题型标签与归一化题界；结果先进入校对页，候选题默认折叠成一行（含题型标签）、点开才展开编辑并可用 chips 改题型，右侧勾选 chip 折叠态也能直接切换；显式点「＋ 添加题界」后可在原图上拖拽补框，确认后才入库 |
 | 存储 | SQLite（`app_setting` 表存设置，`attachment` 表按 SHA-256 内容寻址），API Key 只存 `react-native-keychain`，不写 SQLite、不写同步日志；会经加密会话同步到已配对设备 |
-| 错题库 | 虚拟列表 + 按题界裁切的缩略图；关键词搜索、待复习/待巩固/已掌握筛选、错因筛选、四种排序（最近更新 / 最近录入 / 最早到期 / 掌握度低）、当前学生与当前学科筛选；长按进入多选，可批量改归属与错因、批量组卷、批量删除；题目详情编辑归属、原图与题界叠图、云端错因诊断与分步解析 |
+| 错题库 | 虚拟列表 + 按题界裁切的缩略图；「不分组 / 按时间 / 按题型」三选一切换，默认按时间分组且组默认折叠，组标题给出日期或题型、题目数与折叠箭头，可一次全部展开/收起，输入关键词时命中组自动展开；折叠只影响展示，筛选、排序、分页、多选与组卷仍按完整题目集合计算；关键词搜索、待复习/待巩固/已掌握筛选、错因筛选、四种排序（最近更新 / 最近录入 / 最早到期 / 掌握度低）、当前学生与当前学科筛选；长按进入多选，可批量改归属与错因、批量组卷、批量删除；题目详情编辑归属、原图与题界叠图、云端错因诊断与分步解析 |
 | 复习 | 卡片先显示题图与题干、点「看答案」再翻出答案与解析；三档自评「不会 / 模糊 / 会了」，按钮上直接预告下次间隔；排程 1/2/4/7/15/30 天，「不会」回第一档、「模糊」同档再练、「会了」进下一档；一轮结束显示完成小结；复习记录 append-only |
 | 结构化错因 | 七类错因（概念不清、计算失误、审题偏差、方法不当、粗心大意、记忆遗漏、其他），云端诊断或手写错因文本自动归类，详情页可改；首页统计显示错因分布 |
 | 组卷打印 | 从错题库多选进入组卷页，单次最多 60 题；「练习卷」只印题干与题图并留作答空白、答案集中放在最后，「错题本」每题一张卡片含答案、解析、错因与掌握度；题图按题界裁切，有空白题图时可优先使用；交给系统打印框架，可接实体打印机或另存为 PDF |
@@ -58,6 +58,7 @@ npm run android
 | 识别范围口径 | 在录入页选择「只收错题」或「整页全部」，记住上次选择（只存本机）；提示词以可独立判分的最小单位拆题，表格/田字格/填空按格拆，一个候选题只含一个待答项目 |
 | 听力与抄写不录入 | 提示词把听力题（听录音、Listen and…，不含「听写」）与抄写题（抄写、描红、临写、copy，不含看拼音写词语/组词）剔出候选并在 `skippedSections` 记明；`recognitionFilters.ts` 按大题标题与题干再兜底剔一遍；整页只有这两类题时返回空批次与跳过说明，不再报「云端未返回任何可识别的题目」 |
 | 自动识别学科 | 提示词先判断整页学科写入 `subject`；`subjectRecognition.ts` 归一后按同名 → 规范名 → 唯一包含关系对到本机学科档案，对上时整批直接落到该学科并在校对页说明，对不上则保留当前选择并提示手选 |
+| 题型标签与列表分组 | 第十一版提示词让云端在录入时给每道题打 `questionType`，`questionType.ts` 把英文枚举、中文标签与常见别名收敛到七类固定题型，认不出或手动录入为「未标注题型」；落 `problem.question_type`（schema 7）、随局域网同步与旧备份补齐传播；校对页可逐题改，错题库据此按题型分组；按时间分组用 `updated_at` 的本地日历日 |
 | 合并结果自动拆分 | 云端仍把多个词语用分号或编号合进一道题时，解析层自动拆成独立候选并给出估算题界；校对页还能手动「拆分此候选」（允许按顿号切）、设为大题、指定所属大题 |
 | 大题/小题两级结构 | schema 3 给 `problem` 增加 `parent_problem_id` / `is_group`；云端给出整页标题且有多道小题时自动建立大题，大题不进入复习排程、不计入错题总数与掌握度分布，错题库可切换显示分组，详情页显示所属大题与子题列表 |
 | 学科与学生档案 | schema 4 新增 `student` 档案表并启用既有 `subject` 档案表，`problem` 增加 `subject_id` / `student_id`；schema 5 给两张档案表加 `avatar_emoji` / `avatar_color` / `photo_sha256`（预留照片）与 `icon_emoji` / `icon_color`，可自选 emoji 与配色并随局域网同步；设置页「学科与学生」可增删改档案（软删除保留题目归属；默认学生只可改名、不可删除），冷启动幂等写入一个默认学生与九门内置学科 |
@@ -196,7 +197,7 @@ Android 15+ 强制 edge-to-edge，内容默认画到状态栏下面。根布局�
 
 打开相机之前会先只读检查服务地址、模型名称与钥匙串凭据。未配置时不会白拍一张：录入页顶部先用警告条说明并给出「去设置 AI 设置」，继续开始则拍照后直接进入手动录入校对页，填好题干即可入库；配置入口统一在设置页，首页不再重复展示。云端已配置但识别失败（网络异常、401、响应格式错误等）同样保留照片并退回手动模式，校对页顶部会写明失败原因。只有「快速录入（跳过人工校对）」需要云端模型可用，否则会给出明确提示并跳转设置页。
 
-校对页顶部常驻「重新识别」按钮，与上次云端识别成功还是失败无关：`reRecognizeCapturedImage()` 复用 `captureProblemCandidates()` 的云端链路，通过 `CaptureOptions.asset` 跳过取图并关闭手动回退；成功后 `replaceTopRoute()` 换掉栈顶批次并换 `key` 让校对页按新结果重新挂载（未入库的修改会被替换），失败只显示原因、保留当前编辑内容，从校对页返回会中止在途请求。整批归属的「学生」只列已有档案，需要新增到「学科与学生」。候选题默认折叠成一行（题号 + 题干摘要 + 勾选状态），点整行展开题干、答案、题界微调等完整表单，展开后可用「收起」折回；题界需要复核的题在折叠行上仍标红，删除候选题会一并清掉它的展开状态。
+校对页顶部常驻「重新识别」按钮，与上次云端识别成功还是失败无关：`reRecognizeCapturedImage()` 复用 `captureProblemCandidates()` 的云端链路，通过 `CaptureOptions.asset` 跳过取图并关闭手动回退；成功后 `replaceTopRoute()` 换掉栈顶批次并换 `key` 让校对页按新结果重新挂载（未入库的修改会被替换），失败只显示原因、保留当前编辑内容，从校对页返回会中止在途请求。整批归属的「学生」只列已有档案，需要新增到「学科与学生」。候选题默认折叠成一行（题号 + 题干摘要 + 题型标签 + 勾选状态），点整行展开题干、答案、题界微调等完整表单，展开后可用「收起」折回，还能用题型 chips 改云端打的标签或选「未标注题型」；题界需要复核的题在折叠行上仍标红，删除候选题会一并清掉它的展开状态。题型来自第十一版提示词逐题返回的 `questionType`，`normalizeQuestionType()` 认不出的值按未标注处理，不按题干规则临时推断。
 
 手动录入入口不读取云端配置、不发起任何网络请求、不发送图片。连通性测试也只发一条极短文本请求，可在配置后先验证 401/404/网络等问题，再开始拍照录入。
 
@@ -236,7 +237,7 @@ Android 15+ 强制 edge-to-edge，内容默认画到状态栏下面。根布局�
 
 ### 已验证的视觉模型
 
-用 12 张真实练习册照片（语文拼音、数学口算、英语阅读、全听力页、整页抄写页，含横置与倒置各一张）× 两种口径 = 24 个用例，按当时的图片参数（长边 1400px、质量 0.7）和第八版提示词跑离线评测，结果如下；当前参数已改为 1600px / 0.8、提示词为第十版，这份数据只作模型能力基线，不能直接当作新参数下的结果。「真失败」指既没有返回题目也没有返回跳过说明的用例；学科命中按页面实际学科核对；跳过命中看全听力页与整页抄写页是否被正确排除。
+用 12 张真实练习册照片（语文拼音、数学口算、英语阅读、全听力页、整页抄写页，含横置与倒置各一张）× 两种口径 = 24 个用例，按当时的图片参数（长边 1400px、质量 0.7）和第八版提示词跑离线评测，结果如下；当前参数已改为 1600px / 0.8、提示词为第十一版（题界口径沿用第十版并新增逐题题型标签），这份数据只作模型能力基线，不能直接当作新参数下的结果。「真失败」指既没有返回题目也没有返回跳过说明的用例；学科命中按页面实际学科核对；跳过命中看全听力页与整页抄写页是否被正确排除。
 
 | 模型 | 真失败 | 输出截断 | 学科命中 | 跳过命中 | 平均耗时 | 24 次总费用 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -325,7 +326,7 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 - Android 15+ / `targetSdk 36` 强制 edge-to-edge，`android:statusBarColor` 与 `setDecorFitsSystemWindows(true)` 都不再让系统替 App 预留状态栏空间；状态栏区域背景由根容器绘制，图标颜色由 `StatusBar barStyle` 设置。安全区失效时表现为品牌头被状态栏图标压住，回归约束见 `__tests__/safeAreaLayout.test.ts`。
 - 返回键依赖 RN 的 `BackHandler`：`AndroidManifest.xml` 未启用 `android:enableOnBackInvokedCallback`，系统返回因此走 `onBackPressed` → `hardwareBackPress` 事件；若后续 targetSdk 升级后系统强制 predictive back，需另行适配 `OnBackInvokedCallback`，否则返回键可能重新变回直接退出。真机手势返回与首页二次退出的观感仍待复核。
 - `react-native-quick-crypto` 的 base64 依赖由 `src/platform/base64.ts` 纯 JS 实现替代（Metro 与 Jest 同步重定向），加密仍走 Nitro 原生模块；大附件 base64 转换会比 C++ 实现慢。
-- 数据库当前是 schema 6。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列；schema 5 给 `student` 增加 `avatar_emoji` / `avatar_color` / `photo_sha256`、给 `subject` 增加 `icon_emoji` / `icon_color`；schema 6 给 `problem` 增加 `error_cause_category`、给 `review_attempt` 增加 `recall_grade`、给 `problem_attachment` 增加 `role`（`original` / `handwriting-removed`），并新建 `index_problem_error_cause`。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，依赖新列的索引在迁移之后才创建；升级安装不需要导数据，仅从 schema 3 及更早版本升级时把旧题一次性归入默认学生。同步协议要求两端 `schemaVersion` 与 `protocolVersion` 一致（当前协议 v2），schema 5 与 schema 6 的设备混用会被拒绝同步，请把两端都升级。schema 1～5 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前由 `normalizeLegacyBackupRecords()` 补齐缺失列（schema 6 的三列补 `null`，分别按「未归类 / 二档作答 / 原图」解释）。
+- 数据库当前是 schema 7。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列；schema 5 给 `student` 增加 `avatar_emoji` / `avatar_color` / `photo_sha256`、给 `subject` 增加 `icon_emoji` / `icon_color`；schema 6 给 `problem` 增加 `error_cause_category`、给 `review_attempt` 增加 `recall_grade`、给 `problem_attachment` 增加 `role`（`original` / `handwriting-removed`），并新建 `index_problem_error_cause`；schema 7 给 `problem` 增加可空的 `question_type`（云端录入时打的题型标签），并新建 `index_problem_question_type`。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后 `ALTER TABLE` 加列，依赖新列的索引在迁移之后才创建；升级安装不需要导数据，仅从 schema 3 及更早版本升级时把旧题一次性归入默认学生。同步协议要求两端 `schemaVersion` 与 `protocolVersion` 一致（当前协议 v2），schema 7 与更早版本的设备混用会被拒绝同步，请把两端都升级。schema 1～6 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前由 `normalizeLegacyBackupRecords()` 补齐缺失列（schema 6 的三列补 `null`，分别按「未归类 / 二档作答 / 原图」解释；schema 7 的 `question_type` 补 `null`，按「未标注题型」解释）。
 
 - 云端题界与自动拆分的等分题界都是估算值，不是版面还原；倾斜拍摄时偏差更明显，需在校对页用「重画题界」拖一次，或按 0.01 步长微调。整页格子的真实位置仍需真机实拍校准。
 - AI 流式对话依赖 RN 的 `XMLHttpRequest` 增量事件。若服务既不返回 SSE 也不返回 OpenAI 兼容 JSON，会报「云端返回内容为空」；停止生成时已生成的部分会作为一条助手消息写入历史。

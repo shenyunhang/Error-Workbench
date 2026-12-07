@@ -12,6 +12,7 @@ import { buildPermissionGuidance } from '../../platform/permissions';
 import { buildCloudRequestOptions } from '../artificial_intelligence/cloudConfiguration';
 import { cloudClient } from '../artificial_intelligence/cloudClient';
 import { PROMPT_VERSION } from '../artificial_intelligence/prompts';
+import type { QuestionType } from '../artificial_intelligence/questionType';
 import {
   CloudRequestError,
   type CloudRequestOptions,
@@ -90,6 +91,8 @@ export interface EditableProblemCandidate {
   isManuallyAdded: boolean;
   /** 云端判断是否答错；无法判断时为 null。 */
   isIncorrect: boolean | null;
+  /** 云端录入时打的题型标签；手动补框与旧数据为 null。 */
+  questionType: QuestionType | null;
   /** 题界来自自动拆分估算，校对页会提示重框。 */
   boundingBoxIsEstimated: boolean;
   /** 大题只作分组容器，不进入复习排程。 */
@@ -217,6 +220,7 @@ function createEditableCandidate(
     isSelected: result.stemText.trim().length > 0,
     isManuallyAdded: false,
     isIncorrect: result.isIncorrect,
+    questionType: result.questionType,
     boundingBoxIsEstimated: result.boundingBoxIsEstimated,
     isGroup: false,
     parentLocalIdentifier: null,
@@ -261,6 +265,7 @@ export function createManualCandidate(
     isSelected: true,
     isManuallyAdded: true,
     isIncorrect: null,
+    questionType: null,
     boundingBoxIsEstimated: false,
     isGroup: false,
     parentLocalIdentifier: null,
@@ -624,6 +629,7 @@ function insertSelectedProblem(
     promptVersion: batch.promptVersion,
     parentProblemIdentifier,
     isGroup: candidate.isGroup,
+    questionType: candidate.questionType,
     subjectId: batch.subjectId,
     studentId: batch.studentId,
     attachment: {

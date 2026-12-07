@@ -22,6 +22,7 @@ import type {
   GeneratedVariationResult,
   ProviderConfiguration,
 } from '../../feature/artificial_intelligence/types';
+import type { QuestionType } from '../../feature/artificial_intelligence/questionType';
 import {
   UNCLASSIFIED_STUDENT_LABEL,
   UNCLASSIFIED_SUBJECT_LABEL,
@@ -138,6 +139,8 @@ export interface NewProblemInput {
   studentId?: string | null;
   /** 显式错因分类；省略时按 errorCause 文本自动归类，文本为空则保持未归类。 */
   errorCauseCategory?: ErrorCauseCategory | null;
+  /** 云端录入时打的题型标签；手动录入与旧题为 null。 */
+  questionType?: QuestionType | null;
   attachment?: ProblemAttachmentInput;
 }
 
@@ -160,6 +163,8 @@ export interface ProblemRecord extends DatabaseRow {
   subject_name?: string | null;
   student_name?: string | null;
   error_cause_category?: string | null;
+  /** 云端录入时打的题型标签；null 表示未标注。 */
+  question_type?: string | null;
   /** 首张原图的相对路径与题界，列表缩略图与复习卡片用；没有附件时为 null。 */
   attachment_path?: string | null;
   attachment_bounding_box?: string | null;
@@ -236,9 +241,9 @@ export function insertProblem(input: NewProblemInput): string {
       statement: `INSERT INTO ${TABLE_NAMES.problem}
         (id, stem_text, stem_latex, answer, analysis, source, difficulty,
          mastery_level, knowledge_point_ids, parent_problem_id, is_group,
-         subject_id, student_id, error_cause_category,
+         subject_id, student_id, error_cause_category, question_type,
          updated_at, modified_by_device_id, version, deleted_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
       parameters: [
         problemIdentifier,
         input.stemText,
@@ -255,6 +260,7 @@ export function insertProblem(input: NewProblemInput): string {
         input.errorCauseCategory === undefined
           ? classifyErrorCause(input.errorCause)
           : input.errorCauseCategory,
+        input.questionType ?? null,
         ...commonParameters,
       ],
     },
@@ -504,6 +510,7 @@ export function searchProblems(
     `SELECT p.id, p.stem_text, p.answer, p.analysis, p.mastery_level,
             p.difficulty, p.knowledge_point_ids, p.parent_problem_id,
             p.is_group, p.subject_id, p.student_id, p.error_cause_category,
+            p.question_type,
             s.name AS subject_name, st.name AS student_name,
             p.updated_at, r.due_at, ${FIRST_ATTACHMENT_COLUMNS}
      FROM ${TABLE_NAMES.problem} p

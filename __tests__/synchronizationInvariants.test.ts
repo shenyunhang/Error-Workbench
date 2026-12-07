@@ -151,9 +151,9 @@ describe('同步实体定义', () => {
   });
 });
 
-describe('schema 6 列迁移', () => {
-  test('版本号为 6，v3/v4/v5/v6 新列都有对应的 ALTER 语句', () => {
-    expect(SCHEMA_VERSION).toBe(6);
+describe('schema 7 列迁移', () => {
+  test('版本号为 7，v3/v4/v5/v6/v7 新列都有对应的 ALTER 语句', () => {
+    expect(SCHEMA_VERSION).toBe(7);
     expect(COLUMN_MIGRATIONS.map(migration => migration.columnName)).toEqual([
       'parent_problem_id',
       'is_group',
@@ -167,6 +167,7 @@ describe('schema 6 列迁移', () => {
       'error_cause_category',
       'recall_grade',
       'role',
+      'question_type',
     ]);
     for (const migration of COLUMN_MIGRATIONS) {
       const expectedType =
@@ -182,17 +183,18 @@ describe('schema 6 列迁移', () => {
     }
   });
 
-  test('schema 6 新列可为空，旧库升级后不需要回填同步日志', () => {
+  test('schema 7 新列可为空，旧库升级后不需要回填同步日志', () => {
     const schemaSql = CREATE_TABLE_STATEMENTS.join('\n');
     expect(schemaSql).toContain('error_cause_category TEXT,');
+    expect(schemaSql).toContain('question_type TEXT,');
     expect(schemaSql).toContain('recall_grade INTEGER,');
     expect(
       COLUMN_MIGRATIONS.filter(migration =>
-        ['error_cause_category', 'recall_grade', 'role'].includes(
+        ['error_cause_category', 'recall_grade', 'role', 'question_type'].includes(
           migration.columnName,
         ),
       ).map(migration => migration.tableName),
-    ).toEqual(['problem', 'review_attempt', 'problem_attachment']);
+    ).toEqual(['problem', 'review_attempt', 'problem_attachment', 'problem']);
   });
 
   test('schema 5 的档案外观列在新建表与旧库迁移里都存在', () => {
