@@ -85,15 +85,16 @@ describe('识别结果接入', () => {
   const pipelineSource = readSource('src/feature/capture/capturePipeline.ts');
   const reviewSource = readSource('src/app/screens/CaptureReviewScreen.tsx');
 
-  test('拆分之后立刻标记，且复用已有的估算标记', () => {
+  test('拆分之后先补全题界再标记，且复用已有的估算标记', () => {
     expect(pipelineSource).toContain('markSuspiciousBoundingBoxes(');
     expect(pipelineSource).toContain('splitCombinedResults(multiple.problems, scope)');
-    expect(pipelineSource).toContain('boundingBoxIsEstimated: true');
+    expect(pipelineSource).toContain('expandDenseBoundingBoxes(');
+    expect(pipelineSource).toContain('boundingBoxIsEstimated:');
     expect(pipelineSource).toContain('findSuspiciousBoundingBoxIndexes');
   });
 
-  test('校对页提示覆盖估算、跨行重叠与制式无法识别而丢框', () => {
-    expect(reviewSource).toContain('自动拆分估算、云端给的框跨行重叠，或坐标制式无法识别而丢框');
+  test('校对页提示覆盖估算、跨行重叠、丢框与漏题干', () => {
+    expect(reviewSource).toContain('自动拆分估算、云端给的框跨行重叠、坐标制式无法识别而丢框，或密集格子里只框到答题格没框到题干');
     expect(reviewSource).toContain('点「重画题界」');
   });
 });

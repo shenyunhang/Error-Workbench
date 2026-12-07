@@ -414,7 +414,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **第八版提示词**：`PROMPT_VERSION = '8'`，按离线评测的两处实测问题收紧。其一是拆分粒度：第 4 条原文「按每个格子 / 每个空拆」有歧义，`bytedance-seed/seed-2.0-mini` 把「看词语，写拼音」的 24 个词语按音节格拆成 48 道题（样本 55），61 号样本同样从 15 道膨胀到 39 道；改为「按每个待答项目拆」并补「词语下面并排的两个音节格属于同一道题，不要再按单字或单个音节拆开，「爸爸」「秋天」各算一道题」后，两个模型在 55 / 61 上都回到 24 / 15 的正确数量。其二是解析字段污染：第 10 条原来只说「各写一句话，不要长篇推导」，模型仍把「不对，我再看看」这类自我推敲写进 `analysis` 并带裸换行，整份 JSON 因控制字符与漏写引号而解析失败（样本 64）；现在明确禁止写推敲过程、禁止在字段里换行。解析层未加脏 JSON 修复：12 张样本 × 5 个模型的评测里共 9 例非法 JSON，其中 8 例是推理耗尽截断、1 例同时缺引号，字符串控制字符转义一例也救不回来，收益不足以换取那段启发式代码。
 
-**第九版提示词**：`PROMPT_VERSION = '9'`，收紧题界。第 6 条原文「框的上下边缘要覆盖该题目整行文字」与第 4 条「按每个待答项目拆」相冲突，密集田字格上容易按行给框；实测 `bytedance-seed/seed-2.0-mini` 在一张语文词语过关测上给的橙框偏高且跨行，右上框同时框住「江南」「天气」两道题。现在要求上下边缘贴住该项目的格子外沿、不框到上下相邻行或左右相邻列，并给出「四列四行逐格给框」的例子。图片参数同时从长边 1400px / 0.7 提到 1600px / 0.8，保住格子边框。
+**第九版提示词**：`PROMPT_VERSION = '9'`，收紧题界。第 6 条原文「框的上下边缘要覆盖该题目整行文字」与第 4 条「按每个待答项目拆」相冲突，密集田字格上容易按行给框；实测 `bytedance-seed/seed-2.0-mini` 在一张语文词语过关测上给的橙框偏高且跨行，右上框同时框住「江南」「天气」两道题。现在要求上下边缘贴住该项目的格子外沿、不框到上下相邻行或左右相邻列，并给出「四列四行逐格给框」的例子。图片参数同时从长边 1400px / 0.7 提到 1600px / 0.8，保住格子边框。这一版把框收紧成「只框待答格子」，真机与真值框评测随后发现题干被排除，由第十版改回整题口径。
 
 **规则兜底**：`artificial_intelligence/recognitionFilters.ts` 是不 import 原生模块的纯逻辑层。`classifyExcludedProblem()` 按大题标题与题干做正则判定，`LISTENING_SECTION_PATTERN` 覆盖「听录音 / 听音 / 听一听 / 听力 / 听对话 / 听短文 / 听句子 / 听后」与英文 `listen(ing)`，`COPYING_PATTERN` 覆盖「抄写 / 抄一抄 / 照抄 / 描红 / 描一描 / 临写 / 临摹」与 `copy`；两者都刻意不匹配「听写」「组词」「看拼音写词语」。`excludeListeningAndCopyingProblems()` 先把模型自报的 `skippedSections` 用 `parseSkippedSections()` 归一（理由只保留 `listening` / `copying`，非法条目丢弃），再按规则剔掉漏判的题目，最后用 `mergeSkippedSections()` 合并同标题同理由的条目累加 `itemCount`。`describeSkippedSections()` 生成校对页的中文说明。
 
@@ -444,7 +444,11 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **题界精度后处理**：`capture/boundingBoxValidation.ts` 是不含原生依赖的纯逻辑层，`MAXIMUM_REASONABLE_BOX_AREA = 0.06`、`MAXIMUM_BOX_OVERLAP_RATIO = 0.25`。`findSuspiciousBoundingBoxIndexes()` 标出面积超过整页 6% 或与另一框重叠超过较小框 25% 的框；`capturePipeline.ts` 的 `markSuspiciousBoundingBoxes()` 在 `splitCombinedResults()` 之后把它们置为 `boundingBoxIsEstimated`，与自动拆分的估算框共用同一标记。只标记、不改坐标、不丢弃题目，校对页提示「重画题界」在照片上拖一次即可修正，避免用启发式去猜正确框。`cloudClient.ts` 在「云端给了值但归一化后为 null」时也置同一标记，让校对页说明丢框原因而不是静默少一个框；用户清除、微调、重置整页或重画题界之后标记一并清掉，拖拽坐标先夹回照片容器，避免越界值在下游被 clamp 成整页框。`__tests__/boundingBoxValidation.test.ts` 锁住阈值、null 框、接入点与这些出站清理。
 
-**离线题界评测**：`scripts/evaluate_bounding_boxes.py` 从 `prompts.ts` 读 `PROMPT_VERSION` 与两段提示词、从 `capturePipeline.ts` 读图片参数，复刻 `normalizeCloudBoundingBox()` 与上述可疑框判定，请求体与 `cloudClient.ts` 对齐；把 `samples/` 里的原始照片按同一参数缩放后逐个模型请求，输出题目数、可疑框数、面积中位数与最大值、耗时与 token 用量到 `bounding-box-report.json`。样本与报告由 `.gitignore` 排除，`OPENROUTER_API_KEY` 只从环境变量读。第八版提示词那轮离线评测未覆盖题界精度，`seed2mini` 的跨行框正是由真机截图发现的，因此这一轮补上可比对的口径。实测结果见 README「题界精度实测」：整页口径下 `qwen4-35b-a3b` 与 `kimi-k3.1-pro` 在三张样本上都给足题数且没有可疑框，`seed-2.0-mini` 的框面积与高度约为前两者两倍，在密集格样本有 6 个可疑框、在倒置样本少给 3 题并有 4 个可疑框；只收错题口径下 `qwen4-35b-a3b` 仍偏保守。可疑框是面积/重叠的启发式阈值，样本没有人工标注真值框，不给 IoU 或像素精度。
+**第十版提示词**：`PROMPT_VERSION = '10'`，把题界口径从「只框待答格子」改回「题干与待答格子一起包进同一个框」。第 6 条对两种版式分别举例：四列四行的「看拼音，写词语」上方一行拼音是题干、下方田字格是答题区；「看词语，写拼音」上方拼音格是答题区、下方词语是题干；并明确「只框答题格而把题干留在外面同样算错」。`structure_multiple_problems` 的逐格给框、不跨行不跨列、归一化小数坐标等约束保留。样本 51 的 25 题真值框上，`qwen4-35b-a3b` 的题干覆盖率从第九版的 0 提到 0.7738、平均 IoU 从 0.5095 提到 0.8006。已入库结果靠 `prompt_version` 区分口径。
+
+**题界题干补全**：第九版提示词要求「只框住待答格子」，模型严格执行后，样本 51 的 25 个框一个都没框到题干，真机截图里上半 9 框含词语、下半 16 框不含拼音，同页出现两种口径。`prompts.ts` 第十版把口径改成「题干与待答格子一起框」，并对两种版式分别举例；`capture/boundingBoxExpansion.ts` 是不含原生依赖的纯逻辑兜底：`describeStemSide()` 按 `sectionTitle` 判断题干在答题格上方（`看拼音`）还是下方（`写拼音`），`capturePipeline.ts` 按这个方向分组调用 `expandDenseBoundingBoxes()`。判定为规则密集网格需要至少 6 个框、中位框高不超过 0.12、且有一半以上的框能找到同列上下邻居；框高小于同列行距 72% 才认为漏了题干，扩展量取「行距 × 72% − 当前框高」，每侧最多吃相邻间隙的 45%，另一侧只补 15% 容差，扩后按 `MAXIMUM_REASONABLE_BOX_AREA` 与 `MAXIMUM_BOX_OVERLAP_RATIO` 校验，不过就回退到原框并加入 `unfixableIndexes`，由 `markSuspiciousBoundingBoxes()` 标成需要复核。间隙一律从原框计算，避免先扩的框吃掉后扩框的空间；回退只会缩小框，不会新增重叠。`__tests__/boundingBoxExpansion.test.ts` 锁住网格判定、方向、不跨行与 null 框。
+
+**离线题界评测**：`scripts/evaluate_bounding_boxes.py` 从 `prompts.ts` 读 `PROMPT_VERSION` 与两段提示词、从 `capturePipeline.ts` 读图片参数，复刻 `normalizeCloudBoundingBox()`、可疑框判定与 `boundingBoxExpansion.ts` 的分组扩框，请求体与 `cloudClient.ts` 对齐；把 `samples/` 里的原始照片按同一参数缩放后逐个模型请求，输出题目数、可疑框数、面积中位数与最大值、耗时与 token 用量到 `bounding-box-report.json`。样本与报告由 `.gitignore` 排除，`OPENROUTER_API_KEY` 只从环境变量读。第八版提示词那轮离线评测未覆盖题界精度，`seed2mini` 的跨行框正是由真机截图发现的，因此这一轮补上可比对的口径。实测结果见 README「题界精度实测」：整页口径下 `qwen4-35b-a3b` 与 `kimi-k3.1-pro` 在三张样本上都给足题数且没有可疑框，`seed-2.0-mini` 的框面积与高度约为前两者两倍，在密集格样本有 6 个可疑框、在倒置样本少给 3 题并有 4 个可疑框；只收错题口径下 `qwen4-35b-a3b` 仍偏保守。可疑框是面积/重叠的启发式阈值，那一轮样本没有人工标注真值框，不给 IoU 或像素精度；真机截图随后证实 0 可疑框并不代表框准。`scripts/bounding_box_ground_truth.json` 给样本 51 标了 25 个整题真值框与 25 个题干区域，`--ground-truth` 额外输出贪心最大 IoU 匹配后的平均 IoU、真值框覆盖率、题干覆盖率，以及按 App 扩框复刻后的同组指标。第十版实测见 README「题界真值框评测」：第九版 qwen 的题干覆盖率是 0、IoU 0.5095，安全扩框后分别到 0.3327 与 0.6826；第十版 qwen 与 `kimi-k3.1-pro` 的题干覆盖率约 0.77、IoU 约 0.77～0.80，`seed-2.0-mini` 有 6 个可疑框、只有 24 框能匹配真值。第十版三个模型的框已占满行距，扩框不再触发。真值只覆盖一页正向拍摄的样本，未覆盖倒置、横置、透视拍摄。
 
 **人工重框**：校对页每道候选仍有「重画题界」「清除题界」。点「重画题界」进入 `BoundingBoxDrawMode = { kind: 'redraw', targetIdentifier }`，下一次在照片上拖拽替换该题的 `boundingBox` 并清掉「估算」标记，题干、答案、解析全部保留；不需要删除候选再重新填写。倾斜或翻拍照片里视觉模型定位本身不精确，这一步是必需的兜底，不承诺自动题界等于版面还原。
 
@@ -526,7 +530,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **schema 6（当前 `SCHEMA_VERSION = 6`）**：`problem.error_cause_category TEXT`、`review_attempt.recall_grade INTEGER`、`problem_attachment.role TEXT` 三列都可为 `null`，旧数据分别按「未归类 / 二档作答（`is_correct` 1 → 会了、0 → 不会）/ 原图」解释；`POST_MIGRATION_STATEMENTS` 追加 `index_problem_error_cause`。三列都进入 `entityDefinitions.ts` 的 `fieldColumns`，`normalizeLegacyBackupRecords()` 对 schema < 6 的记录补 `null`。
 
-**结构化错因**：`src/feature/error_cause/errorCauseCategory.ts` 定义七类（概念不清、计算失误、审题偏差、方法不当、粗心大意、记忆遗漏、其他），`classifyErrorCause()` 按关键词从错因文本归类；`insertProblem()` 未显式给分类时自动归类，云端诊断写回错因时同步更新分类，详情页 `ErrorCausePicker` 可改。提示词版本 `PROMPT_VERSION = '6'`。首页统计用 `countProblemsByErrorCause()` 画错因分布，错题库可按错因筛选与批量改错因。
+**结构化错因**：`src/feature/error_cause/errorCauseCategory.ts` 定义七类（概念不清、计算失误、审题偏差、方法不当、粗心大意、记忆遗漏、其他），`classifyErrorCause()` 按关键词从错因文本归类；`insertProblem()` 未显式给分类时自动归类，云端诊断写回错因时同步更新分类，详情页 `ErrorCausePicker` 可改。错因分类功能在 `PROMPT_VERSION = '6'` 时引入。首页统计用 `countProblemsByErrorCause()` 画错因分布，错题库可按错因筛选与批量改错因。
 
 **复习三档**：`reviewScheduler.ts` 的 `scheduleNextReviewByGrade()`：「不会」回第一档、连续答对清零、掌握度 −1；「模糊」停在当前档、掌握度不变；「会了」进下一档、掌握度 +1；间隔表仍是 1/2/4/7/15/30 天。`previewIntervalDays()` 让按钮直接显示下次间隔。复习卡先给题图与题干，「看答案」后再翻出答案与解析，一轮结束显示各档计数的完成小结。`is_correct` 继续写入（会了 = 1，其余 = 0），统计口径不变。
 
@@ -573,7 +577,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 举一反三变式题 | 云端生成 + 作答记录 | 生成结果可关联原题 | 已实现 |
 | P1 | 统计 Dashboard | 知识点/难度/时间维度正确率 + 云端薄弱点总结 | 数据与 `review_attempt` 聚合结果一致 | 已实现 |
 | P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 | 已实现 |
-| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、过大/重叠框标记复核、重画题界、显式「＋ 添加题界」模式与框角 ✕ 删除 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算；非编辑态在照片上滑动只滚动页面、不新增框 | 已实现；真机多题试卷校准与候选模型离线比对仍待实拍验证 |
+| P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、按原图比例显示、坐标制式容错、过大/重叠框标记复核、密集格子题干补全、第十版整题提示词、重画题界、显式「＋ 添加题界」模式与框角 ✕ 删除 | 图片与题界共用同一容器，云端百分比/千分格/像素坐标都能换算；非编辑态在照片上滑动只滚动页面、不新增框；样本 51 的 25 题真值框上题干覆盖率约 0.77 | 已实现；倒置、横置、透视拍摄的真值框评测未覆盖 |
 | P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、失败不再二次请求 | 取消后立即返回，超时不翻倍等待 | 已实现 |
 | Android 首期 | 学科与学生档案划分 | schema 4（`student` 表、`problem.subject_id` / `student_id`）、默认档案与升级回填、同步实体与旧备份兼容 | 旧题归入默认学生，两端同步后档案与归属一致，旧 `.ewbbackup` 可导入 | 已实现 |
 | Android 首期 | 学科与学生侧滑抽屉 | 三个主 tab 只读顶栏（圆形菜单按钮 + 当前学生 / 学科 / 同步状态）、遮罩 + 固定深色面板、含「全部 / 未分类」的切换列表与「＋ 新增学生 / ＋ 新增科目」入口、底部同步状态、字段优先的头像与图标 | 点一行即切换当前学生 / 学科，特殊值行同样高亮；主 tab 不再有可点选的维度 chip；不加运行时权限 | 已实现；真机待复核 |

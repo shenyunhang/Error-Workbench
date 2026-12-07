@@ -3,19 +3,25 @@
 
 与 App 保持一致：系统提示词与用户提示词从 prompts.ts 读取，图片按
 IMAGE_PICKER_OPTIONS 的参数缩放，坐标换算复刻 boundingBoxNormalization.ts，
-可疑框判定复刻 boundingBoxValidation.ts，请求体与 cloudClient.ts 一致。
+可疑框判定复刻 boundingBoxValidation.ts，分组扩框复刻 boundingBoxExpansion.ts，
+请求体与 cloudClient.ts 一致。
 
 用法：
     OPENROUTER_API_KEY=... python3 scripts/evaluate_bounding_boxes.py \
         --samples samples --models bytedance-seed/seed-2.0-mini,qwen/qwen4-35b-a3b
+    OPENROUTER_API_KEY=... python3 scripts/evaluate_bounding_boxes.py \
+        --samples samples --ground-truth scripts/bounding_box_ground_truth.json
 
-样本目录里放原始照片（jpg/png），不要放带 UI 或橙框的截图。
+传 --ground-truth 且样本名命中标注时，额外输出平均 IoU、真值框覆盖率、
+题干覆盖率，以及扩框后同一组指标。样本目录里放原始照片（jpg/png），
+不要放带 UI 或橙框的截图。
 API Key 只从环境变量读取，不写进仓库、不出现在报告里。
 """
 import argparse
 import base64
 import io
 import json
+import math
 import os
 import re
 import statistics
@@ -175,6 +181,232 @@ def describe_boxes(boxes):
     }
 
 
+# 以下常量与复刻实现对齐 src/feature/capture/boundingBoxExpansion.ts。
+DENSE_BOX_HEIGHT_RATIO = 0.72
+DENSE_BOX_GAP_EXPANSION_RATIO = 0.45
+MINIMUM_DENSE_GRID_BOX_COUNT = 6
+MINIMUM_COLUMN_PAIR_RATIO = 0.5
+MAXIMUM_DENSE_GRID_MEDIAN_HEIGHT = 0.12
+OPPOSITE_SIDE_EXPANSION_RATIO = 0.15
+MINIMUM_EXPANSION = 0.002
+
+
+def box_iou(first, second):
+    intersection = overlap_area(first, second)
+    union = (
+        first['width'] * first['height']
+        + second['width'] * second['height']
+        - intersection
+    )
+    return intersection / union if union > 0 else 0.0
+
+
+def coverage_ratio(inner, outer):
+    """inner 被 outer 覆盖的面积比例。"""
+    area = inner['width'] * inner['height']
+    return overlap_area(inner, outer) / area if area > 0 else 0.0
+
+
+def greedy_match(predictions, truths):
+    pairs = []
+    for predicted_index, predicted in enumerate(predictions):
+        if predicted is None:
+            continue
+        for truth_index, truth in enumerate(truths):
+            iou = box_iou(predicted, truth)
+            if iou > 0:
+                pairs.append((iou, predicted_index, truth_index))
+    pairs.sort(reverse=True)
+    used_predictions, used_truths, matched = set(), set(), []
+    for iou, predicted_index, truth_index in pairs:
+        if predicted_index in used_predictions or truth_index in used_truths:
+            continue
+        used_predictions.add(predicted_index)
+        used_truths.add(truth_index)
+        matched.append((predicted_index, truth_index, iou))
+    return matched
+
+
+def describe_alignment(predictions, ground_truth):
+    """按贪心最大 IoU 匹配后给 IoU、真值框 recall 与题干覆盖率。"""
+    truths = [entry['box'] for entry in ground_truth]
+    stems = [entry['stem'] for entry in ground_truth]
+    matched = greedy_match(predictions, truths)
+    if not matched:
+        return {
+            'matchedBoxCount': 0,
+            'meanIoU': None,
+            'meanBoxRecall': None,
+            'meanStemCoverage': None,
+        }
+    return {
+        'matchedBoxCount': len(matched),
+        'meanIoU': round(statistics.mean(item[2] for item in matched), 4),
+        'meanBoxRecall': round(
+            statistics.mean(
+                coverage_ratio(truths[truth_index], predictions[predicted_index])
+                for predicted_index, truth_index, _ in matched
+            ),
+            4,
+        ),
+        'meanStemCoverage': round(
+            statistics.mean(
+                coverage_ratio(stems[truth_index], predictions[predicted_index])
+                for predicted_index, truth_index, _ in matched
+            ),
+            4,
+        ),
+    }
+
+
+def horizontal_overlap_ratio(first, second):
+    overlap = max(
+        0.0,
+        min(first['x'] + first['width'], second['x'] + second['width'])
+        - max(first['x'], second['x']),
+    )
+    narrower = min(first['width'], second['width'])
+    return overlap / narrower if narrower > 0 else 0.0
+
+
+def row_pitch(index, boxes):
+    box = boxes[index]
+    if box is None:
+        return None
+    distances = []
+    for other_index, other in enumerate(boxes):
+        if (
+            other is None
+            or other_index == index
+            or horizontal_overlap_ratio(box, other) <= 0.5
+        ):
+            continue
+        separated = (
+            other['y'] + other['height'] <= box['y']
+            or other['y'] >= box['y'] + box['height']
+        )
+        if separated:
+            distances.append(
+                abs(
+                    (box['y'] + box['height'] / 2)
+                    - (other['y'] + other['height'] / 2)
+                )
+            )
+    return min(distances) if distances else None
+
+
+def vertical_gaps(index, boxes):
+    box = boxes[index]
+    if box is None:
+        return 0.0, 0.0
+    nearest_above, nearest_below = float('inf'), float('inf')
+    for other_index, other in enumerate(boxes):
+        if (
+            other is None
+            or other_index == index
+            or horizontal_overlap_ratio(box, other) <= 0.5
+        ):
+            continue
+        if other['y'] + other['height'] <= box['y']:
+            nearest_above = min(nearest_above, box['y'] - (other['y'] + other['height']))
+        if other['y'] >= box['y'] + box['height']:
+            nearest_below = min(nearest_below, other['y'] - (box['y'] + box['height']))
+    above = nearest_above if math.isfinite(nearest_above) else box['height'] / 2
+    below = nearest_below if math.isfinite(nearest_below) else box['height'] / 2
+    return (
+        max(0.0, min(above, box['y'])),
+        max(0.0, min(below, 1 - box['y'] - box['height'])),
+    )
+
+
+def stem_side(section_title):
+    if '看拼音' in section_title:
+        return 'above'
+    if '写拼音' in section_title:
+        return 'below'
+    return 'both'
+
+
+def expand_dense_boxes(boxes, stem_sides):
+    """复刻 App 按大题分组的安全扩框，用于评测「云端原框」与「落地框」的差别。"""
+    result = list(boxes)
+    for side in sorted(set(stem_sides)):
+        indexes = [index for index, value in enumerate(stem_sides) if value == side]
+        expanded = expand_dense_group([boxes[index] for index in indexes], side)
+        for local_index, global_index in enumerate(indexes):
+            result[global_index] = expanded[local_index]
+    return result
+
+
+def expand_dense_group(boxes, side):
+    """单个大题内的扩框；与 capturePipeline.ts 的 describeStemSide 分组一致。"""
+    present = [box for box in boxes if box is not None]
+    if (
+        len(boxes) < MINIMUM_DENSE_GRID_BOX_COUNT
+        or not present
+        or statistics.median(box['height'] for box in present)
+        > MAXIMUM_DENSE_GRID_MEDIAN_HEIGHT
+    ):
+        return boxes
+    paired = sum(1 for index in range(len(boxes)) if row_pitch(index, boxes) is not None)
+    if paired < len(boxes) * MINIMUM_COLUMN_PAIR_RATIO:
+        return boxes
+
+    originals = [dict(box) if box is not None else None for box in boxes]
+    candidates = list(originals)
+    requested = {}
+    for index, box in enumerate(originals):
+        if box is None:
+            continue
+        pitch = row_pitch(index, originals)
+        gap_above, gap_below = vertical_gaps(index, originals)
+        if pitch is None or box['height'] >= pitch * DENSE_BOX_HEIGHT_RATIO:
+            continue
+        needed = pitch * DENSE_BOX_HEIGHT_RATIO - box['height']
+        if side == 'above':
+            above, below = needed, needed * OPPOSITE_SIDE_EXPANSION_RATIO
+        elif side == 'below':
+            above, below = needed * OPPOSITE_SIDE_EXPANSION_RATIO, needed
+        else:
+            above = below = needed / 2
+        above = min(above, gap_above * DENSE_BOX_GAP_EXPANSION_RATIO, box['y'])
+        below = min(
+            below, gap_below * DENSE_BOX_GAP_EXPANSION_RATIO,
+            1 - box['y'] - box['height'],
+        )
+        if above + below <= MINIMUM_EXPANSION:
+            continue
+        requested[index] = (above, below)
+        candidates[index] = {
+            'x': box['x'],
+            'y': max(0.0, box['y'] - above),
+            'width': box['width'],
+            'height': min(1.0, box['height'] + above + below),
+        }
+
+    for index in requested:
+        candidate = candidates[index]
+        too_large = candidate['width'] * candidate['height'] > MAXIMUM_REASONABLE_BOX_AREA
+        too_overlapping = any(
+            other is not None
+            and other_index != index
+            and min(
+                candidate['width'] * candidate['height'],
+                other['width'] * other['height'],
+            ) > 0
+            and overlap_area(candidate, other)
+            / min(
+                candidate['width'] * candidate['height'],
+                other['width'] * other['height'],
+            )
+            > MAXIMUM_BOX_OVERLAP_RATIO
+            for other_index, other in enumerate(candidates)
+        )
+        if too_large or too_overlapping:
+            candidates[index] = originals[index]
+    return candidates
+
+
 def strip_markdown_fence(text):
     trimmed = text.strip()
     if trimmed.startswith('```'):
@@ -233,6 +465,11 @@ def main():
     parser.add_argument('--base-url', default=DEFAULT_BASE_URL)
     parser.add_argument('--timeout', type=int, default=180)
     parser.add_argument('--output', default='bounding-box-report.json')
+    parser.add_argument(
+        '--ground-truth',
+        default='',
+        help='手工标注的真值框 JSON；命中样本名时额外输出 IoU、真值框 recall 与题干覆盖率',
+    )
     args = parser.parse_args()
 
     api_key = os.environ.get('OPENROUTER_API_KEY', '')
@@ -261,8 +498,14 @@ def main():
         f'{len(samples)} 张样本 × {len(models)} 个模型 × {args.scope}'
     )
 
+    ground_truth = None
+    if args.ground_truth:
+        annotation = json.loads(Path(args.ground_truth).read_text(encoding='utf-8'))
+        ground_truth = {'sample': annotation['sample'], 'boxes': annotation['boxes']}
+
     report = {
         'promptVersion': prompt_version,
+        'groundTruth': args.ground_truth or None,
         'imageParameters': {'longEdge': long_edge, 'jpegQuality': jpeg_quality},
         'scope': args.scope,
         'models': models,
@@ -278,14 +521,31 @@ def main():
                     data_url, args.timeout,
                 )
                 parsed = json.loads(answer['content'])
-                raw_boxes = [
-                    item.get('boundingBox')
+                problems = [
+                    item
                     for item in (parsed.get('problems') or [])
                     if isinstance(item, dict)
                 ]
+                raw_boxes = [item.get('boundingBox') for item in problems]
+                normalized = [normalize_box(box, width, height) for box in raw_boxes]
                 entry.update(answer)
                 entry.pop('content', None)
-                entry.update(describe_boxes([normalize_box(box, width, height) for box in raw_boxes]))
+                entry.update(describe_boxes(normalized))
+                if ground_truth and path.name == ground_truth['sample']:
+                    truths = ground_truth['boxes']
+                    sides = [
+                        stem_side(item.get('sectionTitle') or '') for item in problems
+                    ]
+                    expanded = expand_dense_boxes(normalized, sides)
+                    entry['alignment'] = describe_alignment(normalized, truths)
+                    entry['alignmentAfterExpansion'] = describe_alignment(expanded, truths)
+                    entry['expandedBoxCount'] = sum(
+                        1
+                        for before, after in zip(normalized, expanded)
+                        if before is not None
+                        and after is not None
+                        and after['height'] - before['height'] > MINIMUM_EXPANSION
+                    )
                 entry['subject'] = parsed.get('subject')
             except Exception as error:  # 单个用例失败不影响整轮比较
                 entry['error'] = str(error)

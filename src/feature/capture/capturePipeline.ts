@@ -25,6 +25,10 @@ import {
   type SkippedSection,
 } from '../artificial_intelligence/recognitionFilters';
 import type { DimensionAssignment } from '../dimensions/dimensionConstants';
+import {
+  expandDenseBoundingBoxes,
+  type StemSide,
+} from './boundingBoxExpansion';
 import { findSuspiciousBoundingBoxIndexes } from './boundingBoxValidation';
 import {
   splitCombinedResults,
@@ -143,18 +147,56 @@ const IMAGE_PICKER_OPTIONS = {
   maxHeight: 1600,
 };
 
-/** 过大或互相重叠的框标成需要复核，交给校对页提示重画，坐标本身不动。 */
+/** 题干在答题格上方（看拼音写词语）还是下方（看词语写拼音）。 */
+function describeStemSide(sectionTitle: string | null | undefined): StemSide {
+  // 云端没给 sectionTitle 时按两侧对称扩，不能让后处理把整批识别结果打回手动录入。
+  const title = sectionTitle ?? '';
+  if (title.includes('看拼音')) {
+    return 'above';
+  }
+  if (title.includes('写拼音')) {
+    return 'below';
+  }
+  return 'both';
+}
+
+/**
+ * 题界后处理顺序：先按大题把密集格子里漏掉的题干补回框里，再用面积/重叠阈值
+ * 标出跨行或过大的框。补全不了的一并标成需要复核，交给校对页提示重画。
+ */
 function markSuspiciousBoundingBoxes(
   results: readonly ProblemCandidateResult[],
 ): ProblemCandidateResult[] {
-  const suspicious = findSuspiciousBoundingBoxIndexes(
-    results.map(result => result.boundingBox),
-  );
-  return results.map((result, index) =>
-    suspicious.has(index) && !result.boundingBoxIsEstimated
-      ? { ...result, boundingBoxIsEstimated: true }
-      : result,
-  );
+  const groups = new Map<StemSide, number[]>();
+  results.forEach((result, index) => {
+    const side = describeStemSide(result.sectionTitle);
+    const indexes = groups.get(side) ?? [];
+    indexes.push(index);
+    groups.set(side, indexes);
+  });
+
+  const boxes = [...results.map(result => result.boundingBox)];
+  const unfixable = new Set<number>();
+  groups.forEach((indexes, side) => {
+    const outcome = expandDenseBoundingBoxes(
+      indexes.map(index => boxes[index]),
+      side,
+    );
+    indexes.forEach((index, localIndex) => {
+      boxes[index] = outcome.boxes[localIndex];
+      if (outcome.unfixableIndexes.has(localIndex)) {
+        unfixable.add(index);
+      }
+    });
+  });
+
+  const suspicious = findSuspiciousBoundingBoxIndexes(boxes);
+  return results.map((result, index) => ({
+    ...result,
+    boundingBox: boxes[index],
+    boundingBoxIsEstimated:
+      result.boundingBoxIsEstimated || suspicious.has(index) || unfixable.has(index),
+  }));
 }
 
 function createEditableCandidate(

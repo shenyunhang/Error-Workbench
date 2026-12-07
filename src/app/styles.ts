@@ -302,14 +302,14 @@ export const applicationStyles = StyleSheet.create({
     borderColor: '#F59E0B',
     backgroundColor: 'rgba(245, 158, 11, 0.12)',
   },
-  /** 橙框右上角的删除按钮：负左边距让整颗按钮落在框内，贴右边缘也不会被裁掉。 */
+  /** 删除按钮的中心落在橙框右上角角点，只占框内很小一角，不再盖住手写答案。 */
   boundingBoxDelete: {
     position: 'absolute',
-    width: 24,
-    height: 24,
-    marginLeft: -25,
-    marginTop: 2,
-    borderRadius: 12,
+    width: 18,
+    height: 18,
+    marginLeft: -9,
+    marginTop: -9,
+    borderRadius: 9,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#C93B3B',
@@ -318,9 +318,9 @@ export const applicationStyles = StyleSheet.create({
   },
   boundingBoxDeleteText: {
     color: '#FFFFFF',
-    fontSize: 13,
+    fontSize: 11,
     fontWeight: '700',
-    lineHeight: 16,
+    lineHeight: 14,
   },
   cropSurface: {
     width: '100%',

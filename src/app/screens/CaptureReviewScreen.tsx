@@ -629,7 +629,7 @@ export default function CaptureReviewScreen({
           ) : null}
           {candidate.boundingBoxIsEstimated ? (
             <MessageText isDarkMode={isDarkMode} tone="error">
-              题界需要复核（自动拆分估算、云端给的框跨行重叠，或坐标制式无法识别而丢框）；点「重画题界」在照片上拖一次即可修正。
+              题界需要复核（自动拆分估算、云端给的框跨行重叠、坐标制式无法识别而丢框，或密集格子里只框到答题格没框到题干）；点「重画题界」在照片上拖一次即可修正。
             </MessageText>
           ) : null}
           <View style={applicationStyles.compactButtonRow}>

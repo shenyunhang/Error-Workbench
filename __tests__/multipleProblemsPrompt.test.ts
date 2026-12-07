@@ -5,8 +5,8 @@ import {
 } from '../src/feature/artificial_intelligence/prompts';
 
 describe('整页多题识别提示词', () => {
-  it('版本号为 9（第九版收紧密集格子的逐格题界），已入库结果可据此追溯', () => {
-    expect(PROMPT_VERSION).toBe('9');
+  it('版本号为 10（第十版要求题界包含题干与答题格），已入库结果可据此追溯', () => {
+    expect(PROMPT_VERSION).toBe('10');
   });
 
   it('要求先判断学科，并把跳过的大题写进 skippedSections', () => {
@@ -66,9 +66,13 @@ describe('整页多题识别提示词', () => {
     expect(prompt).toContain('不要再按单字或单个音节拆开');
   });
 
-  it('逐格题界不与「整行文字」冲突，密集格子不跨行不跨列', () => {
+  it('题界包住题干与答题格，密集格子仍逐格给框不跨行不跨列', () => {
     const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
-    expect(prompt).toContain('上下边缘贴住该项目的格子外沿');
+    expect(prompt).toContain('题干与待答格子都要包在里面');
+    expect(prompt).toContain('上下边缘贴住该项目整题区域的外沿');
+    expect(prompt).toContain('上方的一行拼音是题干');
+    expect(prompt).toContain('下方的词语是题干');
+    expect(prompt).toContain('只框答题格而把题干留在外面同样算错');
     expect(prompt).toContain('不要框到上下相邻的行或左右相邻的列');
     expect(prompt).toContain('密集排列的田字格、方格、词语格要逐格给框');
     expect(prompt).not.toContain('框的上下边缘要覆盖该题目整行文字');

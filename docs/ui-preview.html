@@ -253,8 +253,8 @@
     position: relative; overflow: hidden; }
   .box { position: absolute; border: 2px solid var(--amber); background: rgba(245,158,11,.12);
     border-radius: 4px; }
-  /* 04 / 识别结果校对：橙框右上角的删除按钮，点一下删掉整道候选题 */
-  .box-delete { position: absolute; right: 2px; top: 2px; width: 18px; height: 18px;
+  /* 04 / 识别结果校对：删除按钮中心落在橙框右上角角点，不挡手写答案 */
+  .box-delete { position: absolute; right: -9px; top: -9px; width: 18px; height: 18px;
     border-radius: 999px; background: #C93B3B; border: 1px solid white; color: white;
     display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 700; }
   .stepper { display: flex; align-items: center; justify-content: center; gap: 8px;
