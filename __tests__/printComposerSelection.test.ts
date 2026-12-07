@@ -13,19 +13,38 @@ const documentSource = readSource('src/feature/print/printDocument.ts');
 const previewSource = readSource('docs/ui-preview.html');
 
 describe('题图大小档位', () => {
-  test('纯逻辑层给三档 mm 上限，默认小档', () => {
-    expect(documentSource).toContain("export type FigureSize = 'small' | 'medium' | 'large'");
+  test('纯逻辑层给固定档 mm 上限，默认自动档', () => {
+    expect(documentSource).toContain("export type FigureSize = 'auto' | 'small' | 'medium' | 'large'");
     expect(documentSource).toContain("small: { maxWidth: 55, maxHeight: 30 }");
-    expect(documentSource).toContain("figureSize: 'small'");
+    expect(documentSource).toContain("figureSize: 'auto'");
     expect(documentSource).toContain('export function computeFigureWidthMm(');
     expect(documentSource).not.toContain('max-width: 170mm');
   });
 
-  test('组卷页可切三档并说明当前尺寸', () => {
+  test('自动档按题干与答案字数逐题给预算，保留题界比例', () => {
+    expect(documentSource).toContain('export function countFigureSizingCharacters(');
+    expect(documentSource).toContain('export function computeAutomaticFigureLimitsMm(');
+    expect(documentSource).toContain('export function resolveFigureLimits(');
+    expect(documentSource).toContain('AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM = FIGURE_SIZE_LIMITS_MM.medium');
+    expect(documentSource).toContain('maxWidth: 40');
+    expect(documentSource).toContain('text.stemText, text.stemLatex, text.answer');
+    expect(documentSource).toContain('Math.min(limits.maxWidth, limits.maxHeight * ratio)');
+    for (const call of [
+      'resolveFigureLimits(options.figureSize, problem)',
+    ]) {
+      expect(documentSource.split(call).length - 1).toBe(2);
+    }
+  });
+
+  test('组卷页可切四档并说明自动规则', () => {
     expect(composerSource).toContain('FIGURE_SIZE_LABELS');
-    expect(composerSource).toContain('FIGURE_SIZE_LIMITS_MM');
+    expect(composerSource).toContain('AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM');
+    expect(composerSource).toContain('AUTOMATIC_FIGURE_MINIMUM_LIMITS_MM');
+    expect(composerSource).toContain('resolveFigureLimits');
     expect(composerSource).toContain('题图大小');
     expect(composerSource).toContain("updateOption('figureSize', key)");
+    expect(composerSource).toContain('按题干与答案字数逐题调整');
+    expect(composerSource).toContain('原图与空白题图都保留原始比例');
     expect(composerSource).toContain('小档让一页排下更多题');
     const block = composerSource
       .split('{options.includeImages ? (')[1]
@@ -73,6 +92,8 @@ test('静态预览同步题图档位与题目勾选', () => {
     .split('<p class="phone-label">12 / 组卷打印')[1]
     .split('<p class="phone-label">13 /')[0];
   expect(printPreview).toContain('题图大小');
+  expect(printPreview).toContain('自动');
+  expect(printPreview).toContain('文字越多图越小');
   expect(printPreview).toContain('小');
   expect(printPreview).toContain('题目清单');
   expect(printPreview).toContain('✓');

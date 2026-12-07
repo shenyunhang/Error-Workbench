@@ -9,7 +9,8 @@
  *
  * 题图按题界裁切：外层容器按「题界宽高 × 原图宽高」定比例并 overflow:hidden，
  * 内层 <img> 按 1/width、1/height 放大后用负的 left/top 平移，使题界正好落进容器。
- * 原图尺寸未知时退回整图显示，不会裁错。
+ * 原图尺寸未知时退回整图显示，不会裁错。原图与去手写空白题图都走同一条尺寸链路：
+ * 默认 auto 按题干与答案字数逐题给 mm 预算，固定档给同一组上限，始终保留原图比例。
  */
 import type { NormalizedBoundingBox } from '../artificial_intelligence/types';
 import {
@@ -19,23 +20,46 @@ import {
 
 export type PrintTemplate = 'practice' | 'notebook';
 export type AnswerSpace = 'none' | 'small' | 'large';
-export type FigureSize = 'small' | 'medium' | 'large';
+export type FigureSize = 'auto' | 'small' | 'medium' | 'large';
+export type FixedFigureSize = Exclude<FigureSize, 'auto'>;
+
+export interface FigureLimitsMm {
+  maxWidth: number;
+  maxHeight: number;
+}
 
 export const FIGURE_SIZE_LABELS: Record<FigureSize, string> = {
+  auto: '自动',
   small: '小',
   medium: '中',
   large: '大',
 };
 
-/** 题图在 A4 上的最大宽 / 最大高（mm）；两者按题界宽高比取更紧的一条。 */
-export const FIGURE_SIZE_LIMITS_MM: Record<
-  FigureSize,
-  { maxWidth: number; maxHeight: number }
-> = {
+/** 固定档的题图最大宽 / 最大高（mm）；两者按题界宽高比取更紧的一条。 */
+export const FIGURE_SIZE_LIMITS_MM: Record<FixedFigureSize, FigureLimitsMm> = {
   small: { maxWidth: 55, maxHeight: 30 },
   medium: { maxWidth: 85, maxHeight: 46 },
   large: { maxWidth: 120, maxHeight: 70 },
 };
+
+/**
+ * 自动档：按题干（含公式文本）与答案的非空白字符数逐题给题图一份尺寸预算。
+ * 文字越多图越小；上限锁在中档，避免短题干把题图放大回几乎满页宽。
+ */
+export const AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM = FIGURE_SIZE_LIMITS_MM.medium;
+export const AUTOMATIC_FIGURE_MINIMUM_LIMITS_MM: FigureLimitsMm = {
+  maxWidth: 40,
+  maxHeight: 22,
+};
+export const AUTOMATIC_FIGURE_TEXT_LENGTH_MINIMUM = 12;
+export const AUTOMATIC_FIGURE_TEXT_LENGTH_MAXIMUM = 160;
+
+/** 参与自动档字数统计的文本，只取题目与答案，不含解析、错因与页眉。 */
+export interface FigureSizingText {
+  stemText: string;
+  stemLatex: string;
+  answer: string;
+}
 
 export interface PrintOptions {
   template: PrintTemplate;
@@ -45,7 +69,7 @@ export interface PrintOptions {
   includeImages: boolean;
   includeAnswers: boolean;
   answerSpace: AnswerSpace;
-  /** 题图大小；小档让一页排下多题，不挤占作答留白。 */
+  /** 题图大小；默认 auto 按题干与答案文本逐题调整，固定档直接给 mm 上限。 */
   figureSize: FigureSize;
   /** 有去手写后的空白题图时优先使用（只对练习卷有意义，错题本保留原貌）。 */
   preferCleanImage: boolean;
@@ -82,7 +106,7 @@ export const DEFAULT_PRINT_OPTIONS: Omit<PrintOptions, 'generatedAt'> = {
   includeImages: true,
   includeAnswers: true,
   answerSpace: 'small',
-  figureSize: 'small',
+  figureSize: 'auto',
   preferCleanImage: true,
 };
 
@@ -168,9 +192,58 @@ export function computeCropStyle(image: PrintImage): {
 }
 
 export function resolveFigureSize(value: unknown): FigureSize {
-  return value === 'small' || value === 'medium' || value === 'large'
+  return value === 'auto' || value === 'small' || value === 'medium' || value === 'large'
     ? value
-    : 'small';
+    : 'auto';
+}
+
+/** 题干、公式与答案的非空白字符数，作为自动档的输入。 */
+export function countFigureSizingCharacters(text: FigureSizingText): number {
+  return [text.stemText, text.stemLatex, text.answer].reduce(
+    (total, field) => total + field.replace(/\s/g, '').length,
+    0,
+  );
+}
+
+/** 文字越多，给题图的宽高预算越小；在最小与最大预算之间线性插值。 */
+export function computeAutomaticFigureLimitsMm(
+  text: FigureSizingText,
+): FigureLimitsMm {
+  const count = countFigureSizingCharacters(text);
+  const span =
+    AUTOMATIC_FIGURE_TEXT_LENGTH_MAXIMUM - AUTOMATIC_FIGURE_TEXT_LENGTH_MINIMUM;
+  const ratio = Math.min(
+    1,
+    Math.max(0, (count - AUTOMATIC_FIGURE_TEXT_LENGTH_MINIMUM) / span),
+  );
+  const maximum = AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM;
+  const minimum = AUTOMATIC_FIGURE_MINIMUM_LIMITS_MM;
+  return {
+    maxWidth: Math.round(maximum.maxWidth + (minimum.maxWidth - maximum.maxWidth) * ratio),
+    maxHeight: Math.round(maximum.maxHeight + (minimum.maxHeight - maximum.maxHeight) * ratio),
+  };
+}
+
+export type FigureSizingInput = FigureSize | FigureLimitsMm;
+
+/**
+ * 把「档位」或「已经算好的预算」收敛成一份 mm 上限。auto 档需要逐题文本；
+ * 拿不到文本（例如只想知道上限）时退回中档，不擅自放大。
+ */
+export function resolveFigureLimits(
+  input: FigureSizingInput,
+  text?: FigureSizingText,
+): FigureLimitsMm {
+  if (typeof input === 'object' && input !== null) {
+    return input;
+  }
+  const size = resolveFigureSize(input);
+  if (size === 'auto') {
+    return text === undefined
+      ? AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM
+      : computeAutomaticFigureLimitsMm(text);
+  }
+  return FIGURE_SIZE_LIMITS_MM[size];
 }
 
 /**
@@ -180,11 +253,9 @@ export function resolveFigureSize(value: unknown): FigureSize {
  */
 export function computeFigureWidthMm(
   aspectRatio: number,
-  figureSize: FigureSize,
+  input: FigureSizingInput,
 ): number {
-  const limits =
-    FIGURE_SIZE_LIMITS_MM[resolveFigureSize(figureSize)] ??
-    FIGURE_SIZE_LIMITS_MM.small;
+  const limits = resolveFigureLimits(input);
   const ratio =
     Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
   return Math.min(limits.maxWidth, limits.maxHeight * ratio);
@@ -192,11 +263,10 @@ export function computeFigureWidthMm(
 
 export function renderImageHtml(
   image: PrintImage,
-  figureSize: FigureSize = 'small',
+  sizing: FigureSizingInput = 'auto',
 ): string {
   const source = encodeRelativePath(image.relativePath);
-  const size = resolveFigureSize(figureSize);
-  const limits = FIGURE_SIZE_LIMITS_MM[size];
+  const limits = resolveFigureLimits(sizing);
   const crop = computeCropStyle(image);
   if (crop === null) {
     return (
@@ -204,7 +274,7 @@ export function renderImageHtml(
       `style="max-width:${limits.maxWidth}mm;max-height:${limits.maxHeight}mm"></div>`
     );
   }
-  const width = computeFigureWidthMm(crop.aspectRatio, size);
+  const width = computeFigureWidthMm(crop.aspectRatio, limits);
   return (
     `<div class="figure"><div class="crop" style="width:${formatNumber(width)}mm;` +
     `aspect-ratio:${formatNumber(crop.aspectRatio)}">` +
@@ -250,7 +320,7 @@ function renderPracticeProblem(
     (problem.subjectName.length > 0
       ? `<span class="tag">${escapeHtml(problem.subjectName)}</span>`
       : '') +
-    `</div>${renderStem(problem)}${image === null ? '' : renderImageHtml(image, options.figureSize)}` +
+    `</div>${renderStem(problem)}${image === null ? '' : renderImageHtml(image, resolveFigureLimits(options.figureSize, problem))}` +
     (spaceHeight > 0
       ? `<div class="answer-space" style="height:${spaceHeight}mm"></div>`
       : '') +
@@ -303,7 +373,7 @@ function renderNotebookProblem(
       ? `<span class="tag">${escapeHtml(problem.subjectName)}</span>`
       : '') +
     `<span class="mastery">掌握度 ${renderMasteryDots(problem.masteryLevel)}</span></div>` +
-    `${renderStem(problem)}${image === null ? '' : renderImageHtml(image, options.figureSize)}` +
+    `${renderStem(problem)}${image === null ? '' : renderImageHtml(image, resolveFigureLimits(options.figureSize, problem))}` +
     `${answerBlock}${causeBlock}${knowledge}</section>`
   );
 }

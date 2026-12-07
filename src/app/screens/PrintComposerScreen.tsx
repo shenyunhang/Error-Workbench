@@ -11,11 +11,13 @@ import {
 } from '../../data/attachment_store';
 import { parseNormalizedBoundingBox } from '../../feature/capture/boundingBox';
 import {
+  AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM,
+  AUTOMATIC_FIGURE_MINIMUM_LIMITS_MM,
   DEFAULT_PRINT_OPTIONS,
   FIGURE_SIZE_LABELS,
-  FIGURE_SIZE_LIMITS_MM,
   MAXIMUM_PRINT_PROBLEM_COUNT,
   buildPrintDocument,
+  resolveFigureLimits,
   type AnswerSpace,
   type FigureSize,
   type PrintImage,
@@ -258,6 +260,15 @@ export default function PrintComposerScreen({
 
   const templateDescription =
     TEMPLATE_CHOICES.find(choice => choice.key === options.template)?.description ?? '';
+  const figureSizeDescription = useMemo(() => {
+    if (options.figureSize === 'auto') {
+      const maximum = AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM;
+      const minimum = AUTOMATIC_FIGURE_MINIMUM_LIMITS_MM;
+      return `自动档按题干与答案字数逐题调整：文字越多图越小，最大 ${maximum.maxWidth}×${maximum.maxHeight}mm、最小 ${minimum.maxWidth}×${minimum.maxHeight}mm；原图与空白题图都保留原始比例。`;
+    }
+    const limits = resolveFigureLimits(options.figureSize);
+    return `题图约 ${limits.maxWidth}mm 宽、最高 ${limits.maxHeight}mm；小档让一页排下更多题。`;
+  }, [options.figureSize]);
 
   return (
     <ScrollView
@@ -333,9 +344,7 @@ export default function PrintComposerScreen({
                 />
               ))}
             </View>
-            <MessageText isDarkMode={isDarkMode}>
-              {`题图约 ${FIGURE_SIZE_LIMITS_MM[options.figureSize].maxWidth}mm 宽、最高 ${FIGURE_SIZE_LIMITS_MM[options.figureSize].maxHeight}mm；小档让一页排下更多题。`}
-            </MessageText>
+            <MessageText isDarkMode={isDarkMode}>{figureSizeDescription}</MessageText>
           </>
         ) : null}
         <ToggleRow

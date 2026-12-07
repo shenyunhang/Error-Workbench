@@ -1,10 +1,15 @@
 import {
+  AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM,
+  AUTOMATIC_FIGURE_MINIMUM_LIMITS_MM,
   DEFAULT_PRINT_OPTIONS,
   FIGURE_SIZE_LIMITS_MM,
   MAXIMUM_PRINT_PROBLEM_COUNT,
   buildPrintDocument,
+  computeAutomaticFigureLimitsMm,
   computeCropStyle,
   computeFigureWidthMm,
+  countFigureSizingCharacters,
+  resolveFigureLimits,
   resolveFigureSize,
   renderImageHtml,
   encodeRelativePath,
@@ -86,10 +91,11 @@ describe('组卷打印 HTML', () => {
     ).toBeNull();
   });
 
-  it('题图默认小档，三档最大宽高按题界比例取更紧的一条', () => {
-    expect(DEFAULT_PRINT_OPTIONS.figureSize).toBe('small');
+  it('题图默认自动档，固定档最大宽高按题界比例取更紧的一条', () => {
+    expect(DEFAULT_PRINT_OPTIONS.figureSize).toBe('auto');
     expect(resolveFigureSize('medium')).toBe('medium');
-    expect(resolveFigureSize(undefined)).toBe('small');
+    expect(resolveFigureSize('auto')).toBe('auto');
+    expect(resolveFigureSize(undefined)).toBe('auto');
     // 正方形题界：受高度上限约束，宽度不会超过 maxHeight × ratio。
     expect(computeFigureWidthMm(1, 'small')).toBe(30);
     expect(computeFigureWidthMm(1, 'medium')).toBe(46);
@@ -111,7 +117,8 @@ describe('组卷打印 HTML', () => {
   it('生成的题图带 mm 尺寸，不再铺满 A4 页宽', () => {
     const html = buildPrintDocument([makeProblem()], makeOptions());
     expect(html).not.toContain('max-width: 170mm');
-    expect(html).toContain('width:30mm;aspect-ratio:1');
+    // 题干与答案共 9 字，短文本自动档给到中档上限，正方形题界受高度约束。
+    expect(html).toContain('width:46mm;aspect-ratio:1');
     expect(html).toContain('width:200%;height:400%');
     const large = buildPrintDocument(
       [makeProblem()],
@@ -132,6 +139,84 @@ describe('组卷打印 HTML', () => {
     expect(renderImageHtml(image, 'large')).toContain(
       'max-width:120mm;max-height:70mm',
     );
+  });
+
+  it('自动档只按题干与答案的非空白字符数统计', () => {
+    expect(
+      countFigureSizingCharacters({
+        stemText: '计算 12 + 39',
+        stemLatex: '  a+b \n',
+        answer: '51',
+      }),
+    ).toBe(12);
+    expect(
+      countFigureSizingCharacters({
+        stemText: '',
+        stemLatex: '',
+        answer: '',
+      }),
+    ).toBe(0);
+  });
+
+  it('自动档文字越多图越小，锁在中档上限与最小预算之间', () => {
+    const shortText = computeAutomaticFigureLimitsMm({
+      stemText: 'dà xiǎo',
+      stemLatex: '',
+      answer: '',
+    });
+    expect(shortText).toEqual(AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM);
+    expect(AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM).toEqual(FIGURE_SIZE_LIMITS_MM.medium);
+    const longText = computeAutomaticFigureLimitsMm({
+      stemText: '一'.repeat(200),
+      stemLatex: '',
+      answer: '',
+    });
+    expect(longText).toEqual(AUTOMATIC_FIGURE_MINIMUM_LIMITS_MM);
+    const middle = computeAutomaticFigureLimitsMm({
+      stemText: '一'.repeat(86),
+      stemLatex: '',
+      answer: '',
+    });
+    expect(middle.maxWidth).toBeLessThan(shortText.maxWidth);
+    expect(middle.maxHeight).toBeLessThan(shortText.maxHeight);
+    expect(middle.maxWidth).toBeGreaterThan(longText.maxWidth);
+    expect(middle.maxHeight).toBeGreaterThan(longText.maxHeight);
+  });
+
+  it('逐题算预算并保持题界比例，原图与空白题图一视同仁', () => {
+    const shortProblem = makeProblem({ stemText: '短', answer: '' });
+    const longProblem = makeProblem({
+      identifier: 'p2',
+      stemText: '一'.repeat(200),
+      answer: '',
+    });
+    const html = buildPrintDocument(
+      [shortProblem, longProblem],
+      makeOptions({ includeAnswers: false }),
+    );
+    expect(html).toContain('width:46mm;aspect-ratio:1');
+    expect(html).toContain('width:22mm;aspect-ratio:1');
+    // 同一比例下仍是等比缩放，百分比定位不受档位影响。
+    expect(html).toContain('width:200%;height:400%');
+    expect(resolveFigureLimits('auto')).toEqual(AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM);
+    expect(resolveFigureLimits('auto', longProblem)).toEqual(
+      AUTOMATIC_FIGURE_MINIMUM_LIMITS_MM,
+    );
+    expect(resolveFigureLimits({ maxWidth: 61, maxHeight: 33 })).toEqual({
+      maxWidth: 61,
+      maxHeight: 33,
+    });
+    const clean = {
+      relativePath: 'clean.png',
+      boundingBox: { x: 0.1, y: 0.2, width: 0.5, height: 0.25 },
+      naturalSize: { width: 1000, height: 2000 },
+    };
+    const cleanHtml = buildPrintDocument(
+      [makeProblem({ cleanImage: clean })],
+      makeOptions({ includeAnswers: false }),
+    );
+    expect(cleanHtml).toContain('src="clean.png"');
+    expect(cleanHtml).toContain('width:46mm;aspect-ratio:1');
   });
 
   it('练习卷优先用去手写题图，错题本保留原图', () => {
