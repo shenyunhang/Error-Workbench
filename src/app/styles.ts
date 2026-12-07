@@ -333,6 +333,10 @@ export const applicationStyles = StyleSheet.create({
   fieldLabelSpacing: { marginBottom: 5 },
   absoluteFill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   compactButtonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  /** 折叠态候选题的整行点击区：占满 statusLine 左半边，右侧留给勾选 chip。 */
+  candidateCollapseTarget: { flex: 1, gap: 2 },
+  /** 折叠行题干摘要允许收缩，长题干由 numberOfLines 截断。 */
+  candidateCollapseLabel: { flexShrink: 1 },
   compactButton: {
     borderWidth: 1,
     borderRadius: RADIUS.small,

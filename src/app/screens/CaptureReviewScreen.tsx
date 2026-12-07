@@ -114,6 +114,10 @@ export default function CaptureReviewScreen({
   const [draftBox, setDraftBox] = useState<NormalizedBoundingBox | null>(null);
   const [surfaceSize, setSurfaceSize] = useState({ width: 1, height: 1 });
   const [drawMode, setDrawMode] = useState<BoundingBoxDrawMode>({ kind: 'off' });
+  /** 候选题默认折叠成一行，只展开正在编辑的那几道，避免整页题目拉出很长的表单。 */
+  const [expandedIdentifiers, setExpandedIdentifiers] = useState<
+    readonly string[]
+  >([]);
   const startPoint = useRef<Point | null>(null);
   const surfaceSizeRef = useRef(surfaceSize);
   const draftBoxRef = useRef<NormalizedBoundingBox | null>(null);
@@ -288,10 +292,21 @@ export default function CaptureReviewScreen({
     setMessage(null);
   }, []);
 
+  const toggleCandidateExpanded = useCallback((identifier: string) => {
+    setExpandedIdentifiers(current =>
+      current.includes(identifier)
+        ? current.filter(item => item !== identifier)
+        : [...current, identifier],
+    );
+  }, []);
+
   /** 图片上的 ✕ 与候选卡底部按钮共用：删整道候选题，并解除挂在它下面的子题。 */
   const handleDeleteCandidate = useCallback(
     (identifier: string, displayIndex: number) => {
       setCandidates(current => removeEditableCandidate(current, identifier));
+      setExpandedIdentifiers(current =>
+        current.filter(item => item !== identifier),
+      );
       if (redrawTargetIdentifierOf(drawModeRef.current) === identifier) {
         setDrawMode({ kind: 'off' });
       }
@@ -551,7 +566,7 @@ export default function CaptureReviewScreen({
         />
       </Card>
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-        勾选并填好题干后才会入库。照片按原图比例显示，橙框是云端给出的归一化题界。默认在照片上滑动只会滚动页面；点「＋ 添加题界」后拖一次才新增一道题，拖完自动退出。橙框右上角的 ✕ 会删除整道题；点「重画题界」可替换框的位置。
+        候选题默认折叠成一行，点一下展开编辑，右侧「已勾选 / 不入库」在折叠时也能直接切换；勾选并填好题干后才会入库。照片按原图比例显示，橙框是云端给出的归一化题界。默认在照片上滑动只会滚动页面；点「＋ 添加题界」后拖一次才新增一道题，拖完自动退出。橙框右上角的 ✕ 会删除整道题；点「重画题界」可替换框的位置。
       </Text>
       <View style={applicationStyles.compactButtonRow}>
         <CompactButton
@@ -639,6 +654,53 @@ export default function CaptureReviewScreen({
       </SectionTitle>
 
       {candidates.map((candidate, index) => {
+        const identifier = candidate.localIdentifier;
+        const isExpanded = expandedIdentifiers.includes(identifier);
+        const stemSummary =
+          candidate.stemText.trim().slice(0, 20) || '未填写题干';
+        if (!isExpanded) {
+          return (
+            <Card key={identifier} isDarkMode={isDarkMode}>
+              <View style={applicationStyles.statusLine}>
+                <TouchableOpacity
+                  style={applicationStyles.candidateCollapseTarget}
+                  onPress={() => toggleCandidateExpanded(identifier)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`展开第 ${index + 1} 题`}
+                  activeOpacity={0.75}>
+                  <Text
+                    style={[
+                      applicationStyles.label,
+                      applicationStyles.candidateCollapseLabel,
+                      { color: palette.text },
+                    ]}
+                    numberOfLines={1}>
+                    {`第 ${index + 1} 题 · ${stemSummary}`}
+                  </Text>
+                  <Text
+                    style={[applicationStyles.note, { color: palette.mutedText }]}>
+                    ▸ 展开编辑题干、答案与题界
+                  </Text>
+                </TouchableOpacity>
+                <ChoiceChip
+                  label={candidate.isSelected ? '已勾选' : '不入库'}
+                  isSelected={candidate.isSelected}
+                  onPress={() =>
+                    updateCandidate(identifier, {
+                      isSelected: !candidate.isSelected,
+                    })
+                  }
+                  isDarkMode={isDarkMode}
+                />
+              </View>
+              {candidate.boundingBoxIsEstimated ? (
+                <MessageText isDarkMode={isDarkMode} tone="error">
+                  题界需要复核，展开后可重画
+                </MessageText>
+              ) : null}
+            </Card>
+          );
+        }
         const canSplit =
           extractProblemItems(candidate.stemText, true).items.length >= 2;
         return (
@@ -669,6 +731,11 @@ export default function CaptureReviewScreen({
             </MessageText>
           ) : null}
           <View style={applicationStyles.compactButtonRow}>
+            <CompactButton
+              label="收起"
+              onPress={() => toggleCandidateExpanded(identifier)}
+              isDarkMode={isDarkMode}
+            />
             <CompactButton
               label={
                 activeRedrawIdentifier === candidate.localIdentifier

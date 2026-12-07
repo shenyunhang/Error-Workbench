@@ -402,7 +402,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **流式对话**：RN 的 `fetch` 不暴露 `ReadableStream`，`streamingClient.ts` 改用 `XMLHttpRequest`；设置 `onreadystatechange` 会让 RN 启用 `didReceiveNetworkIncrementalData`，`readyState === 3` 时 `responseText` 持续累加。`streamingChat.ts` 负责切 SSE 事件、抽 `delta.content`，并兼容服务端忽略 `stream:true` 时直接返回完整 JSON 的降级。会话按题目上下文绑定并持久化，可恢复历史、停止生成，中断时已生成文字作为一条助手消息保留。
 
-**导出与题界**：`export/markdown.ts` 按知识点/难度/来源/大题/学科/学生分组输出 LaTeX 公式块与原图引用（v4 起题面写明学科与学生，缺省输出「未分类学科」「未分配学生」），`markdownExporter.ts` 把引用到的附件复制到同级 `attachments/` 目录并按当前划分限定导出范围。`capture/boundingBox.ts` 把题界坐标统一夹在 0..1 并保证框不越出图片，校对页提供 0.01 步长微调、整页重置与清除。
+**导出与题界**：`export/markdown.ts` 按知识点/难度/来源/大题/学科/学生分组输出 LaTeX 公式块与原图引用（v4 起题面写明学科与学生，缺省输出「未分类学科」「未分配学生」），`markdownExporter.ts` 把引用到的附件复制到同级 `attachments/` 目录并按当前划分限定导出范围。`capture/boundingBox.ts` 把题界坐标统一夹在 0..1 并保证框不越出图片，校对页提供 0.01 步长微调、整页重置与清除。候选题列表默认折叠成一行，只把正在编辑的题目展开成完整表单，避免多题整页识别时拉出很长的滚动区；折叠行仍可直接切换勾选并标出题界需复核的题。
 
 ### 6.10 整页录入粒度、拆分兜底与 schema 3
 
