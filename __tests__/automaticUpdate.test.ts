@@ -89,7 +89,7 @@ describe('自动更新编排器', () => {
       reason: 'waiting-for-wifi',
     });
     expect(deps.downloaded).toHaveLength(0);
-    // 没启动下载要按短间隔重试，否则 12 小时节流会吞掉「联网后自动继续」。
+    // 没启动下载要按短间隔重试，否则每日节流会吞掉「联网后自动继续」。
     expect(deps.written).toHaveLength(2);
     expect(deps.written[1].lastCheckedAt).toBe(NOW);
     expect(deps.written[1].lastCheckFailed).toBe(true);
@@ -204,6 +204,20 @@ describe('自动更新编排器', () => {
       reason: 'throttled',
     });
     expect(deps.written).toHaveLength(0);
+  });
+
+  it('冷启动透传 startup 后间隔未到也检查，仍写回时间戳', async () => {
+    const deps = createDependencies({
+      readPreferences: () => ({
+        ...DEFAULT_AUTOMATIC_UPDATE_PREFERENCES,
+        lastCheckedAt: NOW - 1_000,
+      }),
+    });
+    expect(await runAutomaticUpdate({ ...deps, startup: true })).toMatchObject({
+      status: 'download-result',
+    });
+    expect(deps.written[0].lastCheckedAt).toBe(NOW);
+    expect(deps.downloaded).toEqual([RELEASE]);
   });
 
   it('原生网络模块报错时按 unknown 放行下载', async () => {

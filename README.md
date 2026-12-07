@@ -44,7 +44,7 @@ npm run android
 | 手动 IP 连接 | 同步页显示本机局域网 IP 与端口，mDNS 发现失败时可手动输入对端 `IP:端口` 连接；手动连上的设备并入自动同步 |
 | 去手写（实验） | 设置页配置 OpenAI 兼容 `images/edits` 图像编辑模型（地址与 Key 可沿用识别模型）；详情页「生成空白题图」把本题按题界裁出、擦掉作答与批改痕迹，结果作为空白题图保存并随同步传播，组卷可选用 |
 | 局域网同步 | 协议 v2：首次六位 PIN 配对一次后持久化 256 位长期密钥，两端前台时每 10 秒自动免码双向同步；PBKDF2 + AES-256-GCM、字段级 LWW + 墓碑 + 游标、两轮全量收敛、附件按哈希补齐；大模型配置与 API Key 默认随数据同步；进后台暂停、回前台恢复 |
-| 自更新 | 冷启动 / 回前台 / 前台定时自动检查 `GET /releases/latest`（ETag 条件请求 + 12 小时节流，检查失败或发现新版但网络条件不满足、下载未启动时 1 小时重试），按本机 ABI 挑对应架构的安装包（约 28~37 MiB，不再是四合一的 114 MiB），交给系统 `DownloadManager` 后台下载，退出 App / 锁屏也继续；断线续传与重试都交给系统下载器自己决定；仅 WiFi 由系统约束、SHA-256 校验后停在「待确认」卡片，冷启动发现已下好的包会直接弹窗问是否安装，**用户点「立即安装」才由 `FileProvider` 唤起系统安装器**；待确认状态落盘，每次打开 App 都重新提醒直到安装或跳过；可关闭自动下载、配置仅 WiFi、跳过指定版本；已校验的 APK 会复用不重复下载；冷启动清理下载目录里不再需要的历史安装包，并作废不比当前版本新的挂起下载与待确认包；资产域名（`github.com`）直连失败时可回退到用户配置的镜像，API 域名不受影响 |
+| 自更新 | 每次打开 App 后台必查一次 `GET /releases/latest`，回前台与前台每小时唤醒按每日间隔自动检查（ETag 条件请求；检查失败或发现新版但网络条件不满足、下载未启动时 1 小时重试），按本机 ABI 挑对应架构的安装包（约 28~37 MiB，不再是四合一的 114 MiB），交给系统 `DownloadManager` 后台下载，退出 App / 锁屏也继续；断线续传与重试都交给系统下载器自己决定；仅 WiFi 由系统约束、SHA-256 校验后停在「待确认」卡片，包一落地或冷启动发现已下好的包都会直接弹窗问是否安装，**用户点「立即安装」才由 `FileProvider` 唤起系统安装器**；待确认状态落盘，每次打开 App 都重新提醒直到安装或跳过；可关闭自动下载、配置仅 WiFi、跳过指定版本；已校验的 APK 会复用不重复下载；冷启动清理下载目录里不再需要的历史安装包，并作废不比当前版本新的挂起下载与待确认包；资产域名（`github.com`）直连失败时可回退到用户配置的镜像，API 域名不受影响 |
 | 备份 | 导出/导入单文件 JSON 归档（记录 + 附件 base64 + 整包 SHA-256），导入按 LWW 合并而非整库覆盖 |
 | 云端模型诊断 | 设置页「测试模型连通性」发一条极短文本请求，展示成功/失败、耗时、HTTP 状态、请求与返回模型、结束原因、返回内容摘要及失败分类（401/403/404/429/5xx、超时、网络不可达、响应格式异常）；判定依据是「HTTP 200 + 合法 chat/completions 结构」，推理型模型返回空 content 也算连通；不上传图片、不写业务数据、15 秒超时 |
 | 举一反三 | 题目详情按原题与错因生成 3 道变式题，写入 `generated_variation` 并关联原题；可填写作答并标记答对/答错/仅记录，作答写入 append-only 的 `variation_attempt` |
@@ -95,7 +95,7 @@ npm run android
 
 ## 后台下载更新包与确认安装
 
-自动检查的触发点不变：冷启动、回到前台、前台每 5 分钟轮询，是否真的请求 GitHub 由 12 小时节流决定。检查到新版且 `shouldDownloadAutomatically()` 放行后，下载交给 Android 系统 `DownloadManager`，而不是留在 App 进程里：`UpdateDownloadManagerModule.kt` 提供 `enqueue` / `query` / `remove` / `supportedAbis`，用 `setDestinationInExternalFilesDir(context, "update", "<apk>")` 把包写到与 `RNFS.ExternalDirectoryPath/update` 和 `FileProvider` 一致的位置。目录必须放在 `dirType` 参数、`subPath` 只能传文件名：系统内部用 `Uri.withAppendedPath` 拼接整个 `subPath`，含 `/` 会被编码成 `%2F` 而不会形成子目录。`wifiOnly` 时 `setAllowedNetworkTypes(NETWORK_WIFI)`，切到蜂窝网络由系统自动暂停。下载由系统进程承担，App 里没有前台服务，也不需要 `FOREGROUND_SERVICE` 或 `POST_NOTIFICATIONS` 授权；进度与完成通知由系统下载器显示。
+自动检查的触发点是冷启动、回到前台、前台每小时唤醒。冷启动带 `startup` 标记：绕开上次成功检查后的每日间隔，每次打开 App 都发一次后台条件请求；自动检查开关仍生效，上次检查失败后的 1 小时重试窗口也不绕过。回前台与前台唤醒由 `shouldRunAutomaticCheck()` 按每日间隔节流（硬下限 30 分钟），失败或「有新版但网络条件不满足、下载没启动」时按 1 小时重试。用户点「立即检查」传 `forced=true`，连开关与节流一起绕过。冷启动若已有有效的挂起系统下载，会先附着并把它下完，此时不额外发检查请求。检查到新版且 `shouldDownloadAutomatically()` 放行后，下载交给 Android 系统 `DownloadManager`，而不是留在 App 进程里：`UpdateDownloadManagerModule.kt` 提供 `enqueue` / `query` / `remove` / `supportedAbis`，用 `setDestinationInExternalFilesDir(context, "update", "<apk>")` 把包写到与 `RNFS.ExternalDirectoryPath/update` 和 `FileProvider` 一致的位置。目录必须放在 `dirType` 参数、`subPath` 只能传文件名：系统内部用 `Uri.withAppendedPath` 拼接整个 `subPath`，含 `/` 会被编码成 `%2F` 而不会形成子目录。`wifiOnly` 时 `setAllowedNetworkTypes(NETWORK_WIFI)`，切到蜂窝网络由系统自动暂停。下载由系统进程承担，App 里没有前台服务，也不需要 `FOREGROUND_SERVICE` 或 `POST_NOTIFICATIONS` 授权；进度与完成通知由系统下载器显示。
 
 挂起任务记在 `local_background_update_download`（`local_` 前缀不参与局域网同步）：下载 id、Release 信息、目标相对路径、`wifiOnly` 与入队时间。解析时严格校验字段类型、下载 id 与路径前缀，坏 JSON 或含路径穿越的状态一律丢弃；`abi` 与 `apkSizeBytes` 是 v0.8.6 新增字段，旧状态缺了也能恢复，只是退化成「架构未知、长度未知」。冷启动和回前台时 `useAutomaticUpdate` 先读这个状态再走常规检查：同一版本直接附着既有下载不重复入队，换了版本就取消旧任务、删掉旧文件再重新入队；单次前台轮询最多等 1 小时，超时返回「后台下载中」但保留挂起状态，下次回前台继续。
 
@@ -113,7 +113,7 @@ v0.8.8 之前这里是 App 自己拆分片：每轮只下 `update/<包名>.chunk
 
 下载完成、复用已校验包、回前台恢复挂起下载、手动点「下载更新包」四条路径的终点完全一致：返回 `ready-to-install`，由 `useAutomaticUpdate` 把待确认包同时放进内存 state 与 `app_setting`，GitHub 自更新分类页显示版本号、校验结果与「立即安装 / 稍后再说」两个按钮。只有 `confirmInstall` 会调用 `installDownloadedApplicationUpdate()` → `verifyDownloadedApkAndInstall()`，它重新校验 SHA-256、检查「安装未知应用」权限、再 `installApk()` 唤起系统安装器；下载链路里没有任何一处调用安装。缺少安装权限时确认卡保留，开启权限回来再点一次即可；校验不通过会删包并清掉确认卡。
 
-待确认状态写进 `local_pending_update_confirmation`（`local_` 前缀不参与局域网同步：另一台设备上并没有这个 APK 文件）。冷启动时 `useAutomaticUpdate` 先恢复它，**不受 12 小时检查节流的限制**——包已经躺在磁盘上，每次打开 App 都应该被问一次要不要装。恢复前会重新算一遍 SHA-256，包被清理过、被换过或根本不是这个版本时就丢弃记录；用户已经「跳过此版本」的也不再提醒。持久化的只是「有个包等你确认」，不是安装动作本身：退出 App 或进程被回收都不会自动安装。冷启动恢复成功后用 `Alert` 弹一次窗，三个动作与设置页确认卡共用同一组回调：`稍后再说` / `跳过此版本` / `立即安装`，弹窗文案由 `pendingUpdatePrompt.ts` 生成；点弹窗外部关闭等同于「稍后再说」。「稍后再说」只关掉本次会话的确认卡、记录保留，下次打开继续提醒；「立即安装」成功、校验失败或「跳过此版本」才清掉记录。
+待确认状态写进 `local_pending_update_confirmation`（`local_` 前缀不参与局域网同步：另一台设备上并没有这个 APK 文件）。冷启动时 `useAutomaticUpdate` 先恢复它，**不受每日检查节流的限制**——包已经躺在磁盘上，每次打开 App 都应该被问一次要不要装。恢复前会重新算一遍 SHA-256，包被清理过、被换过或根本不是这个版本时就丢弃记录；用户已经「跳过此版本」的也不再提醒。持久化的只是「有个包等你确认」，不是安装动作本身：退出 App 或进程被回收都不会自动安装。冷启动恢复成功、以及本次会话里下载完成（`applyDownloadResult()` 的 `ready-to-install`，含自动检查、回前台附着系统下载器与手动下载）都用 `Alert` 弹一次窗，三个动作与设置页确认卡共用同一组回调：`稍后再说` / `跳过此版本` / `立即安装`，弹窗文案由 `pendingUpdatePrompt.ts` 生成；点弹窗外部关闭等同于「稍后再说」。同一个版本在一次会话里只问一次，避免点完「稍后再说」被复用的安装包反复打断；记录仍留着，下次打开 App 会再问。「稍后再说」只关掉本次会话的确认卡、记录保留，下次打开继续提醒；「立即安装」成功、校验失败或「跳过此版本」才清掉记录。
 
 挂起的下载与待确认的安装包都记在本机，App 升级或用户「跳过此版本」之后它们不会自动消失：旧记录指向的版本可能已经不比当前版本新了，接着下完或照常提醒，最后只会得到一张装不上的降级确认卡。两处共用同一个判据——记录里的 `versionCode` 不高于已装版本、或已被跳过即作废。恢复待确认时命中就丢掉记录不再提醒；挂起下载命中则取消系统任务、清掉状态并删掉残包，这一步排在目录清理之前，那个包这时才算没用，清理正好把它一并带走。
 

@@ -32,6 +32,8 @@ export interface AutomaticUpdateDependencies {
   onProgress?: (progress: UpdateProgress) => void;
   /** 用户手动检查时绕过开关与节流。 */
   forced?: boolean;
+  /** 冷启动检查：只绕开成功后的每日间隔，开关与失败重试仍生效。 */
+  startup?: boolean;
 }
 
 export type AutomaticUpdateOutcome =
@@ -129,6 +131,7 @@ export async function runAutomaticUpdate(
     preferences,
     dependencies.now(),
     dependencies.forced ?? false,
+    dependencies.startup ?? false,
   );
   if (!decision.run) {
     return { status: 'not-checked', reason: decision.reason };
@@ -172,7 +175,7 @@ export async function runAutomaticUpdate(
     networkType,
   );
   if (!downloadDecision.download) {
-    // 没启动下载却按成功写入时间戳，会让 12 小时节流把「联网后自动继续」
+    // 没启动下载却按成功写入时间戳，会让每日节流把「联网后自动继续」
     // 变成一句空话；置成失败态复用 1 小时重试间隔。
     persistCheckOutcome(dependencies, preferences, 'awaiting-user-action');
     return {

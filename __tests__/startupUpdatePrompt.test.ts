@@ -30,27 +30,45 @@ describe('冷启动询问窗文案', () => {
   });
 });
 
-describe('弹窗只在冷启动恢复出已校验的包时出现', () => {
+describe('已校验的更新包落地就弹窗', () => {
   const hookSource = readSource('src/app/useAutomaticUpdate.ts');
   const restoreBody = hookSource.split(
     'const restorePendingConfirmation = useCallback',
   )[1].split('useEffect(() => {\n    if (!enabled)')[0];
+  const applyBody = hookSource.split(
+    'const applyDownloadResult = useCallback',
+  )[1].split('const run = useCallback')[0];
   const promptEffect = hookSource.split(
-    '/**\n   * 冷启动确有已校验的更新包时弹一次窗',
+    '/**\n   * 已校验的更新包落地就弹一次窗',
   )[1] ?? '';
 
   test('恢复流程先重新校验 SHA-256、再设弹窗标记', () => {
     expect(restoreBody.indexOf('hasVerifiedApk')).toBeLessThan(
-      restoreBody.indexOf('setStartupPrompt(stored)'),
+      restoreBody.indexOf('setConfirmationPrompt(stored)'),
     );
     expect(restoreBody).toContain('isStoredUpdateObsoleteNow');
     expect(restoreBody).toContain('hasRestoredConfirmationRef');
   });
 
-  test('弹窗标记只由恢复流程设置一次', () => {
-    expect(hookSource.match(/setStartupPrompt\(/g)).toHaveLength(2);
-    expect(hookSource).toContain('setStartupPrompt(stored)');
-    expect(hookSource).toContain('setStartupPrompt(null)');
+  test('下载完成同样设弹窗标记，不必等下一次冷启动', () => {
+    expect(applyBody).toContain("result.status === 'ready-to-install'");
+    expect(
+      applyBody.indexOf('setConfirmationPrompt(result.downloadedUpdate)'),
+    ).toBeGreaterThan(applyBody.indexOf('setCurrentConfirmation('));
+    expect(hookSource.match(/setConfirmationPrompt\(/g)).toHaveLength(3);
+    expect(hookSource).toContain('setConfirmationPrompt(null)');
+  });
+
+  test('同一个版本在一次会话里只问一次', () => {
+    expect(promptEffect).toContain(
+      'promptedVersionRef.current === target.release.versionCode',
+    );
+    expect(promptEffect).toContain(
+      'promptedVersionRef.current = target.release.versionCode',
+    );
+    expect(hookSource).toContain(
+      'const promptedVersionRef = useRef<number | null>(null)',
+    );
   });
 
   test('三个按钮分别接稍后再说、跳过此版本与立即安装', () => {

@@ -1,6 +1,5 @@
 export const GITHUB_API_VERSION = '2022-11-28';
 export const RELEASE_METADATA_ASSET_NAME = 'version.json';
-export const UPDATE_CHECK_MINIMUM_INTERVAL_MILLISECONDS = 12 * 60 * 60 * 1000;
 
 export interface ReleaseInformation {
   tagName: string;

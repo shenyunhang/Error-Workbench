@@ -55,7 +55,7 @@ describe('会话内跳过版本也会终止在途下载', () => {
     const skip = sliceBetween(
       hookSource,
       'const skipRelease = useCallback(',
-      '/**\n   * 冷启动确有已校验的更新包时弹一次窗',
+      '/**\n   * 已校验的更新包落地就弹一次窗',
     );
     expect(skip).toContain('skipAutomaticReleaseVersion(target.versionCode)');
     expect(skip).toContain('discardObsoletePendingDownload()');
@@ -75,7 +75,7 @@ describe('会话内跳过版本也会终止在途下载', () => {
       'isStoredUpdateObsoleteNow(pending.release.versionCode)',
     );
     expect(resume).toContain('discardPendingBackgroundDownload(pending)');
-    expect(resume).toContain('await run(forced)');
+    expect(resume).toContain('await run(forced, startup)');
     expect(resume.indexOf('isStoredUpdateObsoleteNow')).toBeLessThan(
       resume.indexOf('busyRef.current = true'),
     );

@@ -1,6 +1,8 @@
 import {
   AUTOMATIC_CHECK_RETRY_MILLISECONDS,
+  DAILY_AUTOMATIC_CHECK_INTERVAL_MILLISECONDS,
   DEFAULT_AUTOMATIC_UPDATE_PREFERENCES,
+  FOREGROUND_POLL_INTERVAL_MILLISECONDS,
   MINIMUM_AUTOMATIC_CHECK_INTERVAL_MILLISECONDS,
   isReleaseSkipped,
   normalizeNetworkConnectionType,
@@ -58,7 +60,43 @@ describe('自动检查节流', () => {
     });
   });
 
-  it('上次失败时按 1 小时重试，而不是 12 小时', () => {
+  it('默认每天检查一次，前台每小时唤醒一次', () => {
+    expect(DAILY_AUTOMATIC_CHECK_INTERVAL_MILLISECONDS).toBe(24 * 60 * 60 * 1000);
+    expect(DEFAULT_AUTOMATIC_UPDATE_PREFERENCES.checkIntervalMilliseconds).toBe(
+      DAILY_AUTOMATIC_CHECK_INTERVAL_MILLISECONDS,
+    );
+    expect(FOREGROUND_POLL_INTERVAL_MILLISECONDS).toBe(60 * 60 * 1000);
+  });
+
+  it('冷启动绕开成功后的每日间隔，但尊重自动检查开关', () => {
+    const state = preferences({ lastCheckedAt: NOW - 5_000 });
+    expect(shouldRunAutomaticCheck(state, NOW, false, true)).toEqual({
+      run: true,
+      reason: 'startup',
+    });
+    const disabled = preferences({
+      lastCheckedAt: NOW - 5_000,
+      automaticCheckEnabled: false,
+    });
+    expect(shouldRunAutomaticCheck(disabled, NOW, false, true)).toEqual({
+      run: false,
+      reason: 'disabled',
+    });
+  });
+
+  it('冷启动不绕开失败后的 1 小时重试窗口', () => {
+    const state = preferences({
+      lastCheckedAt: NOW - 60_000,
+      lastCheckFailed: true,
+    });
+    expect(shouldRunAutomaticCheck(state, NOW, false, true)).toEqual({
+      run: false,
+      reason: 'throttled',
+      retryInMilliseconds: AUTOMATIC_CHECK_RETRY_MILLISECONDS - 60_000,
+    });
+  });
+
+  it('上次失败时按 1 小时重试，而不是每日间隔', () => {
     const state = preferences({
       lastCheckedAt: NOW - AUTOMATIC_CHECK_RETRY_MILLISECONDS,
       lastCheckFailed: true,

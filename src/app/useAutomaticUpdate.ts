@@ -87,8 +87,9 @@ function toProgressPercent(progress: UpdateProgress): number {
 }
 
 /**
- * 冷启动、回前台与前台定时都会触发一次尝试；是否真的访问 GitHub 由
- * shouldRunAutomaticCheck 节流。enabled 需等数据库与 versionCode 就绪后才置真。
+ * 冷启动、回前台与前台定时都会触发一次尝试；冷启动带 startup 标记，只绕开
+ * 成功后的每日间隔，回前台与定时由 shouldRunAutomaticCheck 节流。
+ * enabled 需等数据库与 versionCode 就绪后才置真。
  * 下载完成只落到「待确认」，只有用户点「立即安装」才会唤起系统安装器。
  */
 export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
@@ -98,12 +99,15 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
   const [progressPercent, setProgressPercent] = useState<number | null>(null);
   const [pendingConfirmation, setPendingConfirmation] =
     useState<DownloadedUpdate | null>(null);
-  /** 只在冷启动恢复出持久化待确认包时设一次，用来弹一次询问窗。 */
-  const [startupPrompt, setStartupPrompt] = useState<DownloadedUpdate | null>(null);
+  /** 有包落到「待确认」时设一次，由下面的 Alert 直接问用户要不要装。 */
+  const [confirmationPrompt, setConfirmationPrompt] =
+    useState<DownloadedUpdate | null>(null);
   const busyRef = useRef(false);
   const releaseRef = useRef<ReleaseInformation | null>(null);
   const confirmationRef = useRef<DownloadedUpdate | null>(null);
   const hasRestoredConfirmationRef = useRef(false);
+  /** 同一个版本在一次会话里只问一次，避免「稍后再说」后被复用包反复弹窗。 */
+  const promptedVersionRef = useRef<number | null>(null);
 
   const setCurrentRelease = useCallback((next: ReleaseInformation | null) => {
     releaseRef.current = next;
@@ -129,7 +133,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
   );
 
   const buildDependencies = useCallback(
-    (forced: boolean): AutomaticUpdateDependencies => ({
+    (forced: boolean, startup: boolean): AutomaticUpdateDependencies => ({
       now: () => Date.now(),
       readPreferences: readAutomaticUpdatePreferences,
       writePreferences: preferences =>
@@ -145,6 +149,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
         setProgressPercent(toProgressPercent(progress));
       },
       forced,
+      startup,
     }),
     [],
   );
@@ -156,6 +161,9 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       setMessage(summary.message);
       if (result.status === 'ready-to-install') {
         setCurrentConfirmation(result.downloadedUpdate);
+        // 无论是自动检查、回前台附着系统下载器，还是本次打开 App 期间才下完，
+        // 包一落地就问一次，不必等用户翻到设置页，也不必等下一次冷启动。
+        setConfirmationPrompt(result.downloadedUpdate);
       } else if (
         result.status === 'installed' ||
         result.status === 'checksum-mismatch' ||
@@ -178,14 +186,16 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
   );
 
   const run = useCallback(
-    async (forced: boolean): Promise<void> => {
+    async (forced: boolean, startup: boolean): Promise<void> => {
       if (!enabled || busyRef.current || confirmationRef.current !== null) {
         return;
       }
       busyRef.current = true;
       setPhase('checking');
       try {
-        const outcome = await runAutomaticUpdate(buildDependencies(forced));
+        const outcome = await runAutomaticUpdate(
+          buildDependencies(forced, startup),
+        );
         switch (outcome.status) {
           case 'not-checked':
             // 后台轮询被节流时不要覆盖已有的提示。
@@ -238,20 +248,20 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
    * 已经有待确认的包时直接让出，避免重复检查把确认卡覆盖掉。
    */
   const resume = useCallback(
-    async (forced: boolean): Promise<void> => {
+    async (forced: boolean, startup: boolean): Promise<void> => {
       if (!enabled || busyRef.current || confirmationRef.current !== null) {
         return;
       }
       const pending = readPendingBackgroundDownload();
       if (pending === null) {
-        await run(forced);
+        await run(forced, startup);
         return;
       }
       // 会话内跳过版本之后，冷启动的作废逻辑还来不及跑：直接附着会把包下完
       // 并弹出一张装不上的确认卡。这里用同一判据实时作废，再走一次检查。
       if (isStoredUpdateObsoleteNow(pending.release.versionCode)) {
         await discardPendingBackgroundDownload(pending);
-        await run(forced);
+        await run(forced, startup);
         return;
       }
       busyRef.current = true;
@@ -281,11 +291,11 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
   );
 
   /**
-   * 冷启动时把上次「下载完成、等待确认」的状态恢复出来，不受 12 小时检查节流限制：
+   * 冷启动时把上次「下载完成、等待确认」的状态恢复出来，不受每日检查节流限制：
    * 包已经在磁盘上，用户每次打开 App 都应该被问一次要不要装。
    * 恢复前重新校验 SHA-256——包可能被清理过，也可能根本不是这个版本的。
    * 返回 true 表示已经恢复出确认卡，本次启动不必再跑检查；同时设一次
-   * startupPrompt，由下面的 Alert 直接问用户要不要装。
+   * confirmationPrompt，由下面的 Alert 直接问用户要不要装。
    */
   const restorePendingConfirmation = useCallback(async (): Promise<boolean> => {
     if (hasRestoredConfirmationRef.current) {
@@ -308,7 +318,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     }
     confirmationRef.current = stored;
     setPendingConfirmation(stored);
-    setStartupPrompt(stored);
+    setConfirmationPrompt(stored);
     setCurrentRelease(stored.release);
     setPhase('awaiting-confirmation');
     setMessage(
@@ -339,18 +349,20 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       if (cancelled || restored) {
         return;
       }
-      await resume(false);
+      // 冷启动是唯一带 startup 标记的触发点：每次打开 App 都做一次后台检查，
+      // 不受每日间隔影响；回前台与前台轮询仍按节流跑。
+      await resume(false, true);
     };
     bootstrap().catch(error => {
       setMessage(error instanceof Error ? error.message : '自动更新流程异常');
     });
     const subscription = AppState.addEventListener('change', nextState => {
       if (nextState === 'active') {
-        resume(false).catch(() => undefined);
+        resume(false, false).catch(() => undefined);
       }
     });
     const timer = setInterval(() => {
-      resume(false).catch(() => undefined);
+      resume(false, false).catch(() => undefined);
     }, FOREGROUND_POLL_INTERVAL_MILLISECONDS);
     return () => {
       cancelled = true;
@@ -364,7 +376,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       setMessage('已有下载完成的更新包，请先点「立即安装」或「稍后再说」。');
       return;
     }
-    resume(true).catch(error => {
+    resume(true, false).catch(error => {
       setMessage(error instanceof Error ? error.message : '检查更新失败');
     });
   }, [resume]);
@@ -454,7 +466,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     }
     skipAutomaticReleaseVersion(target.versionCode);
     // 跳过的是「这个版本及更低」的版本：在途的挂起下载可能正好是它，
-    // 立刻作废，否则回前台或 5 分钟轮询会把它接着下完。
+    // 立刻作废，否则回前台或前台唤醒会把它接着下完。
     discardObsoletePendingDownload().catch(() => undefined);
     setCurrentConfirmation(null);
     setCurrentRelease(null);
@@ -464,23 +476,28 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
   }, [setCurrentConfirmation, setCurrentRelease]);
 
   /**
-   * 冷启动确有已校验的更新包时弹一次窗，不必等用户翻到设置页。
-   * 三个动作与设置页确认卡共用同一组回调；本次会话只弹一次，点外部关闭
-   * 或点「稍后再说」都保留安装包，下次打开 App 再问。
+   * 已校验的更新包落地就弹一次窗，不必等用户翻到设置页：冷启动从落盘记录
+   * 恢复、以及本次会话里下载完成都走这里。三个动作与设置页确认卡共用同一组
+   * 回调；同一版本本次会话只问一次，点外部关闭或「稍后再说」都保留安装包，
+   * 下次打开 App 再问。
    */
   useEffect(() => {
-    if (startupPrompt === null) {
+    if (confirmationPrompt === null) {
       return;
     }
-    const target = startupPrompt;
-    setStartupPrompt(null);
+    const target = confirmationPrompt;
+    setConfirmationPrompt(null);
+    if (promptedVersionRef.current === target.release.versionCode) {
+      return;
+    }
+    promptedVersionRef.current = target.release.versionCode;
     const prompt = describePendingUpdatePrompt(target.release);
     Alert.alert(prompt.title, prompt.message, [
       { text: '稍后再说', style: 'cancel', onPress: dismissConfirmation },
       { text: '跳过此版本', onPress: skipRelease },
       { text: '立即安装', onPress: confirmInstall },
     ]);
-  }, [startupPrompt, confirmInstall, dismissConfirmation, skipRelease]);
+  }, [confirmationPrompt, confirmInstall, dismissConfirmation, skipRelease]);
 
   return {
     phase,
