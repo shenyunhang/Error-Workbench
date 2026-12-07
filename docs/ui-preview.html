@@ -599,22 +599,17 @@
           <div class="circular-header"><div class="circular-back">‹</div><div class="circular-title">档案划分</div><div class="circular-spacer"></div></div>
           <div class="tag muted" style="display:block;text-align:center;margin:4px 0 12px">学生档案 · 学科档案</div>
           <div class="section"><span class="bar"></span>学生档案</div>
-          <div class="card note">◇ 首页、错题库、复习与统计默认只显示当前学生的题目；要切换学生或学科，点左上角的圆形菜单按钮打开侧滑抽屉。</div>
+          <div class="card note">◇ 首页、错题库、复习与统计默认只显示当前学生的题目；要切换学生或学科，点左上角的圆形菜单按钮打开侧滑抽屉。点「编辑」或「新增」进入独立编辑页。</div>
+          <div class="btn outline">＋ 新增学生档案</div>
           <div class="card" style="padding:10px">
             <div class="strong">小明</div>
             <div class="row"><span class="muted">年级 / 备注</span><span class="muted">三年级 · 晚自习</span></div>
             <div class="row"><span class="muted">题目数</span><span class="muted">24</span></div>
             <div class="chips" style="margin-top:6px"><span class="chip">编辑</span><span class="chip">删除</span></div>
           </div>
-          <div class="card" style="padding:10px">
-            <div class="form-label">新增名称</div>
-            <div class="search" style="margin:0">例如：小红</div>
-            <div class="form-label">年级（可选）</div>
-            <div class="search" style="margin:0">例如：五年级</div>
-            <div class="btn primary" style="margin-top:10px">新增档案</div>
-          </div>
           <div class="section"><span class="bar"></span>学科档案</div>
           <div class="card note">◇ 录入时按批次选择学科，错题库与统计按学科筛选；内置九门学科可改名或删除。</div>
+          <div class="btn outline">＋ 新增学科档案</div>
           <div class="card" style="padding:10px">
             <div class="strong">数学</div>
             <div class="row"><span class="muted">题目数</span><span class="muted">24</span></div>
@@ -798,33 +793,20 @@
 
     <!-- 档案图标与配色 -->
     <div class="phone-wrap">
-      <p class="phone-label">09 / 档案图标与配色</p>
+      <p class="phone-label">09 / 档案编辑页</p>
       <div class="phone">
         <div class="status-bar"><span>9:41</span><span>●●● ▰</span></div>
         <div class="screen">
-          <div class="circular-header"><div class="circular-back">‹</div><div class="circular-title">档案划分</div><div class="circular-spacer"></div></div>
-          <div class="tag muted" style="display:block;text-align:center;margin:4px 0 12px">学生档案 · 学科档案</div>
-          <div class="section"><span class="bar"></span>学生档案</div>
-          <div class="card" style="padding:10px">
-            <div class="appearance-row">
-              <div class="appearance-badge" style="background:#5533D8">小</div>
-              <div class="strong" style="margin:0">小满</div>
-            </div>
-            <div class="row"><span class="muted">头像 / 配色</span><span class="muted">按名称自动</span></div>
-            <div class="row"><span class="muted">题目数</span><span class="muted">26</span></div>
-            <div class="chips" style="margin-top:6px"><span class="chip">编辑</span><span class="chip">删除</span></div>
-          </div>
-          <div class="card" style="padding:10px">
-            <div class="appearance-row">
-              <div class="appearance-badge" style="background:#C93B3B">🐱</div>
-              <div class="strong" style="margin:0">小禾</div>
-            </div>
-            <div class="row"><span class="muted">头像 / 配色</span><span class="muted">🐱 · #C93B3B</span></div>
-            <div class="chips" style="margin-top:6px"><span class="chip active">编辑</span><span class="chip">删除</span></div>
-          </div>
+          <div class="circular-header"><div class="circular-back">‹</div><div class="circular-title">编辑学生档案</div><div class="circular-spacer"></div></div>
+          <div class="tag muted" style="display:block;text-align:center;margin:4px 0 12px">学生档案 · 头像与配色</div>
+          <div class="card note">◇ 头像与配色会随局域网同步到其它设备；留空则按名称自动匹配。保存后回到档案划分列表。</div>
           <div class="card" style="padding:10px">
             <div class="form-label">修改名称</div>
             <div class="search" style="margin:0">小禾</div>
+            <div class="form-label">年级（可选）</div>
+            <div class="search" style="margin:0">三年级</div>
+            <div class="form-label">备注（可选）</div>
+            <div class="search" style="margin:0">晚自习</div>
             <div class="appearance-row">
               <div class="appearance-badge" style="background:#C93B3B">🐱</div>
               <span class="muted">当前预览</span>
@@ -846,6 +828,11 @@
               <span class="color-dot" style="background:#6B6885"></span>
             </div>
             <div class="btn primary" style="margin-top:12px">保存修改</div>
+            <div class="btn outline" style="margin-top:8px">取消</div>
+          </div>
+          <div class="card" style="padding:10px">
+            <div class="row"><span class="muted">档案操作</span><span class="muted">删除后可重新指定归属</span></div>
+            <div class="btn outline" style="margin-top:8px">删除学生档案</div>
           </div>
         </div>
         <div class="tabbar">

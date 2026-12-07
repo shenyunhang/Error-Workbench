@@ -26,6 +26,7 @@ import {
   type CaptureSource,
 } from '../feature/capture/capturePipeline';
 import { inspectCloudConfiguration } from '../feature/artificial_intelligence/cloudConfiguration';
+import type { DimensionKind } from '../feature/dimensions/dimensionConstants';
 import { refreshInstalledVersionCode } from '../feature/update/updateFlow';
 import { useAutomaticUpdate } from './useAutomaticUpdate';
 import { useRealtimeSynchronization } from './useRealtimeSynchronization';
@@ -38,6 +39,7 @@ import AiChatScreen from './screens/AiChatScreen';
 import CaptureReviewScreen from './screens/CaptureReviewScreen';
 import CaptureScreen from './screens/CaptureScreen';
 import DimensionManagementScreen from './screens/DimensionManagementScreen';
+import DimensionProfileEditorScreen from './screens/DimensionProfileEditorScreen';
 import HomeScreen from './screens/HomeScreen';
 import ImageViewerScreen from './screens/ImageViewerScreen';
 import LibraryScreen from './screens/LibraryScreen';
@@ -507,6 +509,21 @@ export default function WorkbenchApp() {
     setMessage(null);
   }, []);
 
+  /** 档案划分列表的「编辑 / 新增」都跳到独立编辑页，返回时仍在列表上。 */
+  const handleOpenProfileEditor = useCallback(
+    (dimensionKind: DimensionKind, profileIdentifier: string | null) => {
+      setNavigation(current =>
+        openRoute(current, {
+          kind: 'dimension-profile-editor',
+          dimensionKind,
+          profileIdentifier,
+        }),
+      );
+      setMessage(null);
+    },
+    [],
+  );
+
   const handleOpenSettingsCategory = useCallback((category: SettingsCategoryKey) => {
     setNavigation(current => openRoute(current, { kind: 'settings-category', category }));
     setMessage(null);
@@ -666,6 +683,21 @@ export default function WorkbenchApp() {
             onBack={goBack}
             onMessage={setMessage}
             onDataChanged={notifyDataChanged}
+            onOpenEditor={handleOpenProfileEditor}
+          />
+        );
+      }
+      if (route.kind === 'dimension-profile-editor') {
+        return (
+          <DimensionProfileEditorScreen
+            isDarkMode={isDarkMode}
+            dimensionKind={route.dimensionKind}
+            profileIdentifier={route.profileIdentifier}
+            backLabel={backLabel}
+            onBack={goBack}
+            onMessage={setMessage}
+            onDataChanged={notifyDataChanged}
+            onFinish={goBack}
           />
         );
       }

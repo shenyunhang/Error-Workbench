@@ -6,6 +6,7 @@
  * 写死的目标页。栈退空后先回首页 tab，再按一次才允许退出。
  */
 import type { CaptureCandidateBatch } from '../feature/capture/capturePipeline';
+import type { DimensionKind } from '../feature/dimensions/dimensionConstants';
 import { describeSettingsEntryTitle, type SettingsCategoryKey } from './settingsCategories';
 import {
   DIMENSION_SUMMARY_TABS,
@@ -24,6 +25,12 @@ export interface ImageViewerTarget {
 export type NavigationRoute =
   | { kind: 'synchronization' }
   | { kind: 'dimensions' }
+  | {
+      kind: 'dimension-profile-editor';
+      dimensionKind: DimensionKind;
+      /** null 表示新增档案；非空表示编辑这份档案。 */
+      profileIdentifier: string | null;
+    }
   | { kind: 'settings-category'; category: SettingsCategoryKey }
   | { kind: 'capture' }
   | { kind: 'capture-review'; batch: CaptureCandidateBatch }
@@ -89,6 +96,7 @@ export function isDimensionDrawerOpen(state: NavigationState): boolean {
 const SECONDARY_ROUTE_KINDS: readonly NavigationRoute['kind'][] = [
   'synchronization',
   'dimensions',
+  'dimension-profile-editor',
   'settings-category',
 ];
 
@@ -177,6 +185,8 @@ function describeRouteLabel(route: NavigationRoute): string {
       return '录入校对';
     case 'dimensions':
       return '档案划分';
+    case 'dimension-profile-editor':
+      return route.profileIdentifier === null ? '新增档案' : '编辑档案';
     case 'synchronization':
       return '局域网同步';
     case 'settings-category':

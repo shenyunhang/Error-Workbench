@@ -72,6 +72,11 @@ const printComposerRoute: NavigationRoute = {
   kind: 'print-composer',
   problemIdentifiers: ['problem-1', 'problem-2'],
 };
+const profileEditorRoute: NavigationRoute = {
+  kind: 'dimension-profile-editor',
+  dimensionKind: 'student',
+  profileIdentifier: 'student-1',
+};
 
 describe('导航栈的初始与根页状态', () => {
   test('首页空栈就是根页，没有覆盖层也没有抽屉', () => {
@@ -253,11 +258,60 @@ describe('二级页与底部高亮', () => {
   });
 });
 
+describe('档案编辑页按真实来处回退', () => {
+  test('设置 → 档案划分 → 编辑学生：返回回档案划分，再返回回设置', () => {
+    let state = openRoute(
+      openRoute(atTab('settings'), { kind: 'dimensions' }),
+      profileEditorRoute,
+    );
+    expect(resolveHighlightedTab(state)).toBe('settings');
+    expect(shouldShowDimensionSummary(state)).toBe(false);
+    expect(hasVisibleOverlay(state)).toBe(false);
+    expect(describeBackTargetLabel(state)).toBe('返回档案划分');
+    state = pressBack(state);
+    expect(topRoute(state)).toEqual({ kind: 'dimensions' });
+    expect(pressBack(state)).toEqual(atTab('settings'));
+  });
+
+  test('抽屉里进档案划分再新增学科，返回仍在列表上', () => {
+    let state = replaceTopRoute(
+      openRoute(atTab('library'), { kind: 'dimension-drawer' }),
+      { kind: 'dimensions' },
+    );
+    state = openRoute(state, {
+      kind: 'dimension-profile-editor',
+      dimensionKind: 'subject',
+      profileIdentifier: null,
+    });
+    expect(describeBackTargetLabel(state)).toBe('返回档案划分');
+    state = pressBack(state);
+    expect(topRoute(state)).toEqual({ kind: 'dimensions' });
+    expect(pressBack(state)).toEqual(atTab('library'));
+  });
+
+  test('路由标签按新增 / 编辑区分，都可用作返回目标文案', () => {
+    const creating = openRoute(atTab('home'), {
+      kind: 'dimension-profile-editor',
+      dimensionKind: 'student',
+      profileIdentifier: null,
+    });
+    expect(describeBackTargetLabel(openRoute(creating, detailRoute))).toBe(
+      '返回新增档案',
+    );
+    expect(
+      describeBackTargetLabel(
+        openRoute(openRoute(atTab('home'), profileEditorRoute), detailRoute),
+      ),
+    ).toBe('返回编辑档案');
+  });
+});
+
 describe('返回裁决不会误退出', () => {
   test('有栈时一律 pop，绝不返回 exit-prompt', () => {
     const routes: NavigationRoute[] = [
       { kind: 'synchronization' },
       { kind: 'dimensions' },
+      profileEditorRoute,
       { kind: 'settings-category', category: 'local-backup' },
       { kind: 'dimension-drawer' },
       captureRoute,

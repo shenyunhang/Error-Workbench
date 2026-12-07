@@ -3,6 +3,9 @@
  * 维度模块，可在纯逻辑测试、repository 与展示层之间安全复用。
  */
 
+/** 档案种类：学生档案走头像字段，学科档案走图标字段，编辑页与导航栈共用。 */
+export type DimensionKind = 'student' | 'subject';
+
 /** 筛选值中的「全部」：不加任何 WHERE 条件。 */
 export const ALL_DIMENSIONS_SELECTION = '__all__';
 

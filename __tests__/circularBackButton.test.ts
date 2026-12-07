@@ -23,6 +23,7 @@ const SECONDARY_SCREENS = [
   'src/app/screens/CaptureScreen.tsx',
   'src/app/screens/CaptureReviewScreen.tsx',
   'src/app/screens/DimensionManagementScreen.tsx',
+  'src/app/screens/DimensionProfileEditorScreen.tsx',
   'src/app/screens/PrintComposerScreen.tsx',
   'src/app/screens/ProblemDetailScreen.tsx',
   'src/app/screens/settings/SettingsCategoryScreen.tsx',
@@ -90,7 +91,7 @@ describe('统一页头组件', () => {
     expect(headerBody).toContain('subtitle !== undefined');
   });
 
-  test('八个二级页都改用同一页头，不再用整行返回按钮与品牌竖条页头', () => {
+  test('九个二级页都改用同一页头，不再用整行返回按钮与品牌竖条页头', () => {
     for (const path of SECONDARY_SCREENS) {
       const source = readSource(path);
       expect(source).toContain('<CircularPageHeader');
