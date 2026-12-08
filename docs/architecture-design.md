@@ -347,6 +347,8 @@ error-workbench/
 
 AndroidManifest 声明 `REQUEST_INSTALL_PACKAGES`，用 `FileProvider`（`exported=false`，authority 与 applicationId 一致）生成 `content://` URI，`ACTION_VIEW` + `application/vnd.android.package-archive` + `FLAG_GRANT_READ_URI_PERMISSION` 唤起系统安装器；Android 8.0+ 需引导用户授予「安装未知应用」。安装器不会在后台弹出，也不会因为回到前台自动唤起。安装动作由 `src/platform/` 下的 Android 原生模块暴露给 TS。失败降级为跳转 Release 页面手动下载。
 
+**升级完成后自动重启**：覆盖安装杀掉原进程后，系统不会代 App 重新打开。只有 `ApkInstallerModule.install()` 成功唤起安装器后调 `UpdateRestartController.prepare()` 写 `update_restart` 本机标记（从 APK 用 `getPackageArchiveInfo()` 读目标 `versionCode`，加发起时间戳）；静态注册的 `UpdateRestartReceiver` 收 `ACTION_MY_PACKAGE_REPLACED`，`consumePendingRestart()` 一律先清标记，再按 30 分钟时间窗与「已装版本 ≥ 目标版本」判定是否真是这次自更新，adb / 应用商店覆盖安装不写标记因此不重启。`startMainActivity()` 在 API 34 以下直接 `startActivity`，API 34 起用 `PendingIntent` + `ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED`（创建方与发送方都 opt-in）经 `startIntentSender()` 启动；系统拦后台启动不抛异常，所以随后发一条固定 ID 的「更新完成」通知兜底，由 `MainApplication.onCreate()` 在 App 起来时取消。通知渠道与图标复用既有资源，Android 13+ 未授予 `POST_NOTIFICATIONS` 时静默跳过。回归见 `__tests__/updateRestart.test.ts`。
+
 **硬约束**：更新包必须与已安装版本使用同一签名证书，否则覆盖安装失败。调试包与正式包签名不同，不能直接覆盖；更换 keystore 意味着设备必须卸载重装，本地数据会丢失。keystore 与密码只能放 GitHub Secrets，不入库（仓内 `debug.keystore` 是模板自带的公开引导密钥，不是正式签名材料）。
 
 ### 6.6 iPad 分发与更新（后续阶段）

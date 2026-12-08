@@ -24,7 +24,7 @@ export function describeAutomaticUpdatePhase(
     return `发现 ${automaticUpdate.release.versionName}（${automaticUpdate.release.tagName}）`;
   }
   if (automaticUpdate.phase === 'installed') {
-    return '已唤起系统安装器';
+    return '已唤起系统安装器，升级完成后自动重启';
   }
   if (automaticUpdate.phase === 'failed') {
     return '上次检查或下载失败';

@@ -23,6 +23,8 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // 自动重启已经成功，收掉广播里留的兜底通知。
+    UpdateRestartController.cancelFallbackNotification(this)
     loadReactNative(this)
   }
 }

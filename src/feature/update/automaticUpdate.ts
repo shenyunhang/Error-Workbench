@@ -67,7 +67,8 @@ export function describeInstallationResult(
     case 'installed':
       return {
         phase: 'installed',
-        message: '更新包 SHA-256 校验通过，已唤起系统安装器，请在弹窗中确认安装',
+        message:
+          '更新包 SHA-256 校验通过，已唤起系统安装器，请在弹窗中确认安装；升级完成后会自动重启',
         keepRelease: false,
       };
     case 'permission-required':

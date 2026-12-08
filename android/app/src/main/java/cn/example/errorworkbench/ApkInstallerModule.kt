@@ -108,6 +108,12 @@ class ApkInstallerModule(private val reactContext: ReactApplicationContext) :
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             reactContext.startActivity(intent)
+            // 只有这里才标记「本次覆盖安装由 App 自己发起」，供 MY_PACKAGE_REPLACED
+            // 广播判断是否自动重启；写失败不影响已经唤起的系统安装器。
+            try {
+                UpdateRestartController.prepare(reactContext, apkPath)
+            } catch (_: Exception) {
+            }
             promise.resolve(true)
         } catch (error: Exception) {
             promise.reject("APK_INSTALL_FAILED", error.message, error)
