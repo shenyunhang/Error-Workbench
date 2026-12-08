@@ -162,7 +162,7 @@ error-workbench/
 │   │   ├── settingsCategories.ts  # 设置分类入口的唯一定义
 │   │   ├── DimensionSummaryBar.tsx # 三个主 tab 共用的顶栏（圆形菜单按钮 + 当前学生 / 学科 / 同步状态）
 │   │   ├── DimensionAssignmentPicker.tsx
-│   │   ├── useRealtimeSynchronization.ts # 前台自动同步循环
+│   │   ├── useRealtimeSynchronization.ts # 前台自动同步循环与四类触发
 │   │   └── updateStatus.ts         # 设置页自更新状态文案
 │   ├── feature/
 │   │   ├── dimensions/             # 维度常量、SQL 条件、默认档案、档案 CRUD
@@ -172,7 +172,7 @@ error-workbench/
 │   │   ├── review/                 # 复习队列、SM-2 排程
 │   │   ├── statistics/             # 统计（P1）
 │   │   ├── artificial_intelligence/# Provider 配置、Prompt 模板、云端客户端、上传感知请求
-│   │   ├── synchronization/        # 发现、配对、协议、冲突合并、长期配对
+│   │   ├── synchronization/        # 发现、配对、协议、冲突合并、长期配对、自动同步策略
 │   │   ├── update/                 # Android 自更新、iPad 版本提示（占位）
 │   │   └── settings/               # Provider 配置、剪贴板交换、识别超时
 │   ├── data/
@@ -307,7 +307,7 @@ error-workbench/
 | 附件 | 附件二进制以 base64 放进加密 JSON 信封，`SHA-256` 校验后按哈希寻址写入，已存在则不覆盖 | 没有走 `binaryBody` / `ArrayBuffer` 二进制通道；明文 HTTP 库的字符串通道限制由此规避，代价是约 4/3 体积膨胀 |
 | 凭据同步 | `pull` / `push` 恒携带 `credentials`，配置与 API Key 默认随数据一起同步，直接写入对端钥匙串 | 取消两个开关，与设计稿的「默认不同步」相反；凭据仍不写 SQLite、不写同步日志 |
 | 同步前快照 | 第一次写入非空对端数据前自动拍一份记录快照（不含附件），保留 5 份、最小间隔 5 分钟、游标未变时跳过；快照失败中止本轮同步；同步页可回滚，回滚以新时间戳重写并登记变更日志，对端随之回滚（见 6.15） | 快照是归档格式的记录集合而不是 SQLite 文件副本；附件按哈希存储、不随快照保存也不会被回滚删除 |
-| 后台行为 | `useRealtimeSynchronization.ts` 前台自动启服务并每 10 秒循环同步，进非 active 停服务 / 停扫描 / 中止在途请求，回 active 恢复 | 仍不依赖后台保活与 `autoRestart`；同步不再需要用户每次点按钮 |
+| 后台行为 | `useRealtimeSynchronization.ts` 前台自动启服务，打开 App / 题库变化 / 每日到点立即同步、60 秒兜底轮询，进非 active 停服务 / 停扫描 / 中止在途请求，回 active 恢复 | 仍不依赖后台保活与 `autoRestart`；同步不再需要用户每次点按钮 |
 
 ### 6.5 Android 自更新
 
@@ -531,7 +531,9 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **持久身份**：`pairingIdentity.ts` 用 `local_pairing_secret` / `local_pairing_salt` / `local_pairing_code` 三个 `local_` 本机设置保存身份，`getOrCreateLocalPairingIdentity()` 首次生成后重启不变；`local_paired_peers` 保存对端长期密钥。`realtimeSynchronization.ts` 是纯逻辑层：`resolvePairingMode(peerCount)` 决定 `code` / `persistent`，`parsePairedPeers()` 对坏 JSON 与非法密钥降级并补齐缺省 `pairingCode`，`findPairedPeerService()` 按服务广播的模式分别校验 credential（`persistent` 用长期密钥、`code` 用已保存的配对码），`shouldInitiateSynchronization()` 做字典序发起方选举。`sessionCrypto.ts` 的 `derivePersistentSessionKey(secret, salt)` 与一次性 `deriveSessionKey(PIN, salt)` 分开。首次 `/pair` 用六位码派生密钥，加密响应下发 256 位长期密钥；两端各自保存对方密钥，角色互换后仍可免码连接。服务端首次配对后不会重启、广播仍是 `code`，因此 `PairingResponse` 同时下发 `pairingCode`、`PairingRequest` 带回 `clientPairingCode`，`findPairedPeerService()` 对 persistent 服务校验长期密钥、对 code 服务校验已保存的配对码，两种模式都能进入自动循环；否则当服务端恰好是字典序较小的一端时，同一会话内不会触发自动同步。清除配对记录会重新生成六位配对码并退回 `code` 模式。
 
-**前台循环**：`useRealtimeSynchronization.ts` 挂在 `WorkbenchApp`，`enabled = startupReady`。前台时自动 `startHostSession()` 并创建长时 NSD 扫描（服务列表过滤掉本机），每 `REALTIME_SYNCHRONIZATION_INTERVAL_MILLISECONDS = 10_000` 用 `findPairedPeerService()` 找已配对对端；只有字典序较大的一方发起 `synchronizeWithHost()`，`busyRef` 保证串行。`AppState` 变为非 active 时停服务、停扫描并用 `AbortController` 中止在途请求，回 active 自动恢复。首次配对使 `local_paired_peers` 数量从 0 变 1 时才提升 `pairingVersion` 重启临时服务切到 persistent 模式；常规同步不重启，避免打断对端连接。同步页改为复用 hook 的状态与服务列表，不再各自启停服务或单独扫描。
+**前台循环与触发策略**：`useRealtimeSynchronization.ts` 挂在 `WorkbenchApp`，`enabled = startupReady`、`dataVersion = refreshVersion`。前台时自动 `startHostSession()` 并创建长时 NSD 扫描（服务列表过滤掉本机），`REALTIME_SYNCHRONIZATION_INTERVAL_MILLISECONDS` 从 10 秒降为 60 秒，只作兜底轮询。四类触发共用 `triggerAutomaticSynchronization()`：`startup`（扫描回调一发现已配对设备就立即发起，不等间隔）、`data-changed`（`dataVersion` 变化后比对游标）、`daily`（距上次成功同步满 24 小时）、`poll`（60 秒兜底，捕捉对端上线等无本机写入的场景）。判定集中在 `automaticSynchronizationPolicy.ts` 的 `shouldRunAutomaticSynchronization()`：先检查前台、忙碌、已配对、已发现、字典序发起方与网段匹配，再按触发类型查游标或每日间隔；`shouldInitiateSynchronization()` 仍做发起方选举，`busyRef` 保证串行，`checkingTriggerRef` 保证判定不并发。`AppState` 变为非 active 时停服务、停扫描并用 `AbortController` 中止在途请求，回 active 自动恢复。首次配对使 `local_paired_peers` 数量从 0 变 1 时才提升 `pairingVersion` 重启临时服务切到 persistent 模式；常规同步不重启，避免打断对端连接。同步页改为复用 hook 的状态与服务列表，不再各自启停服务或单独扫描。
+
+**对应 WiFi 与本机状态**：`automaticSynchronizationPolicy.ts` 的 `describeLanNetworkKey()` 取 IPv4 前三段作 /24 网段，`resolveLanNetworkKey()` 用 `listLanAddresses()` 的 WiFi 优先排序结果取第一个；不需要 SSID/BSSID，也不需要位置权限。首次配对使 `local_paired_peers` 数量变化时记下当时网段；旧版本已有配对但没有记录时，数据库就绪后按当前网段补记一次。`automaticSynchronizationState.ts` 用 `local_automatic_synchronization_network` / `local_automatic_synchronization_last_synced_at` / `local_automatic_synchronization_cursor` 三个 `local_` 键持久化状态，`recordAutomaticSynchronizationSuccess()` 在同步成功时同时写时间与 `getCurrentSynchronizationCursor()`，因此同步写入不会在下一次 `dataVersion` 刷新时被误判成本机新变化。网段不匹配时不发自动同步，只在事件日志里提示一次；同步页显示网段与「当前在此网络 / 当前不在此网络」。App 未打开时不后台同步，下次打开由 startup 触发，日志按 `isDailyDue` 标明距上次同步满一天。
 
 **界面去重与权限精简**：`HomeScreen` 移除权限提示卡、云端配置引导卡、版本更新整块与本机信息整块，只保留录入与统计；`useAutomaticUpdate()` 的视图状态改传给 `SettingsScreen`，检查 / 下载 / 确认安装 / 稍后再说 / 跳过 / 状态文案统一在设置页，`updateStatus.ts` 提供 `describeAutomaticUpdatePhase()` / `isAutomaticUpdateAvailable()` / `describeAutomaticUpdateBadge()`；下载完成时设置页渲染内联确认卡，`isAutomaticUpdateAvailable()` 隐藏「下载更新包」按钮避免两条路径并存。`PermissionCenter` 用 `permissionVisibility.ts` 的 `selectVisiblePermissionDescriptors()` 过滤 `system-managed` 与 `not-applicable`，平台层 `readPermissionReport()` 仍返回完整报告；`docs/ui-preview.html` 包含设置与更新、局域网同步、学科与学生抽屉、档案图标与配色及更新包待确认屏（当前共十五屏），首页去掉版本更新块、可点选的维度 chip 与整个快捷录入区，顶部只留只读顶栏；独立统计页删除、统计平铺进首页，底部导航收敛为四项，各静态预览屏的 tabbar 全部同步。
 
@@ -565,7 +567,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **同步前快照与回滚**：`synchronizeWithHost()` 与 `startHostSession()` 接收 `beforeApplyingRemoteRecords(peerDisplayName)` 钩子，客户端在第一次非空 pull、服务端在第一次非空 push 前各调用一次，失败则中止（服务端返回 500）。`synchronizationSnapshot.ts` 负责 I/O，`snapshotRestore.ts` 是纯逻辑：文件名 `snapshot-<13 位时间戳>-<标签>.ewbsnapshot`，`selectExpiredSnapshots()` 保留最新 5 份，`shouldTakeSnapshot()` 判断间隔与游标。`planSnapshotRestore(current, snapshot, now, deviceId)` 对快照内记录以 `max(now, 当前 updatedAt + 1)`、`max(version) + 1` 重写，快照后新增的记录写墓碑，追加型实体只补缺失；`overwriteRecordsInTransaction()` 把 upsert 与变更日志放进同一个 `BEGIN IMMEDIATE` 事务。回滚前先补拍「回滚前」快照，回滚后把快照游标置为 `-1`，保证下一次同步前一定重拍。
 
-**手动 IP**：`manualHost.ts` 的 `parseManualHostAddress()`（IPv4、端口 1–65535、容忍 http 前缀 / 结尾斜杠 / 全角冒号 / 前导零）、`buildManualService()`（与 NSD 结果同形）、`selectLanAddresses()`（wlan / ap 优先，其次 eth，过滤 rmnet / ccmni / 回环）；原生 `NetworkAddressModule.kt` 列网卡 IPv4。`probeManualHost()` 拒绝连到本机设备标识。`useRealtimeSynchronization.ts` 用 `mergeServices()` 合并扫描结果与手动服务，手动设备同样参与 10 秒自动循环。
+**手动 IP**：`manualHost.ts` 的 `parseManualHostAddress()`（IPv4、端口 1–65535、容忍 http 前缀 / 结尾斜杠 / 全角冒号 / 前导零）、`buildManualService()`（与 NSD 结果同形）、`selectLanAddresses()`（wlan / ap 优先，其次 eth，过滤 rmnet / ccmni / 回环）；原生 `NetworkAddressModule.kt` 列网卡 IPv4。`probeManualHost()` 拒绝连到本机设备标识。`useRealtimeSynchronization.ts` 用 `mergeServices()` 合并扫描结果与手动服务，手动设备同样参与四类自动同步触发；这类服务不依赖 mDNS，进入前台时会先判定一次。
 
 **去手写（实验）**：`src/feature/handwriting_removal/imageEditProtocol.ts` 是纯逻辑（端点拼接、配置解析与沿用、`b64_json` / `url` 响应解析、魔数判型、裁切区域外扩 2%、HTTP 失败文案），`handwritingRemoval.ts` 负责编排：原生 `ImageCropModule.kt` 按 EXIF 旋正、降采样解码、裁切、长边缩到 1536px 存 JPEG → multipart `POST /images/edits`（3 分钟超时、可取消）→ 落盘并 `saveHandwritingRemovedAttachment()`。每题最多一张 `role = 'handwriting-removed'` 附件，替换时旧关联写墓碑并登记变更日志；列表缩略图与原图查询只取 `role IS NULL OR role = 'original'`。地址与模型名存 `app_setting` 并同步，API Key 存钥匙串 `image-edit-provider`，由 `credentialIdentifiers.ts` 并入同步凭据列表。
 
@@ -605,7 +607,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | Android 首期 | Android edge-to-edge 安全区 | `SafeAreaProvider` + `RNCSafeAreaView` 处理上下左右 inset，状态栏图标配色跟随主题，诊断页纯 JS 兜底 | Android 15+ 真机品牌头不被状态栏遮挡，底部导航避开系统手势条 | 已实现；真机待复核 |
 | Android 首期 | App Logo 与启动图标 | 矢量源稿、五档密度 PNG、adaptive icon、中文应用名 | 启动器显示新图标，覆盖升级保留本地数据 | 已实现；真机图标显示待确认 |
 | Android 首期 | 大模型配置明文与剪贴板交换 | API Key 明文回填、纯格式层校验、系统剪贴板导出导入 | 导出 JSON 含明文 Key，非法格式 / 版本 / 非 HTTPS 被拒绝 | 已实现 |
-| Android 首期 | 一次配对与前台实时同步 | 协议 v2、长期密钥、前台 10 秒循环、字典序发起方选举、进后台暂停 | 配对一次后两端前台自动收敛，无需再次输入配对码 | 已实现；双设备真机待复核 |
+| Android 首期 | 一次配对与前台实时同步 | 协议 v2、长期密钥、打开 App / 题库变化 / 每日 / 60 秒兜底四类触发、配对时局域网网段约束、字典序发起方选举、进后台暂停 | 配对一次后两端前台自动收敛，无需再次输入配对码 | 已实现；双设备真机待复核 |
 | Android 首期 | 各 tab 功能去重与权限精简 | 首页承载录入、四格指标与统计导出，更新入口收进设置页，权限中心隐藏系统托管项 | 首页不再有权限 / 配置 / 更新卡，权限页只列可操作状态 | 已实现 |
 | Android 首期 | 首页与统计合并、录入主行重做 | 统计全部平铺进首页下半部、删除独立统计 tab、底部四项；拍照 2/3（内部右侧「选照片」）+ 手动录入 1/3，删除整个快捷录入区与快速入库 UI 入口；统计区只留一行紧凑总览 | 四项导航且不含 `statistics`；三个录入入口各自接对回调；首页只有一套四格指标；旧统计页文件已删除；回归测试锁住 2:1 比例与总览文案 | 已实现 |
 | Android 首期 | 独立录入页与单一入口 | 首页只有一个「录入错题」按钮，打开录入页；拍照 / 相册 / 手动三种方式在录入页里选，默认选中上次用的方式；识别范围（记住上次选择）、开始按钮、识别阶段与进度条、取消都在录入页；离开录入页中止识别；校对页叠在录入页之上 | 首页源码只有一个 `ActionButton` 且不含识别范围与进度条；从校对页返回回到录入页；返回键弹出录入页时中止在途请求 | 已实现 |

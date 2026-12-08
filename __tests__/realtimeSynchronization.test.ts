@@ -124,8 +124,8 @@ describe('已配对设备清单解析', () => {
 });
 
 describe('前台自动同步循环的决策', () => {
-  test('自动同步间隔为 10 秒', () => {
-    expect(REALTIME_SYNCHRONIZATION_INTERVAL_MILLISECONDS).toBe(10_000);
+  test('兜底轮询间隔降为 60 秒', () => {
+    expect(REALTIME_SYNCHRONIZATION_INTERVAL_MILLISECONDS).toBe(60_000);
   });
 
   test('只有前台、空闲且本机标识字典序更大的一方主动发起', () => {

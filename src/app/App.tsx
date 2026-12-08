@@ -193,6 +193,7 @@ export default function WorkbenchApp() {
   const realtimeSynchronization = useRealtimeSynchronization({
     enabled: startupReady,
     onDataChanged: notifyDataChanged,
+    dataVersion: refreshVersion,
   });
 
   // 识别等待期间每秒刷新已用时，让用户知道请求仍在进行、还剩多少上限。

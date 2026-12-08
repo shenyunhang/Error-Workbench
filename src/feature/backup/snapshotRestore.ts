@@ -155,7 +155,7 @@ export interface SnapshotDecisionInput {
 /**
  * 两个条件都满足才写新快照：
  * - 变更日志游标与上份快照不同（数据没变就和上份一样，不必再写）；
- * - 距上份快照超过最小间隔（实时同步每 10 秒一轮，避免连续写盘挤掉更早的回滚点）。
+ * - 距上份快照超过最小间隔（自动同步有 1 分钟兜底轮询，避免连续写盘挤掉更早的回滚点）。
  */
 export function shouldTakeSnapshot(input: SnapshotDecisionInput): boolean {
   if (input.lastSnapshotAt === null || input.lastSnapshotCursor === null) {

@@ -264,7 +264,7 @@ export default function SynchronizationScreen({
         isDarkMode={isDarkMode}
       />
       <Text style={[applicationStyles.note, { color: palette.mutedText }]}>
-        首次在同一 WiFi 下输入一次六位配对码，之后两台设备只要都在前台就会自动保持同步。大模型配置（含 API Key 明文）随数据一起同步；App 进入后台会暂停，回到前台自动恢复，不占用后台常驻服务。数据不经过任何服务器。
+        首次在同一 WiFi 下输入一次六位配对码，之后在配对时那个局域网里，打开 App、题库有变化、每天到点都会自动同步，另有 1 分钟兜底检查；换 WiFi 会暂停自动同步。大模型配置（含 API Key 明文）随数据一起同步；App 进入后台会暂停，回到前台自动恢复，不占用后台常驻服务。数据不经过任何服务器。
       </Text>
 
       {permissionGuidance !== null ? (
@@ -325,7 +325,26 @@ export default function SynchronizationScreen({
         />
         <StatusLine
           label="自动同步"
-          value={realtime.isSynchronizing ? '正在同步…' : '空闲（每 10 秒检查一次）'}
+          value={
+            realtime.isSynchronizing
+              ? '正在同步…'
+              : '打开 App / 题库变化 / 每日 · 1 分钟兜底'
+          }
+          isDarkMode={isDarkMode}
+        />
+        <StatusLine
+          label="对应 WiFi"
+          value={
+            realtime.automaticSynchronizationNetworkKey === null
+              ? '尚未记录'
+              : `${realtime.automaticSynchronizationNetworkKey}.0/24 · ${
+                  realtime.isOnPairedNetwork === true
+                    ? '当前在此网络'
+                    : realtime.isOnPairedNetwork === false
+                      ? '当前不在此网络'
+                      : '待检测'
+                }`
+          }
           isDarkMode={isDarkMode}
         />
         <StatusLine
@@ -349,7 +368,7 @@ export default function SynchronizationScreen({
           </>
         ) : (
           <MessageText isDarkMode={isDarkMode}>
-            长期配对凭据已保存，无需再输入配对码。两台设备都保持前台即可自动同步。
+            长期配对凭据已保存，无需再输入配对码。在配对时那个 WiFi 下，两台设备都保持前台即可自动同步；换 WiFi 后自动同步会暂停。
           </MessageText>
         )}
         {realtime.lastError !== null ? (

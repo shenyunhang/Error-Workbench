@@ -1,10 +1,13 @@
+import { AUTOMATIC_SYNCHRONIZATION_POLL_INTERVAL_MILLISECONDS } from './automaticSynchronizationPolicy';
 import type { PairingMode } from './protocol';
 
 /**
  * 前台自动同步循环：只有 App 在前台时运行，不引入 Android 后台常驻服务。
  * 进后台立即停止临时服务、发现扫描与定时器，回前台自动恢复。
+ * 兜底轮询从 10 秒降频到 1 分钟，打开 App、题库变化与每日到点会立即触发。
  */
-export const REALTIME_SYNCHRONIZATION_INTERVAL_MILLISECONDS = 10_000;
+export const REALTIME_SYNCHRONIZATION_INTERVAL_MILLISECONDS =
+  AUTOMATIC_SYNCHRONIZATION_POLL_INTERVAL_MILLISECONDS;
 export const REALTIME_DISCOVERY_DURATION_MILLISECONDS = 6 * 60 * 60 * 1000;
 
 /** 本机长期配对身份与已配对设备清单都只存本机，local_ 前缀不参与数据同步。 */
