@@ -125,7 +125,9 @@ export type CloudFailureReason =
   | 'response-not-json'
   | 'response-shape-invalid'
   | 'cancelled'
-  | 'timeout';
+  | 'timeout'
+  /** 照片请求体还没传完就到了上限，与模型推理超时分开报。 */
+  | 'upload-timeout';
 
 export class CloudRequestError extends Error {
   readonly reason: CloudFailureReason;

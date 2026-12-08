@@ -223,7 +223,7 @@ export default function CaptureScreen({
           ) : null}
           {capturePhase === 'cloud' ? (
             <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
-              推理型视觉模型可能较慢；超时后照片会保留并退回手动录入。不想等可以直接取消，返回上一页也会取消。
+              推理型视觉模型可能较慢，识别超时从照片上传完成后起算；超时后照片会保留并退回手动录入。不想等可以直接取消，返回上一页也会取消。
             </Text>
           ) : null}
           {canCancelCapture ? (

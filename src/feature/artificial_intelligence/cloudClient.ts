@@ -1,6 +1,10 @@
 import { normalizeRecognizedSubject } from '../capture/subjectRecognition';
 import { normalizeCloudBoundingBox } from './boundingBoxNormalization';
 import {
+  postCloudImageRequest,
+  type CloudHttpResponse,
+} from './cloudImageUploadRequest';
+import {
   hasChatCompletionResponseShape,
   readChatCompletionError,
   readChoiceAnyText,
@@ -78,6 +82,8 @@ async function requestChatCompletion(
   options: CloudRequestOptions,
   systemPrompt: string,
   userContent: string | Array<Record<string, unknown>>,
+  /** 带照片的请求：识别超时从请求体上传完成后才起算。 */
+  waitForImageUpload = false,
 ): Promise<unknown> {
   if (!options.baseUrl || !options.modelName || !options.apiKey) {
     throw new CloudRequestError('configuration-missing', '云端模型配置不完整');
@@ -85,11 +91,28 @@ async function requestChatCompletion(
 
   const controller = new AbortController();
   let timedOut = false;
+  let uploadTimedOut = false;
   let cancelledByUser = false;
-  const timeout = setTimeout(() => {
-    timedOut = true;
+  // 纯文本请求没有上传阶段，识别计时立刻开始；带照片的请求先跑上传计时。
+  let recognitionStarted = !waitForImageUpload;
+  const abortForTimeout = () => {
+    if (recognitionStarted) {
+      timedOut = true;
+    } else {
+      uploadTimedOut = true;
+    }
     controller.abort();
-  }, options.timeoutMilliseconds);
+  };
+  let timeout = setTimeout(abortForTimeout, options.timeoutMilliseconds);
+  const handleUploadComplete = () => {
+    if (recognitionStarted) {
+      return;
+    }
+    recognitionStarted = true;
+    clearTimeout(timeout);
+    // 上传完成后重新拿满用户设置的识别超时，上传耗时不吃推理预算。
+    timeout = setTimeout(abortForTimeout, options.timeoutMilliseconds);
+  };
   const externalSignal = options.signal;
   const handleExternalAbort = () => {
     cancelledByUser = true;
@@ -111,24 +134,38 @@ async function requestChatCompletion(
     }
   }
 
+  const url = normalizeBaseUrl(options.baseUrl);
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${options.apiKey}`,
+  };
+  const body = JSON.stringify({
+    model: options.modelName,
+    temperature: options.temperature,
+    stream: false,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userContent },
+    ],
+  });
+
   try {
-    const response = await fetch(normalizeBaseUrl(options.baseUrl), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${options.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: options.modelName,
-        temperature: options.temperature,
-        stream: false,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userContent },
-        ],
-      }),
-      signal: controller.signal,
-    });
+    // 图片识别改走带上传进度的 XMLHttpRequest：上传完成事件把同一份
+    // timeoutMilliseconds 从上传阶段切到识别阶段；纯文本请求仍用 fetch。
+    const response = waitForImageUpload
+      ? await postCloudImageRequest({
+          url,
+          headers,
+          body,
+          signal: controller.signal,
+          onUploadComplete: handleUploadComplete,
+        })
+      : await fetch(url, {
+          method: 'POST',
+          headers,
+          body,
+          signal: controller.signal,
+        });
 
     if (!response.ok) {
       throw new CloudRequestError(
@@ -172,6 +209,12 @@ async function requestChatCompletion(
     if (cancelledByUser) {
       throw new CloudRequestError('cancelled', '已取消识别，照片未发送到云端');
     }
+    if (uploadTimedOut) {
+      throw new CloudRequestError(
+        'upload-timeout',
+        `照片上传超时（${Math.round(options.timeoutMilliseconds / 1000)} 秒）：请检查网络后重试，或到「设置 → 识别超时」调长`,
+      );
+    }
     if (timedOut) {
       throw new CloudRequestError(
         'timeout',
@@ -196,7 +239,9 @@ async function requestChatCompletion(
 }
 
 /** HTTP 错误带上服务端原因；402 额外说明是余额问题，不是配置写错。 */
-async function describeFailedResponse(response: Response): Promise<string> {
+async function describeFailedResponse(
+  response: CloudHttpResponse,
+): Promise<string> {
   let body = '';
   try {
     body = await response.text();
@@ -256,6 +301,7 @@ export const cloudClient: CloudClient = {
       options,
       STRUCTURE_PROBLEM_SYSTEM_PROMPT,
       content,
+      true,
     )) as Record<string, unknown>;
 
     return mapStructuredProblemResult(result);
@@ -286,6 +332,7 @@ export const cloudClient: CloudClient = {
       options,
       STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT,
       content,
+      true,
     )) as Record<string, unknown>;
     const rawProblems = Array.isArray(result.problems) ? result.problems : [];
     const parsedProblems: ProblemCandidateResult[] = rawProblems

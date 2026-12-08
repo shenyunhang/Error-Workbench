@@ -171,7 +171,7 @@ error-workbench/
 │   │   ├── library/                # 错题库分组、折叠与列表行纯逻辑层
 │   │   ├── review/                 # 复习队列、SM-2 排程
 │   │   ├── statistics/             # 统计（P1）
-│   │   ├── artificial_intelligence/# Provider 配置、Prompt 模板、云端客户端
+│   │   ├── artificial_intelligence/# Provider 配置、Prompt 模板、云端客户端、上传感知请求
 │   │   ├── synchronization/        # 发现、配对、协议、冲突合并、长期配对
 │   │   ├── update/                 # Android 自更新、iPad 版本提示（占位）
 │   │   └── settings/               # Provider 配置、剪贴板交换、识别超时
@@ -433,11 +433,13 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 ### 6.11 识别等待控制与题界坐标系
 
-**等待链路**：`App.tsx` 的 `handleCapture()` 为每次云端识别创建一个 `AbortController`，把 `signal` 经 `buildCloudRequestOptions(signal)` → `captureProblemCandidates()` → `cloudClient.requestChatCompletion()` 传到 `fetch`。内部超时定时器与用户取消共用一个 controller：取消时抛 `CloudRequestError('cancelled')`，超时时抛 `CloudRequestError('timeout')`，两者都与普通网络错误区分开。录入页在 `isCapturing` 期间每秒刷新「已用时 N 秒 · 上限 M 秒」与进度条，并给出「取消识别」；`capturePhase` 区分打开相机 / 相册与云端识别两个阶段，阶段文案、进度换算由 `src/app/captureEntry.ts` 的 `describeCapturePhase()` / `computeCaptureProgress()` / `describeCaptureElapsed()` 给出。识别中的状态只显示在录入页，不再写进全局提示条，首页也不再有任何识别中的状态。
+**等待链路**：`App.tsx` 的 `handleCapture()` 为每次云端识别创建一个 `AbortController`，把 `signal` 经 `buildCloudRequestOptions(signal)` → `captureProblemCandidates()` → `cloudClient.requestChatCompletion()` 传到带图请求的 `postCloudImageRequest()` 或纯文本请求的 `fetch`。内部超时定时器与用户取消共用一个 controller：取消时抛 `CloudRequestError('cancelled')`，识别阶段超时抛 `CloudRequestError('timeout')`，上传阶段超时抛 `CloudRequestError('upload-timeout')`，三者都与普通网络错误区分开。录入页在 `isCapturing` 期间每秒刷新「已用时 N 秒 · 上限 M 秒」与进度条，并给出「取消识别」；`capturePhase` 区分打开相机 / 相册与云端识别两个阶段，阶段文案、进度换算由 `src/app/captureEntry.ts` 的 `describeCapturePhase()` / `computeCaptureProgress()` / `describeCaptureElapsed()` 给出。识别中的状态只显示在录入页，不再写进全局提示条，首页也不再有任何识别中的状态。
+
+**两阶段超时**：`fetch` 不暴露请求体发送进度，识别超时原来从「请求发出」起算，慢网络下上传 base64 图片会吃掉模型推理的预算。`cloudImageUploadRequest.ts` 改用平台的 `XMLHttpRequest`：Android `NetworkingModule.kt` 用 `ProgressRequestBody` 包住每个请求体，写满 `contentLength` 时必发一次 `didSendNetworkData`，`XMLHttpRequest.js` 的 `__didUploadProgress()` 把它 dispatch 成 `upload` 的 `progress` 事件；`isUploadCompleteProgress()` 只认 `lengthComputable && total > 0 && loaded >= total`，响应头到达（`readyState >= 2`）再兜一次底，避免只发中途进度的运行环境让识别计时永远不启动。`cloudClient.ts` 的 `handleUploadComplete()` 清掉上传阶段的计时器，再用同一份 `timeoutMilliseconds` 重新起识别计时，重复事件由 `recognitionStarted` 挡住；纯文本请求没有上传阶段，计时立刻开始。没有平台 XHR 实现的运行环境（含 Node 测试环境）退化为 `fetch`，按请求发出时起算。录入页的「已用时 / 上限 / 进度」仍从按下开始按钮起算，含打开相机、选图与上传，与实际超时不是同一个起点。
 
 **录入页**：首页只有一个「录入错题」按钮，调用 `onOpenCapture()`，`App.tsx` 的 `handleOpenCapture()` 压入 `{ kind: 'capture' }` 路由（覆盖层，不显示顶栏与底部导航）。`CaptureScreen` 用 `readLastCaptureMethod()` 默认选中上次用的方式（`local_capture_method`，默认拍照），切换时 `saveLastCaptureMethod()` 写回；识别范围只在拍照 / 相册两种云端方式下显示，上次选择由 `capturePreferences.ts` 的 `readLastCaptureScope()` / `saveLastCaptureScope()` 读写 `local_capture_scope`。页面挂载时只读调用一次 `inspectCloudConfiguration()`，未配置时显示警告条与「去设置 AI 设置」（会先中止进行中的识别再切到设置 tab）。开始按钮调用 `handleStartCapture(method, scope)`：`manual` 走 `handleManualCapture()`，其余走 `handleCapture()`。`openCaptureReview()` 只在栈顶仍是录入页时压入校对页，所以校对页叠在录入页之上、返回回到录入页；提交后 `switchToTab('library')` 一次清掉两层。离开录入页时，`goBack()` 与全局 `hardwareBackPress` 都先经 `abortCaptureWhenLeaving()`：弹出的是 `capture` 或 `capture-review` 路由且有在途请求就 `abort()`，不写入任何题目。`shouldShowGlobalMessage()` 让全局提示条在录入页例外可见，打开相机失败、识别失败与「已取消识别」能直接显示在录入页上方。
 
-**单次请求**：`captureProblemCandidates()` 以前在多题请求失败时无条件再发一次单题请求，且两次都用同样的 60 秒上限，超时场景下最坏等待翻倍。现在只有 `response-not-json` / `response-shape-invalid` 这类「服务返回了内容但格式不兼容」才重试一次，且把这次重试的超时压到 20 秒；超时、网络中断、401/403、用户取消都直接保留照片退回手动录入。`IMAGE_PICKER_OPTIONS` 用长边 1600px、质量 0.8：密集田字格在低分辨率下边框容易糊在一起，小模型给的归一化题界会偏大或跨行，保住格子边框比省一点上传体积更重要；坐标是归一化的，改参数不影响题界。识别上限由 `capturePreferences.ts` 读写 `local_capture_timeout_seconds`（30 / 60 / 120 / 180 秒，默认 60 秒，`local_` 前缀不参与局域网同步），设置页可选，首页与云端请求读同一个值。
+**单次请求**：`captureProblemCandidates()` 以前在多题请求失败时无条件再发一次单题请求，且两次都用同样的 60 秒上限，超时场景下最坏等待翻倍。现在只有 `response-not-json` / `response-shape-invalid` 这类「服务返回了内容但格式不兼容」才重试一次，且把这次重试的超时压到 20 秒；超时、网络中断、401/403、用户取消都直接保留照片退回手动录入。`IMAGE_PICKER_OPTIONS` 用长边 1600px、质量 0.8：密集田字格在低分辨率下边框容易糊在一起，小模型给的归一化题界会偏大或跨行，保住格子边框比省一点上传体积更重要；坐标是归一化的，改参数不影响题界。识别上限由 `capturePreferences.ts` 读写 `local_capture_timeout_seconds`（30 / 60 / 120 / 180 秒，默认 60 秒，`local_` 前缀不参与局域网同步），设置页可选，上传阶段与识别阶段各读一次同一个值；`upload-timeout` 与 `timeout` 都不进入 `isFormatOnlyCloudError()`，不触发单题重试。
 
 **坐标系**：`capture/imageDisplay.ts` 的 `computeImageDisplayLayout()` 返回等比布局（高度受 200～600 约束时宽度一起缩放），校对页与详情页都把 `<Image>` 设成 `width/height: '100%'` 铺满同一个 `cropSurface`，题界叠图与 `PanResponder` 也用这个容器；外层 `imageSurfaceFrame` 只测可用宽度并居中，容器自己的 `onLayout` 继续供手势换算，避免测量与布局互相反馈。旧实现图片固定 240dp 高、容器固定 260dp 高，详情页还用 `resizeMode="contain"` 留白，同一个 `y=0.8` 在照片与框上落在不同像素位置，越靠下偏差越大；后来只夹高度而把宽度留在 100%，带 EXIF 方向的照片仍会被 `stretch` 非等比拉伸。`computeImageDisplayHeight()` 只保留给没有题界的图片卡片（空白题图）。
 
@@ -593,7 +595,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 统计 Dashboard | 知识点/难度/时间维度正确率 + 云端薄弱点总结 | 数据与 `review_attempt` 聚合结果一致 | 已实现 |
 | P1 | AI 流式讲解对话 | SSE，绑定题目上下文 | 中断后可恢复历史会话 | 已实现 |
 | P1 | 题界精度调优 | 0.01 步长微调、整页重置、清除、等比布局与尺寸同源、坐标制式容错、过大/重叠框标记复核、密集格子题干补全、第十版整题提示词、重画题界、显式「＋ 添加题界」模式与框角 ✕ 删除 | 图片与题界共用同一容器，校对页与详情页同尺寸同比例，云端百分比/千分格/像素坐标都能换算；非编辑态在照片上滑动只滚动页面、不新增框；样本 51 的 25 题真值框上题干覆盖率约 0.77 | 已实现；倒置、横置、透视拍摄的真值框评测未覆盖 |
-| P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、失败不再二次请求 | 取消后立即返回，超时不翻倍等待 | 已实现 |
+| P1 | 识别等待控制 | 已用时与上限、取消识别、超时可选、上传完成后起算识别超时、失败不再二次请求 | 取消后立即返回，超时不翻倍等待，上传耗时不吃模型推理预算 | 已实现 |
 | Android 首期 | 学科与学生档案划分 | schema 4（`student` 表、`problem.subject_id` / `student_id`）、默认档案与升级回填、同步实体与旧备份兼容 | 旧题归入默认学生，两端同步后档案与归属一致，旧 `.ewbbackup` 可导入 | 已实现 |
 | Android 首期 | 学科与学生侧滑抽屉 | 三个主 tab 只读顶栏（圆形菜单按钮 + 当前学生 / 学科 / 同步状态）、遮罩 + 固定深色面板、含「全部 / 未分类」的切换列表与「＋ 新增学生 / ＋ 新增科目」入口、底部同步状态、字段优先的头像与图标 | 点一行即切换当前学生 / 学科，特殊值行同样高亮；主 tab 不再有可点选的维度 chip；不加运行时权限 | 已实现；真机待复核 |
 | Android 首期 | 可编辑的档案图标与配色 | schema 5 五个新列、固定色板与 emoji 白名单、字段优先解析 + 按名称映射兜底、纳入同步字段与旧备份兼容 | 改名或同名档案图标不变；两端同步后外观一致；schema 4 旧档可导入；两端 schemaVersion 不一致被拒绝 | 已实现；双设备真机待复核 |
