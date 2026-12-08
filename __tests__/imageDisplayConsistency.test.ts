@@ -95,8 +95,10 @@ describe('两屏坐标系接线', () => {
     }
     expect(reviewSource).toContain('width: displayLayout.width');
     expect(reviewSource).toContain('height: displayLayout.height');
-    expect(detailSource).toContain('width: imageDisplayLayout.width');
-    expect(detailSource).toContain('height: imageDisplayLayout.height');
+    // 详情页默认用本题裁切布局，「查看整页」才回落到 imageDisplayLayout。
+    expect(detailSource).toContain('width: surfaceLayout.width');
+    expect(detailSource).toContain('height: surfaceLayout.height');
+    expect(detailSource).toContain(': imageDisplayLayout');
     expect(reviewSource).toContain('computeImageDisplayLayout(');
     expect(reviewSource).toContain('onLayout={handleSurfaceLayout}');
     expect(reviewSource).toContain('surfaceSizeRef.current');

@@ -16,6 +16,7 @@ import {
   DOUBLE_TAP_WINDOW_MS,
   IDENTITY_TRANSFORM,
   clampTranslation,
+  computeContainedScale,
   computeContainedSize,
   distanceBetween,
   focusOnBoundingBox,
@@ -53,7 +54,9 @@ function touchesOf(event: GestureResponderEvent): Point[] {
 
 /**
  * 全屏原图查看器：双指缩放（以捏合中点为不动点）、单指拖动、双击放大/复位，
- * 「只看本题」把题界框放大到视口中央。整个页面在导航栈里，返回键直接关闭。
+ * 「只看本题」把题界框放大到视口中央；详情页带 focusProblemOnOpen 时打开即聚焦。
+ * 图片按原图像素尺寸解码、内层 transform 等比缩到 contain 尺寸，避免 Android
+ * 按显示尺寸降采样后放大本题糊成一片。整个页面在导航栈里，返回键直接关闭。
  * 只用 RN 自带的 PanResponder + Animated，不引入手势库。
  */
 export default function ImageViewerScreen({
@@ -73,6 +76,10 @@ export default function ImageViewerScreen({
   );
   const contained = useMemo(
     () => computeContainedSize(viewport, imageSize),
+    [viewport, imageSize],
+  );
+  const decodeScale = useMemo(
+    () => computeContainedScale(viewport, imageSize),
     [viewport, imageSize],
   );
 
@@ -243,6 +250,31 @@ export default function ImageViewerScreen({
     applyTransform(focusOnBoundingBox(boundingBox, viewport, contained), true);
   }, [applyTransform, boundingBox, contained, viewport]);
 
+  // 详情页的「点击放大」带 focusProblemOnOpen：视口与原图尺寸都就绪后直接
+  // 把本题放到视口中央，不用再点一次「只看本题」。只在打开时做一次。
+  const autoFocusedRef = useRef(false);
+  useEffect(() => {
+    if (
+      !target.focusProblemOnOpen ||
+      autoFocusedRef.current ||
+      boundingBox === null ||
+      imageSize === null ||
+      viewport.width <= 0 ||
+      contained.width <= 0
+    ) {
+      return;
+    }
+    autoFocusedRef.current = true;
+    applyTransform(focusOnBoundingBox(boundingBox, viewport, contained), false);
+  }, [
+    applyTransform,
+    boundingBox,
+    contained,
+    imageSize,
+    target.focusProblemOnOpen,
+    viewport,
+  ]);
+
   return (
     <View style={applicationStyles.imageViewerRoot}>
       <StatusBar barStyle="light-content" />
@@ -271,7 +303,21 @@ export default function ImageViewerScreen({
           }}>
           <Image
             source={{ uri: imageUri }}
-            style={applicationStyles.imageViewerImage}
+            style={
+              imageSize === null
+                ? applicationStyles.imageViewerImage
+                : [
+                    applicationStyles.imageViewerImage,
+                    applicationStyles.imageViewerDecodedImage,
+                    {
+                      width: imageSize.width,
+                      height: imageSize.height,
+                      left: (contained.width - imageSize.width) / 2,
+                      top: (contained.height - imageSize.height) / 2,
+                      transform: [{ scale: decodeScale }],
+                    },
+                  ]
+            }
             resizeMode="stretch"
           />
           {showBoundingBox && boundingBox !== null ? (
@@ -313,7 +359,7 @@ export default function ImageViewerScreen({
           <Text style={applicationStyles.imageViewerToolbarText}>↺ 复位</Text>
         </TouchableOpacity>
       </View>
-      <Text style={applicationStyles.imageViewerHint}>双指缩放 · 拖动查看 · 双击放大或复位</Text>
+      <Text style={applicationStyles.imageViewerHint}>双指缩放 · 拖动查看 · 双击放大或复位 · 复位可看整页</Text>
     </View>
   );
 }

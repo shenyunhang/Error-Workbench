@@ -45,6 +45,7 @@ import {
   resolveAttachmentImageSize,
 } from '../../feature/capture/imageDisplay';
 import { parseNormalizedBoundingBox } from '../../feature/capture/boundingBox';
+import { computeDetailImageCropLayout } from '../../feature/image_viewer/detailImageCrop';
 import type { ImageViewerTarget } from '../navigationStack';
 import { DimensionAssignmentPicker } from '../DimensionAssignmentPicker';
 import { BlankProblemImageCard } from '../BlankProblemImageCard';
@@ -162,6 +163,8 @@ export default function ProblemDetailScreen({
   } | null>(null);
   /** 外层可用宽度；图片容器按它算出等比布局后可能更窄并居中。 */
   const [availableWidth, setAvailableWidth] = useState(1);
+  /** 整页原图是可选的回退视图，默认显示带上下文的本题裁切。 */
+  const [showEntireImage, setShowEntireImage] = useState(false);
   const attachmentPath = detail?.attachments.find(
     entry => entry.role === 'original' && entry.relativePath.length > 0,
   )?.relativePath;
@@ -199,6 +202,11 @@ export default function ProblemDetailScreen({
       isMounted = false;
     };
   }, [attachmentPath, detail]);
+
+  // 换一道题时回到默认的本题裁切视图，不把「查看整页」带到下一题。
+  useEffect(() => {
+    setShowEntireImage(false);
+  }, [problemIdentifier]);
 
   const refreshExtra = useCallback(() => {
     try {
@@ -419,6 +427,26 @@ export default function ProblemDetailScreen({
     imageSize?.width ?? null,
     imageSize?.height ?? null,
   );
+  // 没有题界或读不到原图尺寸时自然回落到整页等比显示，旧的附件不至于空白。
+  const detailImageCrop = computeDetailImageCropLayout({
+    naturalSize: imageSize,
+    boundingBox,
+    availableWidth,
+  });
+  const isShowingCroppedImage = !showEntireImage && detailImageCrop !== null;
+  const surfaceLayout = isShowingCroppedImage
+    ? detailImageCrop.frame
+    : imageDisplayLayout;
+  const boxPosition = isShowingCroppedImage
+    ? detailImageCrop.boundingBoxPosition
+    : boundingBox === null
+      ? null
+      : {
+          left: boundingBox.x * 100,
+          top: boundingBox.y * 100,
+          width: boundingBox.width * 100,
+          height: boundingBox.height * 100,
+        };
 
   return (
     <ScrollView
@@ -541,6 +569,16 @@ export default function ProblemDetailScreen({
             </Card>
           ) : null}
 
+          {detailImageCrop !== null ? (
+            <View style={applicationStyles.detailImageModeRow}>
+              <CompactButton
+                label={showEntireImage ? '◎ 只看本题' : '▣ 查看整页'}
+                onPress={() => setShowEntireImage(current => !current)}
+                isDarkMode={isDarkMode}
+              />
+            </View>
+          ) : null}
+
           {attachment !== undefined ? (
             <View
               style={applicationStyles.imageSurfaceFrame}
@@ -556,32 +594,45 @@ export default function ProblemDetailScreen({
                     relativePath: attachment.relativePath,
                     boundingBox: attachment.boundingBox,
                     title: '题目原图',
+                    focusProblemOnOpen: true,
                   })
                 }
                 style={[
                   applicationStyles.cropSurface,
                   {
-                    width: imageDisplayLayout.width,
-                    height: imageDisplayLayout.height,
+                    width: surfaceLayout.width,
+                    height: surfaceLayout.height,
                   },
                 ]}>
                 <Image
                   source={{
                     uri: `file://${resolveAttachmentAbsolutePath(attachment.relativePath)}`,
                   }}
-                  style={applicationStyles.attachmentImage}
+                  style={
+                    isShowingCroppedImage
+                      ? [
+                          applicationStyles.detailCropImage,
+                          {
+                            width: detailImageCrop.image.width,
+                            height: detailImageCrop.image.height,
+                            left: detailImageCrop.image.left,
+                            top: detailImageCrop.image.top,
+                          },
+                        ]
+                      : applicationStyles.attachmentImage
+                  }
                   resizeMode="stretch"
                 />
-                {boundingBox !== null ? (
+                {boxPosition !== null ? (
                   <View
                     pointerEvents="none"
                     style={[
                       applicationStyles.boundingBox,
                       {
-                        left: `${boundingBox.x * 100}%`,
-                        top: `${boundingBox.y * 100}%`,
-                        width: `${boundingBox.width * 100}%`,
-                        height: `${boundingBox.height * 100}%`,
+                        left: `${boxPosition.left}%`,
+                        top: `${boxPosition.top}%`,
+                        width: `${boxPosition.width}%`,
+                        height: `${boxPosition.height}%`,
                       },
                     ]}
                   />

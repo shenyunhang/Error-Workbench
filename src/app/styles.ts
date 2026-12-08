@@ -307,6 +307,15 @@ export const applicationStyles = StyleSheet.create({
 
   // 题界：高度由外层 cropSurface 决定，图片必须与题界容器完全重合。
   attachmentImage: { width: '100%', height: '100%', borderRadius: RADIUS.small },
+  /** 详情页按题界裁切时整张图片按更大比例渲染，由容器裁掉窗口外部分。 */
+  detailCropImage: { position: 'absolute' },
+  /** 题图「查看整页 / 只看本题」切换按钮右对齐。 */
+  detailImageModeRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    justifyContent: 'flex-end',
+  },
   boundingBox: {
     position: 'absolute',
     borderWidth: 2,
@@ -410,6 +419,8 @@ export const applicationStyles = StyleSheet.create({
     overflow: 'hidden',
   },
   imageViewerImage: { width: '100%', height: '100%' },
+  /** 按原图像素尺寸解码，再由 transform 等比缩到 contain 尺寸，避免放大后模糊。 */
+  imageViewerDecodedImage: { position: 'absolute' as const },
   imageViewerFooter: {
     flexDirection: 'row',
     justifyContent: 'center',

@@ -38,6 +38,24 @@ export function clampScale(scale: number): number {
   return Math.min(MAXIMUM_ZOOM_SCALE, Math.max(MINIMUM_ZOOM_SCALE, scale));
 }
 
+/**
+ * contain 比例：原图像素到视口里显示尺寸的比值。
+ * 全屏查看器按原图像素尺寸解码、再用这个比例绘制，避免 Android 图片组件
+ * 按显示尺寸降采样后，「只看本题」把一张小位图放大 5 倍而糊成一片。
+ */
+export function computeContainedScale(viewport: Size, image: Size | null): number {
+  if (
+    image === null ||
+    image.width <= 0 ||
+    image.height <= 0 ||
+    viewport.width <= 0 ||
+    viewport.height <= 0
+  ) {
+    return 1;
+  }
+  return Math.min(viewport.width / image.width, viewport.height / image.height);
+}
+
 /** contain 模式下图片在视口里实际占用的尺寸（缩放前）。 */
 export function computeContainedSize(viewport: Size, image: Size | null): Size {
   if (
@@ -49,7 +67,7 @@ export function computeContainedSize(viewport: Size, image: Size | null): Size {
   ) {
     return { width: Math.max(0, viewport.width), height: Math.max(0, viewport.height) };
   }
-  const ratio = Math.min(viewport.width / image.width, viewport.height / image.height);
+  const ratio = computeContainedScale(viewport, image);
   return { width: image.width * ratio, height: image.height * ratio };
 }
 

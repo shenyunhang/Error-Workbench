@@ -19,6 +19,8 @@ export interface ImageViewerTarget {
   relativePath: string;
   boundingBox: string | null;
   title: string;
+  /** 打开时就把题界放大到视口中央，用于详情页的「点击放大」。 */
+  focusProblemOnOpen?: boolean;
 }
 
 /** 二级页与覆盖层路由；主 tab 不进栈，只作为底座。 */
