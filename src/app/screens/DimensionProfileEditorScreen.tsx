@@ -12,7 +12,6 @@ import {
   normalizeDimensionEmoji,
   normalizeProfilePhotoSha256,
 } from '../../feature/dimensions/dimensionAppearance';
-import { isSystemDefaultStudentProfile } from '../../feature/dimensions/dimensionConstants';
 import {
   persistProfilePhoto,
   pickProfilePhoto,
@@ -116,11 +115,6 @@ export default function DimensionProfileEditorScreen({
     pendingPhoto !== null
       ? `data:${pendingPhoto.mimeType};base64,${pendingPhoto.base64Data}`
       : resolveProfilePhotoUri(form.photoSha256);
-  const isProtected =
-    dimensionKind === 'student' &&
-    profileIdentifier !== null &&
-    isSystemDefaultStudentProfile(profileIdentifier);
-
   const finish = (message: string) => {
     reloadDimensionProfiles();
     onDataChanged();
@@ -216,7 +210,7 @@ export default function DimensionProfileEditorScreen({
   };
 
   const handleDelete = () => {
-    if (profileIdentifier === null || profile === null || isProtected) {
+    if (profileIdentifier === null || profile === null) {
       return;
     }
     Alert.alert(
@@ -263,11 +257,6 @@ export default function DimensionProfileEditorScreen({
         />
       ) : (
         <>
-          {isProtected ? (
-            <Banner tone="info" icon="◇" isDarkMode={isDarkMode}>
-              这是系统默认学生，用作新录入的兜底归属：可以改名、换头像与配色，但不能删除。
-            </Banner>
-          ) : null}
           <Banner tone="info" icon="◇" isDarkMode={isDarkMode}>
             {`可以拍照或从相册选一张${appearanceLabel}照片，有照片时盖住${appearanceLabel}字形；移除照片就回到 emoji 与配色。照片、${appearanceLabel}与配色都会随局域网同步，保存后回到档案划分列表。`}
           </Banner>
@@ -446,7 +435,7 @@ export default function DimensionProfileEditorScreen({
             </View>
           </Card>
 
-          {!isCreating && !isProtected ? (
+          {!isCreating ? (
             <Card isDarkMode={isDarkMode} compact>
               <StatusLine
                 label="档案操作"

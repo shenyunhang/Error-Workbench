@@ -7,7 +7,6 @@ import {
   normalizeDimensionEmoji,
   normalizeProfilePhotoSha256,
 } from './dimensionAppearance';
-import { isSystemDefaultStudentProfile } from './dimensionConstants';
 
 export interface StudentProfile {
   id: string;
@@ -231,13 +230,6 @@ export function softDeleteDimensionProfile(
   entityName: typeof TABLE_NAMES.student | typeof TABLE_NAMES.subject,
   identifier: string,
 ): void {
-  // 默认学生是 captureAssignment 的兜底目标，删掉会让新题落到不存在的档案上。
-  if (
-    entityName === TABLE_NAMES.student &&
-    isSystemDefaultStudentProfile(identifier)
-  ) {
-    return;
-  }
   const now = Date.now();
   openDatabaseClient().execute(
     `UPDATE ${entityName}

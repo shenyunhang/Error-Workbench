@@ -102,10 +102,10 @@ describe('独立档案编辑页', () => {
       'label="取消"',
       'onPress={onBack}',
       'label={`删除${dimensionLabel}档案`}',
-      'isSystemDefaultStudentProfile(profileIdentifier)',
     ]) {
       expect(editorSource).toContain(entry);
     }
+    expect(editorSource).not.toContain('isProtected');
     expect(editorSource).toContain('normalizeDimensionEmoji(form.emoji)');
     expect(editorSource).toContain('normalizeDimensionColor(form.color)');
   });

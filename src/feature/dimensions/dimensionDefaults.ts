@@ -46,6 +46,10 @@ function recordExists(
  * schema 5 的外观列不在这里回填：升级后已有的 student / subject 行保持 NULL，
  * 由 dimensionAppearance.ts 按名称映射兜底；只有新装时写入的种子档案带固定
  * emoji 与颜色。这样不会在升级瞬间改写用户的档案，也不产生一次假同步变更。
+ *
+ * 默认学生与内置学科一样允许软删除：行仍在表里（墓碑带 deleted_at），
+ * recordExists() 查到就不再 INSERT，也不会把它复活。新录入的归属由
+ * captureAssignment.ts 按当前选中学生、列表首个学生、留空逐级回落。
  */
 export function ensureDefaultDimensions(options: {
   deviceIdentifier: string;
@@ -75,24 +79,6 @@ export function ensureDefaultDimensions(options: {
     );
     logLocalChange(TABLE_NAMES.student, DEFAULT_STUDENT_ID, 'insert');
     seededStudentCount = 1;
-  } else {
-    // 旧版本仍可软删除默认学生，同步过来的墓碑会让 captureAssignment 失去兜底目标。
-    // 只在默认学生上复活，内置学科允许按用户意愿删除。
-    const deletedRows = database.query<ExistenceRow>(
-      `SELECT 1 AS present FROM ${TABLE_NAMES.student}
-        WHERE id = ? AND deleted_at IS NOT NULL`,
-      [DEFAULT_STUDENT_ID],
-    );
-    if (deletedRows.length > 0) {
-      database.execute(
-        `UPDATE ${TABLE_NAMES.student}
-          SET deleted_at = NULL, updated_at = ?, modified_by_device_id = ?,
-              version = version + 1
-         WHERE id = ?`,
-        [now, options.deviceIdentifier, DEFAULT_STUDENT_ID],
-      );
-      logLocalChange(TABLE_NAMES.student, DEFAULT_STUDENT_ID);
-    }
   }
 
   for (const seed of DEFAULT_SUBJECT_SEEDS) {

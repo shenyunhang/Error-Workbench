@@ -20,6 +20,10 @@ import {
   UNCLASSIFIED_SUBJECT_LABEL,
   type DimensionAssignment,
 } from '../feature/dimensions/dimensionConstants';
+import {
+  isRealProfileIdentifier,
+  resolveCaptureAssignment,
+} from '../feature/dimensions/captureAssignment';
 import { ensureDefaultDimensions } from '../feature/dimensions/dimensionDefaults';
 import type { DimensionSelection } from '../feature/dimensions/dimensionFilter';
 import {
@@ -37,7 +41,7 @@ export interface DimensionContextValue {
   activeSubjectId: string;
   /** 传给 SQL 过滤层的口径：全部映射为 null。 */
   selection: DimensionSelection;
-  /** 新录入批次的默认归属：学生总是落到一份真实档案，学科可留空。 */
+  /** 新录入批次的默认归属：学生优先落到真实档案，没有学生时留空；学科可留空。 */
   captureAssignment: DimensionAssignment;
   /** 档案增删改后递增，页面据此重新查询。 */
   profilesVersion: number;
@@ -52,13 +56,6 @@ const DimensionContext = createContext<DimensionContextValue | null>(null);
 
 function toSelectionValue(identifier: string): string | null {
   return identifier === ALL_DIMENSIONS_SELECTION ? null : identifier;
-}
-
-function isRealProfileIdentifier(
-  identifier: string,
-  profiles: Array<{ id: string }>,
-): boolean {
-  return profiles.some(profile => profile.id === identifier);
 }
 
 export function DimensionProvider({
@@ -161,14 +158,12 @@ export function DimensionProvider({
         studentId: toSelectionValue(activeStudentId),
         subjectId: toSelectionValue(activeSubjectId),
       },
-      captureAssignment: {
-        studentId: isRealProfileIdentifier(activeStudentId, students)
-          ? activeStudentId
-          : DEFAULT_STUDENT_ID,
-        subjectId: isRealProfileIdentifier(activeSubjectId, subjects)
-          ? activeSubjectId
-          : null,
-      },
+      captureAssignment: resolveCaptureAssignment({
+        activeStudentId,
+        activeSubjectId,
+        students,
+        subjects,
+      }),
       profilesVersion,
       setActiveStudentId,
       setActiveSubjectId,

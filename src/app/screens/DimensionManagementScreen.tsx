@@ -8,7 +8,6 @@ import { Alert, ScrollView, Text, View } from 'react-native';
 import { countProblems } from '../../data/database/repository';
 import { TABLE_NAMES } from '../../data/database/schema';
 import { softDeleteDimensionProfile } from '../../feature/dimensions/dimensionRepository';
-import { isSystemDefaultStudentProfile } from '../../feature/dimensions/dimensionConstants';
 import { resolveProfilePhotoUri } from '../../feature/dimensions/profilePhoto';
 import {
   ActionButton,
@@ -110,9 +109,6 @@ function ProfileSection({
         />
       ) : (
         profiles.map(profile => {
-          const isProtected =
-            dimensionKind === 'student' &&
-            isSystemDefaultStudentProfile(profile.id);
           const appearance = resolveProfileAppearance(profile, dimensionKind);
           const storedEmoji = readStoredEmoji(profile, dimensionKind);
           const storedColor = readStoredColor(profile, dimensionKind);
@@ -143,13 +139,6 @@ function ProfileSection({
                   {profile.name}
                 </Text>
               </View>
-              {isProtected ? (
-                <StatusLine
-                  label="档案类型"
-                  value="系统默认 · 不可删除"
-                  isDarkMode={isDarkMode}
-                />
-              ) : null}
               <StatusLine
                 label="年级 / 备注"
                 value={
@@ -181,13 +170,11 @@ function ProfileSection({
                   onPress={() => onOpenEditor(dimensionKind, profile.id)}
                   isDarkMode={isDarkMode}
                 />
-                {isProtected ? null : (
-                  <CompactButton
-                    label="删除"
-                    onPress={() => handleDelete(profile)}
-                    isDarkMode={isDarkMode}
-                  />
-                )}
+                <CompactButton
+                  label="删除"
+                  onPress={() => handleDelete(profile)}
+                  isDarkMode={isDarkMode}
+                />
               </View>
             </Card>
           );
@@ -231,7 +218,7 @@ export default function DimensionManagementScreen({
 
       <ProfileSection
         title="学生档案"
-        description="首页、错题库、复习与首页统计区默认只显示当前学生的题目；学生与学科统一点左上角的圆形菜单按钮，在侧滑抽屉里切换（含「全部」「未分配」）。默认学生作为新录入的兜底归属，可改名但不能删除。头像 emoji 与配色会随局域网同步，留空则按名称自动匹配。点「编辑」或「新增」进入独立编辑页。"
+        description="首页、错题库、复习与首页统计区默认只显示当前学生的题目；学生与学科统一点左上角的圆形菜单按钮，在侧滑抽屉里切换（含「全部」「未分配」）。默认学生可改名或删除；删掉后新录入会落到当前选中的学生，没有学生时题目先不指定归属。头像与照片会随局域网同步，留空则按名称自动匹配 emoji 与配色。点「编辑」或「新增」进入独立编辑页。"
         dimensionKind="student"
         profiles={students}
         isDarkMode={isDarkMode}

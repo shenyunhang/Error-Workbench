@@ -29,14 +29,6 @@ export const DEFAULT_STUDENT_ID = 'default-student';
 export const DEFAULT_STUDENT_NAME = '默认学生';
 
 /**
- * 默认学生是新录入归属的兜底档案，不能像普通档案那样软删除；
- * 否则新题会带上一个已软删的 student_id，卡片显示「未分配学生」却查不到。
- */
-export function isSystemDefaultStudentProfile(identifier: string): boolean {
-  return identifier === DEFAULT_STUDENT_ID;
-}
-
-/**
  * 档案配色白名单：全部是加深过的语义色，白色首字在上面达到 WCAG AA 4.5:1。
  * 学生头像底色与学科图标底色都只能从这里选；同步过来的非法色值会被
  * normalizeDimensionColor() 丢弃，避免任意颜色破坏对比度。
