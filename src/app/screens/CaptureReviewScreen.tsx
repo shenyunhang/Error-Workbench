@@ -530,6 +530,7 @@ export default function CaptureReviewScreen({
           {batch.groupTitle !== null
             ? ` 云端给出大题标题「${batch.groupTitle}」，保存 2 道以上小题时会自动建立大题分组。`
             : ''}
+          {batch.mode === 'cloud' ? ' 每道题的题干已补上所属大题的要求，不只是编号那一行。' : ''}
         </Text>
         {batch.mode === 'cloud' ? (
           <Text style={[applicationStyles.note, { color: palette.mutedText }]}>

@@ -36,6 +36,7 @@ import {
   splitCombinedResults,
   splitEditableCandidateText,
 } from './problemSplitting';
+import { attachSectionRequirements } from './sectionRequirement';
 import {
   listSubjectNamesForPrompt,
   resolveRecognizedSubjectId,
@@ -417,7 +418,11 @@ function buildCloudBatch(
 ): CaptureCandidateBatch {
   return {
     asset,
-    candidates: results.map(createEditableCandidate),
+    // 云端已给 sectionTitle，但它原本只用于过滤、扩框与编号行分组；这里在
+    // 后处理之后把大题要求补进题干，出卷与复习才看得到完整题目。
+    candidates: attachSectionRequirements(results, summary.groupTitle).map(
+      createEditableCandidate,
+    ),
     modelName,
     promptVersion: PROMPT_VERSION,
     mode: 'cloud',

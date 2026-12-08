@@ -166,7 +166,7 @@ error-workbench/
 │   │   └── updateStatus.ts         # 设置页自更新状态文案
 │   ├── feature/
 │   │   ├── dimensions/             # 维度常量、SQL 条件、录入归属、默认档案、档案 CRUD
-│   │   ├── capture/                # 拍照、框选、云端识别校对
+│   │   ├── capture/                # 拍照、框选、云端识别校对与大题要求补全
 │   │   ├── problem/                # 错题库、详情、筛选
 │   │   ├── library/                # 错题库分组、折叠与列表行纯逻辑层
 │   │   ├── review/                 # 复习队列、SM-2 排程
@@ -407,7 +407,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 ### 6.10 整页录入粒度、拆分兜底与 schema 3
 
-**两种口径**：录入页（`CaptureScreen`）在开始拍照或选图前选择 `incorrect-only`（默认，只收学生答错、有批改标记或与参考答案不一致的格子）或 `entire-page`（页面上所有可独立判分的项目，答对的也入库）。`prompts.ts` 的 `buildMultipleProblemsUserPrompt()` 把口径规则拼进用户提示，`cloudClient.structureMultipleProblems()` 作为第 4 个参数接收；云端额外返回逐题 `isIncorrect` 与整页 `groupTitle`。`splitCombinedResults()` 在「只收错题」口径下再过滤一次明确答对的项目；若模型把全部项目都标成答对，则宁可全部保留让用户在校对页取消勾选，避免整页数据被误删。后处理顺序是 `splitCombinedResults()` → `mergeNumberedRowFragments()` → `markSuspiciousBoundingBoxes()`：先拆云端合并结果，再把编号行碎框并回整行，最后做扩框与可疑框标记。
+**两种口径**：录入页（`CaptureScreen`）在开始拍照或选图前选择 `incorrect-only`（默认，只收学生答错、有批改标记或与参考答案不一致的格子）或 `entire-page`（页面上所有可独立判分的项目，答对的也入库）。`prompts.ts` 的 `buildMultipleProblemsUserPrompt()` 把口径规则拼进用户提示，`cloudClient.structureMultipleProblems()` 作为第 4 个参数接收；云端额外返回逐题 `isIncorrect` 与整页 `groupTitle`。`splitCombinedResults()` 在「只收错题」口径下再过滤一次明确答对的项目；若模型把全部项目都标成答对，则宁可全部保留让用户在校对页取消勾选，避免整页数据被误删。后处理顺序是 `splitCombinedResults()` → `mergeNumberedRowFragments()` → `markSuspiciousBoundingBoxes()` → `attachSectionRequirements()`：先拆云端合并结果，再把编号行碎框并回整行，接着做扩框与可疑框标记，最后在 `buildCloudBatch()` 转成可编辑候选之前把大题要求补进题干（见 6.12）。
 
 **第六版提示词**：`PROMPT_VERSION = '6'`。系统提示明确最小判分单位、表格/田字格按格拆、禁止用分号或编号把多个待答项目合并进同一 `stemText` / `answer` / `analysis`、题界必须精确框住单个格子而不是整页。第六版进一步要求题界只能是 0 到 1 的归一化小数（禁止百分比、像素、0 到 1000 整数网格），框的上下边缘要覆盖整行文字而不是只框一条下划线，并说明倾斜拍摄、透视、翻拍到上下两页时不要把页边与背面透字当成题目区域；解析与错因各一句话，减少生成耗时。用户提示按口径追加「排除答对」或「不遗漏格子」，补充文字始终拼在口径规则之后。
 
@@ -456,6 +456,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 **第十二版提示词与编号小题整行**：`PROMPT_VERSION = '12'`，修的是真机截图里「3. 找规律填数」下 (1)~(4) 四行被拆成十来个只框单个数字或空格的碎框。第 4 条把「带编号的小题以一整行为一道题」写成优先于「按每个待答项目拆」的例外：同一编号行里的多个数字、空格、下划线都属于同一题干，只给一个 `problem` 和一个框，并给出「(1) 8、9、__、12、__ 是一道找规律填数题，不是五道题」的例子；第 5 条把禁止合并的对象收紧为不同词语、不同编号小题或不同待答项目，明确同一编号行的空格写在一起不算合并多个项目；第 6 条要求编号行的框左右贴住该行外沿、把题号与所有空格一起框进来，禁止只框单个数字或单个空格。田字格、方格、词语格逐格给框与不跨行不跨列的口径不变。
 
 **编号行碎框本地合并**：`capture/numberedRowMerging.ts` 是不含原生依赖的纯逻辑层，`mergeNumberedRowFragments()` 接在 `capturePipeline.ts` 的 `splitCombinedResults()` 之后、`markSuspiciousBoundingBoxes()` 之前（合并后的整行框照样会走可疑框标记与扩框）。按 `sectionTitle` 分组，锚是题干开头 16 个字符内含括号编号「(1)」「（1）」或行首「1.」「1)」且有题界的候选；行首编号刻意不认「1、」，因为数列题干「8、9、__、12」以顿号连接数字，极易被误判成行号。碎片是题干非空且不超过 40 字符、有题界的其余候选；同组至少 1 个锚和 2 个碎片才启用。`isSameNumberedRow()` 要求两框中心纵向差不超过较高框高度的 `NUMBERED_ROW_VERTICAL_TOLERANCE_RATIO = 0.6` 倍、碎片中心不得比锚左边缘再向左超过 0.02、且碎片左边缘不超过 `anchor.x + NUMBERED_ROW_HORIZONTAL_SPAN = 0.85`；多个锚同时命中时按纵向距离、再按水平距离取最近。`mergeRow()` 按版面 x 排序拼接题干、LaTeX、答案（分号）、解析、错因、知识点与题型，答错状态按「有 true 即 true、全 false 才 false、否则 null」收敛，题界取并集夹回 0..1 并置 `boundingBoxIsEstimated = true`；输出保留锚在原数组中的位置。没有编号锚、碎片不足、跨行、跨大题、长段落或没有题界时原样返回，避免把田字格与口算算式按行合并。回归见 `__tests__/numberedRowMerging.test.ts`（含真机截图四行碎框复刻与提示词接线）。
+
+**大题要求补进题干**：`capture/sectionRequirement.ts` 是不含原生依赖的纯逻辑层，解决出卷题目只剩「(4) __，17，15，__」这类子题信息的问题。云端多题响应里逐题的 `sectionTitle` 与整页 `groupTitle` 一直都在，但 `createEditableCandidate()` 只把 `stemText` 转成候选，`sectionTitle` 仅用于 `recognitionFilters.ts` 剔除听力/抄写题、`numberedRowMerging.ts` 按大题分组、`boundingBoxExpansion.ts` 判断题干在格子哪一侧，从未落进 `problem.stem_text`；`printDocument.ts` 读的就是这一列，所以卷面上看不到「3. 找规律填数」。`attachSectionRequirements()` 接在 `markSuspiciousBoundingBoxes()` 之后、`buildCloudBatch()` 里 `results.map(createEditableCandidate)` 之前，只改 `stemText`，`SECTION_REQUIREMENT_MAXIMUM_LENGTH = 120` 截断标题并去掉尾随冒号；`resolveSectionRequirement()` 取本题 `sectionTitle`，为空回落 `groupTitle`；`attachSectionRequirementToStemText()` 在题干为空、题干已含该标题或两者相同时原样返回，否则拼成 `标题：题干`。分隔符用 `SECTION_REQUIREMENT_SEPARATOR = '：'` 的全角冒号而不是换行：`problemSplitting.ts` 的 `splitBySeparator()` 把 `\n` 与分号、顿号一起当作并列项，换行会让校对页 `canSplit` 误报「拆分此候选」，甚至把标题拆成独立题目；冒号则由 `extractProblemItems()` 的 `colonMatch` 当共同前缀，真要拆分时仍留在每一项前面。不改提示词（`PROMPT_VERSION` 仍是 12），不增加云端输出长度；`groupTitle` 自动建大题分组的逻辑不变。题干变长会让 `countFigureSizingCharacters()` 统计的字符数上升，组卷 `auto` 档按字数把题图略缩小，这是预期行为。回归见 `__tests__/sectionRequirement.test.ts`。
 
 **题界题干补全**：第九版提示词要求「只框住待答格子」，模型严格执行后，样本 51 的 25 个框一个都没框到题干，真机截图里上半 9 框含词语、下半 16 框不含拼音，同页出现两种口径。`prompts.ts` 第十版把口径改成「题干与待答格子一起框」，并对两种版式分别举例；`capture/boundingBoxExpansion.ts` 是不含原生依赖的纯逻辑兜底：`describeStemSide()` 按 `sectionTitle` 判断题干在答题格上方（`看拼音`）还是下方（`写拼音`），`capturePipeline.ts` 按这个方向分组调用 `expandDenseBoundingBoxes()`。判定为规则密集网格需要至少 6 个框、中位框高不超过 0.12、且有一半以上的框能找到同列上下邻居；框高小于同列行距 72% 才认为漏了题干，扩展量取「行距 × 72% − 当前框高」，每侧最多吃相邻间隙的 45%，另一侧只补 15% 容差，扩后按 `MAXIMUM_REASONABLE_BOX_AREA` 与 `MAXIMUM_BOX_OVERLAP_RATIO` 校验，不过就回退到原框并加入 `unfixableIndexes`，由 `markSuspiciousBoundingBoxes()` 标成需要复核。间隙一律从原框计算，避免先扩的框吃掉后扩框的空间；回退只会缩小框，不会新增重叠。`__tests__/boundingBoxExpansion.test.ts` 锁住网格判定、方向、不跨行与 null 框。
 
@@ -618,6 +620,7 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 结构化错因（schema 6） | 七类错因、自动归类、详情页可改、首页错因分布、错题库错因筛选 | 旧题按「未归类」显示，两端同步后分类一致 | 已实现 |
 | P1 | 错题库升级 | 虚拟列表、题界缩略图、四种排序、多选批量改归属 / 错因 / 组卷 / 删除 | 千条量级滚动流畅；返回键先退出多选 | 已实现；真机待复核 |
 | P1 | 题型标签与错题库分组（schema 7、提示词 11） | 云端录入时逐题打题型标签、校对页可改、随同步与备份兼容传播；错题库不分组 / 按时间 / 按题型三选一、组默认折叠、搜索命中组自动展开 | 旧题显示「未标注题型」；折叠不改变筛选、分页、多选与组卷结果 | 已实现；真机待复核 |
+| P1 | 出卷题干完整性 | 云端逐题 `sectionTitle` 与整页 `groupTitle` 已在响应里，本地 `sectionRequirement.ts` 在入库前把大题要求补到子题题干前 | 卷面上能看到「3. 找规律填数：(4) __，17，15，__」，不只显示编号行；换行不触发校对页拆分误报，提示词与 PROMPT_VERSION 不变 | 已实现；真机待复核 |
 | P1 | 编号小题整行识别（提示词 12） | 第十二版提示词要求带编号的行整行一道题与一个整行框；`numberedRowMerging.ts` 按题界把同一编号行的短碎片并回整行，题干/答案/解析拼接、题界取并集并标为需复核 | 「找规律填数」(1)~(4) 四行不再被拆成十几个只框单个数字或空格的碎题；没有编号锚的田字格与口算算式不受影响 | 已实现；真机待复核 |
 | P1 | 复习三档自评与完成小结 | 不会 / 模糊 / 会了，按钮预告间隔，先题后答，一轮小结 | 旧二档记录按会了 / 不会解释，排程与统计口径一致 | 已实现 |
 | P1 | 组卷打印与 PDF | 练习卷 / 错题本两模板、作答空白、题界裁切、空白题图优先、题图自动尺寸 + 三档固定值、题目清单逐题勾选、系统打印框架 | 60 题以内可打印或另存为 PDF；默认自动档按题干与答案字数逐题缩图，一页可排多题且保留原图比例 | 已实现；真机打印待复核 |
