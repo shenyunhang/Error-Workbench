@@ -3,6 +3,7 @@ import {
   COLUMN_MIGRATIONS,
   CREATE_TABLE_STATEMENTS,
   POST_MIGRATION_STATEMENTS,
+  TABLE_REBUILD_MIGRATIONS,
 } from './schema';
 
 export type SqlParameter = string | number | boolean | null;
@@ -60,6 +61,33 @@ export function openDatabaseClient(
       database.executeSync(migration.addColumnStatement, []);
     }
   }
+
+  // 删列走重建表：先补列才能保证复制语句读得到 photo_sha256。整组放在事务里，
+  // PRAGMA 里查不到旧列就跳过，重复冷启动不会重复重建。
+  for (const migration of TABLE_REBUILD_MIGRATIONS) {
+    const result = database.executeSync(
+      `PRAGMA table_info(${migration.tableName})`,
+      [],
+    );
+    const columns = (result.rows ?? []) as Array<{ name?: unknown }>;
+    const needsRebuild = columns.some(
+      column => String(column.name) === migration.obsoleteColumnName,
+    );
+    if (!needsRebuild) {
+      continue;
+    }
+    database.executeSync('BEGIN IMMEDIATE TRANSACTION');
+    try {
+      for (const statement of migration.statements) {
+        database.executeSync(statement, []);
+      }
+      database.executeSync('COMMIT');
+    } catch (error) {
+      database.executeSync('ROLLBACK');
+      throw error;
+    }
+  }
+
   for (const statement of POST_MIGRATION_STATEMENTS) {
     database.executeSync(statement, []);
   }

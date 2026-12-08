@@ -37,10 +37,10 @@ export const SYNCHRONIZED_ENTITY_DEFINITIONS: readonly SynchronizedEntityDefinit
     {
       entityName: TABLE_NAMES.subject,
       identifierColumns: ['id'],
+      // schema 9 起学科不再有 grade；学生档案的 grade 仍参与同步。
       fieldColumns: [
         'id',
         'name',
-        'grade',
         'sort_order',
         'icon_emoji',
         'icon_color',

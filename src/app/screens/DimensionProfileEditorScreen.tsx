@@ -179,7 +179,6 @@ export default function DimensionProfileEditorScreen({
       } else {
         createSubjectProfile({
           name: form.name,
-          grade: form.grade,
           iconEmoji: emoji,
           iconColor: color,
           photoSha256,
@@ -200,7 +199,6 @@ export default function DimensionProfileEditorScreen({
     } else {
       updateSubjectProfile(profileIdentifier, {
         name: form.name,
-        grade: form.grade,
         iconEmoji: emoji,
         iconColor: color,
         photoSha256,
@@ -269,20 +267,22 @@ export default function DimensionProfileEditorScreen({
               placeholder={dimensionKind === 'student' ? '例如：小明' : '例如：物理'}
               isDarkMode={isDarkMode}
             />
-            <TextField
-              label="年级（可选）"
-              value={form.grade}
-              onChangeText={grade => setForm(current => ({ ...current, grade }))}
-              placeholder="例如：三年级"
-              isDarkMode={isDarkMode}
-            />
             {dimensionKind === 'student' ? (
-              <TextField
-                label="备注（可选）"
-                value={form.note}
-                onChangeText={note => setForm(current => ({ ...current, note }))}
-                isDarkMode={isDarkMode}
-              />
+              <>
+                <TextField
+                  label="年级（可选）"
+                  value={form.grade}
+                  onChangeText={grade => setForm(current => ({ ...current, grade }))}
+                  placeholder="例如：三年级"
+                  isDarkMode={isDarkMode}
+                />
+                <TextField
+                  label="备注（可选）"
+                  value={form.note}
+                  onChangeText={note => setForm(current => ({ ...current, note }))}
+                  isDarkMode={isDarkMode}
+                />
+              </>
             ) : null}
 
             <View

@@ -123,6 +123,9 @@ const SUBJECT_APPEARANCE_COLUMNS: readonly string[] = [
  * 解释为「未归类」「二档作答」「原图」；v7 归档缺 problem.question_type，按
  * 「未标注题型」解释；v5/6/7 归档缺 subject.photo_sha256，按「回到 emoji 图标」
  * 解释。已经有值的字段不覆盖。
+ *
+ * schema 9 删掉了 subject.grade：schema ≤ 8 归档里的该字段要从副本中移除，
+ * 否则 recordsHaveSameFields() 会把它当成差异，合并时多做一次无意义写入。
  */
 export function normalizeLegacyBackupRecords(
   records: readonly SynchronizedRecord[],
@@ -185,12 +188,19 @@ export function normalizeLegacyBackupRecords(
     const missing = defaults.filter(
       ([column]) => record.fields[column] === undefined,
     );
-    if (missing.length === 0) {
+    const hasObsoleteSubjectGrade =
+      schemaVersion < 9 &&
+      record.entityName === TABLE_NAMES.subject &&
+      record.fields.grade !== undefined;
+    if (missing.length === 0 && !hasObsoleteSubjectGrade) {
       return record;
     }
     const fields = { ...record.fields };
     for (const [column, value] of missing) {
       fields[column] = value;
+    }
+    if (hasObsoleteSubjectGrade) {
+      delete fields.grade;
     }
     return { ...record, fields };
   });

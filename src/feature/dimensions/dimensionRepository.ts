@@ -23,7 +23,6 @@ export interface StudentProfile {
 export interface SubjectProfile {
   id: string;
   name: string;
-  grade: string | null;
   sortOrder: number;
   iconEmoji: string | null;
   iconColor: string | null;
@@ -46,7 +45,6 @@ interface StudentRow extends Record<string, unknown> {
 interface SubjectRow extends Record<string, unknown> {
   id: string;
   name: string;
-  grade: string | null;
   sort_order: number;
   icon_emoji: string | null;
   icon_color: string | null;
@@ -81,7 +79,7 @@ export function listStudentProfiles(): StudentProfile[] {
 export function listSubjectProfiles(): SubjectProfile[] {
   return openDatabaseClient()
     .query<SubjectRow>(
-      `SELECT id, name, grade, sort_order, icon_emoji, icon_color, photo_sha256, updated_at
+      `SELECT id, name, sort_order, icon_emoji, icon_color, photo_sha256, updated_at
        FROM ${TABLE_NAMES.subject}
        WHERE deleted_at IS NULL
        ORDER BY sort_order ASC, name ASC`,
@@ -89,7 +87,6 @@ export function listSubjectProfiles(): SubjectProfile[] {
     .map(row => ({
       id: String(row.id),
       name: String(row.name),
-      grade: readNullableText(row.grade),
       sortOrder: Number(row.sort_order ?? 0),
       iconEmoji: readNullableText(row.icon_emoji),
       iconColor: readNullableText(row.icon_color),
@@ -112,7 +109,6 @@ export interface StudentProfileInput {
 
 export interface SubjectProfileInput {
   name: string;
-  grade?: string | null;
   /** 必须显式传；null 表示清空并回到按名称自动映射。 */
   iconEmoji: string | null;
   /** 必须显式传；只能是 DIMENSION_COLOR_CHOICES 里的色值，非法值按 null 处理。 */
@@ -182,13 +178,12 @@ export function createSubjectProfile(input: SubjectProfileInput): string {
   );
   openDatabaseClient().execute(
     `INSERT INTO ${TABLE_NAMES.subject}
-      (id, name, grade, sort_order, icon_emoji, icon_color, photo_sha256,
+      (id, name, sort_order, icon_emoji, icon_color, photo_sha256,
        updated_at, modified_by_device_id, version, deleted_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
     [
       identifier,
       input.name.trim(),
-      input.grade?.trim() || null,
       Number(sortOrderRows[0]?.next_sort_order ?? 1),
       normalizeDimensionEmoji(input.iconEmoji),
       normalizeDimensionColor(input.iconColor),
@@ -208,12 +203,11 @@ export function updateSubjectProfile(
   const now = Date.now();
   openDatabaseClient().execute(
     `UPDATE ${TABLE_NAMES.subject}
-      SET name = ?, grade = ?, icon_emoji = ?, icon_color = ?, photo_sha256 = ?,
+      SET name = ?, icon_emoji = ?, icon_color = ?, photo_sha256 = ?,
           updated_at = ?, modified_by_device_id = ?, version = version + 1
      WHERE id = ?`,
     [
       input.name.trim(),
-      input.grade?.trim() || null,
       normalizeDimensionEmoji(input.iconEmoji),
       normalizeDimensionColor(input.iconColor),
       normalizeProfilePhotoSha256(input.photoSha256),

@@ -12,11 +12,15 @@
  *    分组。可为 null，旧数据与手动录入按「未标注题型」解释，不猜题型。
  * v8 给 subject 增加 photo_sha256，与学生档案已有的同名列一起承载头像照片；
  *    照片文件登记进 attachment 表后随局域网同步与备份传播，字段只存内容摘要。
+ * v9 去掉 subject.grade：学科档案不再有年级，学生档案的 grade 保留。
+ *    新建库的表定义直接去掉该列；已有库靠 TABLE_REBUILD_MIGRATIONS 重建表删列。
  *
  * 新建表靠 CREATE TABLE IF NOT EXISTS；给已存在的表加列必须走 ALTER，
- * 由 openDatabaseClient() 在每次冷启动时按 PRAGMA table_info 判断后执行。
+ * 由 openDatabaseClient() 在每次冷启动时按 PRAGMA table_info 判断后执行；
+ * 删列不能依赖 ALTER TABLE DROP COLUMN（Android 系统 SQLite 版本不保证支持），
+ * 因此走「建新表 → 复制 → 删旧表 → 改名」的重建迁移。
  */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export const TABLE_NAMES = {
   student: 'student',
@@ -139,6 +143,51 @@ export const COLUMN_MIGRATIONS: readonly ColumnMigration[] = [
   },
 ];
 
+export interface TableRebuildMigration {
+  tableName: TableName;
+  /** PRAGMA table_info 里还能查到这一列时，说明旧表尚未重建。 */
+  obsoleteColumnName: string;
+  /** 整组在单条事务里执行，任何一步失败都回滚到重建前。 */
+  statements: readonly string[];
+}
+
+/**
+ * 必须在 COLUMN_MIGRATIONS 之后、POST_MIGRATION_STATEMENTS 之前执行：复制语句
+ * 要读 subject.photo_sha256，而这一列由 COLUMN_MIGRATIONS 给旧库补齐。
+ *
+ * 建表列要与 CREATE_TABLE_STATEMENTS 里的 subject 定义一致（含同步元数据列），
+ * 复制语句的十列一一对应；subject 表自身没有索引，重建不会丢索引。
+ */
+export const TABLE_REBUILD_MIGRATIONS: readonly TableRebuildMigration[] = [
+  {
+    tableName: TABLE_NAMES.subject,
+    obsoleteColumnName: 'grade',
+    statements: [
+      `DROP TABLE IF EXISTS subject_schema9`,
+      `CREATE TABLE subject_schema9 (
+        id TEXT PRIMARY KEY NOT NULL,
+        name TEXT NOT NULL,
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        icon_emoji TEXT,
+        icon_color TEXT,
+        photo_sha256 TEXT,
+        updated_at INTEGER NOT NULL,
+        modified_by_device_id TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        deleted_at INTEGER
+      )`,
+      `INSERT INTO subject_schema9
+        (id, name, sort_order, icon_emoji, icon_color, photo_sha256,
+         updated_at, modified_by_device_id, version, deleted_at)
+       SELECT id, name, sort_order, icon_emoji, icon_color, photo_sha256,
+              updated_at, modified_by_device_id, version, deleted_at
+       FROM subject`,
+      `DROP TABLE subject`,
+      `ALTER TABLE subject_schema9 RENAME TO subject`,
+    ],
+  },
+];
+
 /**
  * 必须在 COLUMN_MIGRATIONS 之后执行：旧库在没有 parent_problem_id / subject_id /
  * student_id 列时建这些索引会直接报错，导致冷启动失败。
@@ -168,7 +217,6 @@ export const CREATE_TABLE_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS subject (
     id TEXT PRIMARY KEY NOT NULL,
     name TEXT NOT NULL,
-    grade TEXT,
     sort_order INTEGER NOT NULL DEFAULT 0,
     icon_emoji TEXT,
     icon_color TEXT,

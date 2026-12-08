@@ -56,8 +56,8 @@ describe('题型字段的入库与同步接线', () => {
   const pipelineSource = readSource('src/feature/capture/capturePipeline.ts');
   const reviewSource = readSource('src/app/screens/CaptureReviewScreen.tsx');
 
-  test('schema 8 下题型列仍进入建表、迁移、同步与旧归档补齐', () => {
-    expect(schemaSource).toContain('export const SCHEMA_VERSION = 8');
+  test('schema 9 下题型列仍进入建表、迁移、同步与旧归档补齐', () => {
+    expect(schemaSource).toContain('export const SCHEMA_VERSION = 9');
     expect(schemaSource).toContain('question_type TEXT,');
     expect(schemaSource).toContain(
       'ALTER TABLE problem ADD COLUMN question_type TEXT',

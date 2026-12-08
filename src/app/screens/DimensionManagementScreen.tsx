@@ -139,15 +139,17 @@ function ProfileSection({
                   {profile.name}
                 </Text>
               </View>
-              <StatusLine
-                label="年级 / 备注"
-                value={
-                  [profile.grade, profile.note]
-                    .filter(value => value !== null && value !== '')
-                    .join(' · ') || '未填写'
-                }
-                isDarkMode={isDarkMode}
-              />
+              {dimensionKind === 'student' ? (
+                <StatusLine
+                  label="年级 / 备注"
+                  value={
+                    [profile.grade, profile.note]
+                      .filter(value => value !== null && value !== '')
+                      .join(' · ') || '未填写'
+                  }
+                  isDarkMode={isDarkMode}
+                />
+              ) : null}
               <StatusLine
                 label={`${appearanceLabel} / 配色`}
                 value={appearanceDescription}

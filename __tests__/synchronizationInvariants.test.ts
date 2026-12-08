@@ -131,7 +131,7 @@ describe('同步实体定义', () => {
     expect(isAppendOnly('student')).toBe(false);
   });
 
-  test('schema 5 的档案外观列全部纳入同步字段', () => {
+  test('schema 5 的档案外观列全部纳入同步字段，学科已无年级列', () => {
     const student = getEntityDefinition('student');
     const subject = getEntityDefinition('subject');
     for (const column of ['avatar_emoji', 'avatar_color', 'photo_sha256']) {
@@ -143,7 +143,6 @@ describe('同步实体定义', () => {
     expect(subject.fieldColumns).toEqual([
       'id',
       'name',
-      'grade',
       'sort_order',
       'icon_emoji',
       'icon_color',
@@ -152,9 +151,9 @@ describe('同步实体定义', () => {
   });
 });
 
-describe('schema 8 列迁移', () => {
-  test('版本号为 8，v3/v4/v5/v6/v7/v8 新列都有对应的 ALTER 语句', () => {
-    expect(SCHEMA_VERSION).toBe(8);
+describe('schema 9 列迁移', () => {
+  test('版本号为 9，v3/v4/v5/v6/v7/v8 新列都有对应的 ALTER 语句', () => {
+    expect(SCHEMA_VERSION).toBe(9);
     expect(COLUMN_MIGRATIONS.map(migration => migration.columnName)).toEqual([
       'parent_problem_id',
       'is_group',

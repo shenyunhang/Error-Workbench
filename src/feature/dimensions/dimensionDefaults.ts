@@ -87,9 +87,9 @@ export function ensureDefaultDimensions(options: {
     }
     database.execute(
       `INSERT INTO ${TABLE_NAMES.subject}
-        (id, name, grade, sort_order, icon_emoji, icon_color,
+        (id, name, sort_order, icon_emoji, icon_color,
          updated_at, modified_by_device_id, version, deleted_at)
-       VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 1, NULL)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, NULL)`,
       [
         seed.id,
         seed.name,

@@ -18,7 +18,8 @@ export type { DimensionKind } from '../../feature/dimensions/dimensionConstants'
 export interface ProfileItem {
   id: string;
   name: string;
-  grade: string | null;
+  /** 只有学生档案有年级；学科在 schema 9 起已删掉该列。 */
+  grade?: string | null;
   note?: string | null;
   avatarEmoji?: string | null;
   avatarColor?: string | null;
@@ -79,7 +80,7 @@ export function toProfileForm(
   }
   return {
     name: profile.name,
-    grade: profile.grade ?? '',
+    grade: dimensionKind === 'student' ? (profile.grade ?? '') : '',
     note: profile.note ?? '',
     emoji: readStoredEmoji(profile, dimensionKind) ?? '',
     color: readStoredColor(profile, dimensionKind) ?? '',
@@ -176,7 +177,6 @@ export function resolveFormAppearance(
     {
       id: 'form-preview',
       name: form.name.trim().length > 0 ? form.name : '档案',
-      grade: null,
       avatarEmoji: form.emoji,
       avatarColor: form.color,
       iconEmoji: form.emoji,

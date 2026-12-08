@@ -84,13 +84,14 @@ describe('照片摘要的收敛与抽屉选项', () => {
   });
 });
 
-describe('schema 8 与同步、备份接线', () => {
-  test('subject 有 photo_sha256 建表列与 ALTER 迁移，schema 版本为 8', () => {
-    expect(schemaSource).toContain('export const SCHEMA_VERSION = 8;');
+describe('schema 9 与同步、备份接线', () => {
+  test('subject 有 photo_sha256 建表列与 ALTER 迁移，schema 版本为 9', () => {
+    expect(schemaSource).toContain('export const SCHEMA_VERSION = 9;');
     const subjectTable = schemaSource
       .split('CREATE TABLE IF NOT EXISTS subject')[1]
       .split('`,')[0];
     expect(subjectTable).toContain('photo_sha256 TEXT');
+    expect(subjectTable).not.toContain('grade TEXT');
     expect(schemaSource).toContain(
       'ALTER TABLE subject ADD COLUMN photo_sha256 TEXT',
     );
