@@ -130,6 +130,14 @@ describe('静态接线', () => {
     expect(context).not.toContain('学生总是落到一份真实档案');
   });
 
+  test('档案全部删光后，失效的筛选值也会回落到「全部」', () => {
+    const context = readSource('src/app/DimensionContext.tsx');
+    expect(context).toContain('if (profilesVersion === 0) {');
+    expect(context).toContain('profilesVersion,');
+    expect(context).not.toContain('students.length > 0 &&');
+    expect(context).not.toContain('subjects.length > 0 &&');
+  });
+
   test('冷启动只做幂等种子，不复活软删除的默认学生', () => {
     const defaults = readSource('src/feature/dimensions/dimensionDefaults.ts');
     expect(defaults).toContain('recordExists(');

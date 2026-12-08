@@ -100,12 +100,16 @@ export function DimensionProvider({
     reloadDimensionProfiles();
   }, [reloadDimensionProfiles]);
 
-  // 选中的档案被删除或同步移除后，回落到「全部」，避免页面永远查不到数据。
+  // 选中的档案被删除或同步移除后回落到「全部」，避免页面永远查不到数据。
+  // 用 profilesVersion 判断档案是否已经加载过：列表可能是真的空（所有档案都删了），
+  // 此时同样要回落；但不能在首次加载前把本机持久化的有效选择误清掉。
   useEffect(() => {
+    if (profilesVersion === 0) {
+      return;
+    }
     if (
       activeStudentId !== ALL_DIMENSIONS_SELECTION &&
       activeStudentId.startsWith('__') === false &&
-      students.length > 0 &&
       !isRealProfileIdentifier(activeStudentId, students)
     ) {
       setActiveStudentIdState(ALL_DIMENSIONS_SELECTION);
@@ -117,7 +121,6 @@ export function DimensionProvider({
     if (
       activeSubjectId !== ALL_DIMENSIONS_SELECTION &&
       activeSubjectId.startsWith('__') === false &&
-      subjects.length > 0 &&
       !isRealProfileIdentifier(activeSubjectId, subjects)
     ) {
       setActiveSubjectIdState(ALL_DIMENSIONS_SELECTION);
@@ -126,7 +129,13 @@ export function DimensionProvider({
         ALL_DIMENSIONS_SELECTION,
       );
     }
-  }, [activeStudentId, activeSubjectId, students, subjects]);
+  }, [
+    activeStudentId,
+    activeSubjectId,
+    students,
+    subjects,
+    profilesVersion,
+  ]);
 
   const setActiveStudentId = useCallback((identifier: string) => {
     setActiveStudentIdState(identifier);
