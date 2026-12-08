@@ -127,6 +127,9 @@ export async function postCloudImageRequest(
 
     if (input.signal.aborted) {
       handleExternalAbort();
+      // 还没 send 时平台 XHR 的 abort() 不会派发 abort 事件，
+      // 这里必须显式 settle，否则整次识别的 Promise 永远不返回。
+      settle(() => reject(new Error('aborted')));
       return;
     }
     try {

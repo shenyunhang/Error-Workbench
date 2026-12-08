@@ -282,6 +282,20 @@ describe('识别超时从照片上传完成后起算', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
+  test('请求发起前就已取消不会挂起', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const failure = captureFailure(
+      cloudClient.structureMultipleProblems(
+        { ...OPTIONS, signal: controller.signal },
+        IMAGE,
+      ),
+    );
+    await failure.settled;
+    expect(failure.read()).toMatchObject({ reason: 'cancelled' });
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   test('用户取消在上传阶段立即生效，不伪装成超时', async () => {
     const controller = new AbortController();
     const failure = captureFailure(
