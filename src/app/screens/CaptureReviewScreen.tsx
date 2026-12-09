@@ -17,6 +17,7 @@ import {
   type EditableProblemCandidate,
 } from '../../feature/capture/capturePipeline';
 import { extractProblemItems } from '../../feature/capture/problemSplitting';
+import { separateSectionRequirementLine } from '../../feature/capture/sectionRequirement';
 import { computeImageDisplayLayout } from '../../feature/capture/imageDisplay';
 import {
   describeBoundingBoxDrawMode,
@@ -717,8 +718,12 @@ export default function CaptureReviewScreen({
             </Card>
           );
         }
+        // 大题要求单独占一行时不算并列项，避免每道云端候选都亮「拆分此候选」。
         const canSplit =
-          extractProblemItems(candidate.stemText, true).items.length >= 2;
+          extractProblemItems(
+            separateSectionRequirementLine(candidate.stemText).body,
+            true,
+          ).items.length >= 2;
         return (
         <Card key={candidate.localIdentifier} isDarkMode={isDarkMode}>
           <View style={applicationStyles.statusLine}>

@@ -8,8 +8,7 @@ function buildProblem(
 ): MarkdownProblem {
   return {
     identifier: 'problem-1',
-    stemText: '求 $x$ 的值',
-    stemLatex: 'x + 1 = 2',
+    stemText: '求 x 的值',
     answer: 'x = 1',
     analysis: '移项即可',
     errorCause: '符号写反',
@@ -31,14 +30,14 @@ function buildProblem(
 }
 
 describe('buildMarkdownDocument', () => {
-  it('按知识点分组，包含 LaTeX、答案与原图引用', () => {
+  it('按知识点分组，包含题干、答案与原图引用，不输出 LaTeX 块', () => {
     const markdown = buildMarkdownDocument([buildProblem()], {
       exportedAt: 1_700_000_000_000,
     });
     expect(markdown).toContain('# 错题集');
     expect(markdown).toContain('## 方程');
     expect(markdown).toContain('### 第 1 题');
-    expect(markdown).toContain('```latex\nx + 1 = 2\n```');
+    expect(markdown).not.toContain('```latex');
     expect(markdown).toContain('**答案**');
     expect(markdown).toContain(
       '![原图 ab_sha256.jpg](attachments/ab/sha256.jpg)',
@@ -73,7 +72,7 @@ describe('buildMarkdownDocument', () => {
     });
     expect(markdown).not.toContain('![');
     expect(markdown).not.toContain('**答案**');
-    expect(markdown).toContain('求 $x$ 的值');
+    expect(markdown).toContain('求 x 的值');
   });
 
   it('空题库给出可读说明', () => {

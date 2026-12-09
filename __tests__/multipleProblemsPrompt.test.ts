@@ -5,8 +5,15 @@ import {
 } from '../src/feature/artificial_intelligence/prompts';
 
 describe('整页多题识别提示词', () => {
-  it('版本号为 12（第十二版要求编号小题整行不拆），已入库结果可据此追溯', () => {
-    expect(PROMPT_VERSION).toBe('12');
+  it('版本号为 13（第十三版不再要求题干公式字段），已入库结果可据此追溯', () => {
+    expect(PROMPT_VERSION).toBe('13');
+  });
+
+  it('不再要求 stemLatex 字段，也不让模型输出 LaTeX 定界符', () => {
+    const prompt = STRUCTURE_MULTIPLE_PROBLEMS_SYSTEM_PROMPT;
+    expect(prompt).not.toContain('"stemLatex"');
+    expect(prompt).toContain('数学公式直接写普通文本');
+    expect(prompt).toContain('不要带大题编号');
   });
 
   it('每个 problem 都要给固定枚举里的题型标签', () => {

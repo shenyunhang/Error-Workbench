@@ -44,7 +44,6 @@ function mapProblemDetail(
   return {
     identifier: detail.identifier,
     stemText: detail.stemText,
-    stemLatex: detail.stemLatex,
     answer: detail.answer,
     analysis: detail.analysis,
     errorCause: detail.errorCause,

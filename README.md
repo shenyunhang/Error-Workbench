@@ -50,7 +50,7 @@ npm run android
 | 举一反三 | 题目详情按原题与错因生成 3 道变式题，写入 `generated_variation` 并关联原题；可填写作答并标记答对/答错/仅记录，作答写入 append-only 的 `variation_attempt` |
 | 统计 Dashboard | 全部平铺在首页下半部，不再有独立统计 tab；从 `review_attempt` 聚合总正确率、按知识点/难度/学科/学生/最近 14 天的正确率，按当前划分过滤；可让云端模型基于聚合数字生成薄弱点总结（不上传题目原文与图片） |
 | AI 流式讲解对话 | 题目详情按上下文开启 SSE 流式对话，RN 的 `XMLHttpRequest` 增量 `readystatechange` 逐字渲染；会话与消息写入 `ai_conversation` / `ai_conversation_message`，可恢复历史会话、停止生成并保留已生成文字；服务忽略 `stream:true` 时降级为一次性回答 |
-| 导出 Markdown | 按知识点/难度/来源/学科/学生/大题分组导出单文件 `.md`，只导出当前划分下的题目，题面写明学科与学生；含 LaTeX 公式块与题目原图引用；引用到的附件复制到同级 `attachments/` 目录，可选择是否包含图片与答案 |
+| 导出 Markdown | 按知识点/难度/来源/学科/学生/大题分组导出单文件 `.md`，只导出当前划分下的题目，题面写明学科与学生；含题目原图引用；引用到的附件复制到同级 `attachments/` 目录，可选择是否包含图片与答案 |
 | 题界精度微调 | 校对页对每个题界提供 x/y/width/height 的 0.01 步长微调、整页重置与清除，坐标始终夹在 0..1 且不越出图片；校对页与题目详情页共用等比布局与入库时记下的原图尺寸，框不会在两屏落到不同位置；「重画题界」可在照片上拖一次直接替换云端给的错框，不必重填题干；照片默认不接管手势（滑动只滚动页面），只有点「＋ 添加题界」或「重画题界」才进入一次性拖拽模式，橙框右上角 ✕ 直接删除整道候选题 |
 | 录入错题页 | 首页只有一个「录入错题」入口，打开录入页；拍照识别 / 相册识别 / 手动录入在录入页里选，默认选中上次用的方式（只存本机）；识别范围、开始按钮、识别阶段与进度条、取消都在这一页，首页不再显示；识别成功后校对页叠在录入页之上，从校对页返回可直接重拍 |
 | 识别等待控制 | 录入页显示已用时与超时上限，可随时「取消识别」，离开录入页也会中止识别；超时与网络失败不再发起第二次云端请求；设置页可选 30/60/120/180 秒上限，识别超时从照片上传完成后起算，上传阶段按同一秒数单独计时 |
@@ -60,7 +60,8 @@ npm run android
 | 自动识别学科 | 提示词先判断整页学科写入 `subject`；`subjectRecognition.ts` 归一后按同名 → 规范名 → 唯一包含关系对到本机学科档案，对上时整批直接落到该学科并在校对页说明，对不上则保留当前选择并提示手选 |
 | 题型标签与列表分组 | 第十一版提示词让云端在录入时给每道题打 `questionType`，`questionType.ts` 把英文枚举、中文标签与常见别名收敛到七类固定题型，认不出或手动录入为「未标注题型」；落 `problem.question_type`（schema 7）、随局域网同步与旧备份补齐传播；校对页可逐题改，错题库据此按题型分组；按时间分组用 `updated_at` 的本地日历日 |
 | 合并结果自动拆分 | 云端仍把多个词语用分号或编号合进一道题时，解析层自动拆成独立候选并给出估算题界；校对页还能手动「拆分此候选」（允许按顿号切）、设为大题、指定所属大题 |
-| 大题要求补进题干 | 云端逐题的 `sectionTitle` 优先、缺了回落整页 `groupTitle`，本地把「3. 找规律填数」这样的大题要求拼到子题题干前（题干已含则不拼）；出卷、复习与详情页都能看到完整题目，不再只有编号那一行 |
+| 大题要求补进题干 | 云端逐题的 `sectionTitle` 优先、缺了回落整页 `groupTitle`，本地把「3. 找规律填数」这样的大题要求去掉大题编号后单独一行放在子题题干前（题干已含则不拼）；出卷、复习与详情页都能看到完整题目，不再只有编号那一行 |
+| 题干去编号、去冒号、去 LaTeX | 大题要求与子题之间用换行分两行，不再有编号前缀和拼接冒号；第十三版提示词不再要求 `stemLatex`，解析层忽略旧响应里仍带的公式字段，详情页、出卷卷面与 Markdown 导出都不再显示公式行；`stem_latex` 数据列保留只为兼容旧库与同步 |
 | 编号小题整行合并 | 第十二版提示词要求「(1)(2)(3)(4) 这样的编号行，一整行只给一道题与一个整行框」；`numberedRowMerging.ts` 再按题界把同一编号行水平相邻的短碎片并回整行，题干/答案/解析拼接、题界取并集并标为需复核；没有编号锚、碎片不足、跨行或跨大题时一律不动 |
 | 大题/小题两级结构 | schema 3 给 `problem` 增加 `parent_problem_id` / `is_group`；云端给出整页标题且有多道小题时自动建立大题，大题不进入复习排程、不计入错题总数与掌握度分布，错题库可切换显示分组，详情页显示所属大题与子题列表 |
 | 学科与学生档案 | schema 4 新增 `student` 档案表并启用既有 `subject` 档案表，`problem` 增加 `subject_id` / `student_id`；schema 5 给两张档案表加 `avatar_emoji` / `avatar_color` / `photo_sha256` 与 `icon_emoji` / `icon_color`，可自选 emoji 与配色并随局域网同步；schema 8 再给 `subject` 补 `photo_sha256`，学生与学科都能拍照或从相册选照片当头像；设置页「学科与学生」只列清单与新增入口，点「编辑」或「新增」跳到独立的 `src/app/screens/DimensionProfileEditorScreen.tsx` 编辑页（软删除保留题目归属；默认学生也可改名或删除），冷启动幂等写入一个默认学生与九门内置学科 |
@@ -225,7 +226,9 @@ Android 15+ 强制 edge-to-edge，内容默认画到状态栏下面。根布局�
 
 模型反过来把编号行拆成一堆只框单个数字或空格的碎题时，`capture/numberedRowMerging.ts` 在自动拆分之后、题界校验之前兜底合并：按 `sectionTitle` 分组，只在组内有带编号的题干锚和至少两个短碎片时启用，用两框中心的纵向差不超过较高框高度 60%、且碎片位于锚右侧 0.85 页宽以内判定同一行，多个锚同时命中时归纵向最近的一行。合并按版面从左到右拼回题干、答案、解析、错因、知识点与题型，题界取并集并标成需要复核，答错状态按「有一个答错即答错」收敛；没有编号锚、碎片不足、跨行、跨大题、长段落或没有题界都不动，田字格与口算算式不会被按行合并。回归见 `__tests__/numberedRowMerging.test.ts`。
 
-云端逐题给出的 `sectionTitle`（所属大题要求，例如「3. 找规律填数」）原本只用于跳过听力/抄写题、判断题干在格子哪一侧、给编号行分组，并没有写进题干；入库的 `stem_text` 只剩「(4) __，17，15，__」这样的子题信息，出卷打印、复习与详情页都看不到大题要求。`capture/sectionRequirement.ts` 在题界后处理之后、转成可编辑候选之前把这段要求补到每道题的题干前：优先用本题 `sectionTitle`，为空时回落整页 `groupTitle`，题干已包含这段要求就不重复拼，标题截断到 120 字、去掉尾随冒号。用全角冒号拼成一行而不是换行，是为了不让校对页的 `extractProblemItems()` 把标题当成另一道并列题、误出「拆分此候选」；冒号前的部分反而会作为共同前缀保留。不改提示词（`PROMPT_VERSION` 仍是 12），也不增加云端输出长度；题干变长会让组卷自动图幅按字数略缩小。回归见 `__tests__/sectionRequirement.test.ts`。
+云端逐题给出的 `sectionTitle`（所属大题要求，例如「3. 找规律填数」）原本只用于跳过听力/抄写题、判断题干在格子哪一侧、给编号行分组，并没有写进题干；入库的 `stem_text` 只剩「(4) __，17，15，__」这样的子题信息，出卷打印、复习与详情页都看不到大题要求。`capture/sectionRequirement.ts` 在题界后处理之后、转成可编辑候选之前把这段要求补到每道题的题干前：优先用本题 `sectionTitle`，为空时回落整页 `groupTitle`，题干已包含这段要求就不重复拼，标题截断到 120 字、去掉尾随冒号与「1.」「一、」「(1)」这类大题编号。要求单独占一行，与子题题干用换行分开，不再有冒号。换行会被 `problemSplitting.ts` 的 `splitBySeparator()` 当并列项，所以 `separateSectionRequirementLine()` 先剥掉要求行：校对页只对剩余题干判断能否「拆分此候选」，`splitEditableCandidate()` 也在剥离后拆分、再把要求行作为共同前缀补回每一道小题。子题题干里的编号不清理，`numberedRowMerging.ts` 仍靠它判定整行锚。回归见 `__tests__/sectionRequirement.test.ts`。
+
+第十三版提示词（`PROMPT_VERSION = '13'`）不再要求 `stemLatex`，并要求 `sectionTitle` 不带大题编号、数学公式直接写普通文本；`cloudClient.ts` 的解析层把旧模型或缓存响应里仍带的 `stemLatex` 一律忽略，`createEditableCandidate()` 也只给空串。详情页「题干」只读 `stemText`、编辑页不再有「题干公式（LaTeX）」输入框，出卷 `renderStem()` 不再输出 latex 块，Markdown 导出不再写 latex 代码块，`countFigureSizingCharacters()` 只统计题干与答案。数据层的 `problem.stem_latex` 列、`entityDefinitions.ts` 同步字段与备份兼容都保留，不升 schema，两端仍可同步。`repository.ts` 的 `cleanLegacyStemTexts()` 在每次冷启动幂等整理历史题干：把「1.口算。：1+5=」改成「口算。」与「1+5=」两行、清空 `stem_latex`，并更新 `updated_at` / `version` / `modified_by_device_id` 与登记 `logLocalChange()`，让配对设备按 LWW 收敛；清洗只认第一段无换行、不超过 120 字且后面还有内容的第一个全角冒号，已经是两行、没有冒号或冒号前含分号的题干不动。回归见 `__tests__/stemTextCleanup.test.ts`。
 
 ### 不录入听力题与抄写题
 
@@ -344,12 +347,13 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 - 返回键依赖 RN 的 `BackHandler`：`AndroidManifest.xml` 未启用 `android:enableOnBackInvokedCallback`，系统返回因此走 `onBackPressed` → `hardwareBackPress` 事件；若后续 targetSdk 升级后系统强制 predictive back，需另行适配 `OnBackInvokedCallback`，否则返回键可能重新变回直接退出。真机手势返回与首页二次退出的观感仍待复核。
 - `react-native-quick-crypto` 的 base64 依赖由 `src/platform/base64.ts` 纯 JS 实现替代（Metro 与 Jest 同步重定向），加密仍走 Nitro 原生模块；大附件 base64 转换会比 C++ 实现慢。
 - 数据库当前是 schema 9。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列；schema 5 给 `student` 增加 `avatar_emoji` / `avatar_color` / `photo_sha256`、给 `subject` 增加 `icon_emoji` / `icon_color`；schema 6 给 `problem` 增加 `error_cause_category`、给 `review_attempt` 增加 `recall_grade`、给 `problem_attachment` 增加 `role`（`original` / `handwriting-removed`），并新建 `index_problem_error_cause`；schema 7 给 `problem` 增加可空的 `question_type`（云端录入时打的题型标签），并新建 `index_problem_question_type`；schema 8 给 `subject` 增加可空的 `photo_sha256`，与学生已有的同名列一起承载头像照片；schema 9 删掉 `subject.grade`（学科不再有年级，学生档案的 grade 保留），新库建表不带该列，旧库靠 `TABLE_REBUILD_MIGRATIONS` 建新表、复制十列、删旧表、改名，整组在一个事务里完成。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后补列或重建，依赖新列的索引在迁移之后才创建；升级安装不需要导数据，仅从 schema 3 及更早版本升级时把旧题一次性归入默认学生。同步协议要求两端 `schemaVersion` 与 `protocolVersion` 一致（当前协议 v2），schema 9 与更早版本的设备混用会被拒绝同步，请把两端都升级；照片走既有附件清单，不改协议。schema 1～8 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前由 `normalizeLegacyBackupRecords()` 补齐缺失列（schema 6 的三列补 `null`，分别按「未归类 / 二档作答 / 原图」解释；schema 7 的 `question_type` 补 `null`，按「未标注题型」解释；schema 5/6/7 的 `subject.photo_sha256` 补 `null`，按「回到 emoji 图标」解释），并从 schema ≤ 8 的 `subject` 记录副本里移除已经删掉的 `grade`，原始归档不被改写。
+- 历史题干清洗只认全角冒号「：」与单行结构，半角冒号、冒号前含分号或原本就有换行的题干保持原样；清洗产生的题干变更会更新记录版本并登记同步日志，随下一次同步传给已配对设备，两端都升级到同一版本后再核对结果。
 
 - 题图清晰度受源照片限制：裁切与查看器按原图像素解码只解决显示尺度的降采样，重拍或对焦不实造成的模糊无法复原；题界本身偏大或框错时，裁切窗口会包含更多无关内容，需在校对页重画题界。页边弯曲、透视拍摄下裁切区域仍是矩形，不会做透视校正。
 - 云端题界与自动拆分的等分题界都是估算值，不是版面还原；倾斜拍摄时偏差更明显，需在校对页用「重画题界」拖一次，或按 0.01 步长微调。整页格子的真实位置仍需真机实拍校准。
 - AI 流式对话依赖 RN 的 `XMLHttpRequest` 增量事件。若服务既不返回 SSE 也不返回 OpenAI 兼容 JSON，会报「云端返回内容为空」；停止生成时已生成的部分会作为一条助手消息写入历史。
 - 去手写是实验功能：效果完全取决于所配置的图像编辑模型，可能改动或丢失印刷内容（尤其是公式、细线图形），打印前请核对；每次生成都会把裁切后的题图发往第三方服务并产生费用，单次超时 3 分钟。没有原生裁剪模块的环境会上传整张原图。
-- 组卷打印依赖系统打印框架与离屏 WebView；单次最多 60 题（按勾选题计数），高清原图很多时排版需要几秒。题图固定档上限为 `small` 55×30mm、`medium` 85×46mm、`large` 120×70mm；默认 `auto` 档按题干（含公式文本）与答案的非空白字符数逐题插值，12 字以内给中档 85×46mm、160 字以上给 40×22mm，文字越多图越小，上限锁在中档。裁切容器宽度取 `min(maxWidth, maxHeight × aspectRatio)`，竖高题图不会超高也不会被拉伸，题界比例始终保留；原图与去手写空白题图走同一条尺寸链路。PDF 文件由系统「另存为 PDF」生成，App 不直接写 PDF。
+- 组卷打印依赖系统打印框架与离屏 WebView；单次最多 60 题（按勾选题计数），高清原图很多时排版需要几秒。题图固定档上限为 `small` 55×30mm、`medium` 85×46mm、`large` 120×70mm；默认 `auto` 档按题干与答案的非空白字符数逐题插值，12 字以内给中档 85×46mm、160 字以上给 40×22mm，文字越多图越小，上限锁在中档。裁切容器宽度取 `min(maxWidth, maxHeight × aspectRatio)`，竖高题图不会超高也不会被拉伸，题界比例始终保留；原图与去手写空白题图走同一条尺寸链路。PDF 文件由系统「另存为 PDF」生成，App 不直接写 PDF。
 - 每日复习提醒使用非精确闹钟，可能比设定时间晚几分钟；部分国产系统需要在系统设置里允许自启动与通知，否则提醒可能不出现。
 - P2 与 iPad 阶段尚未落地：PDF 导入需要原生 PDF 渲染，Apple Pencil 手写批注、桌面端、iPad 大屏分栏、Bonjour 发现与 TestFlight 构建需要 iOS/macOS 工具链；前置条件与逐条状态见设计文档第 7 节。
 - 覆盖升级与真机题界校准仍需真机验证；设计稿与实现的逐条偏差记录在 6.4.1 节。

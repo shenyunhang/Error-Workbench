@@ -7,7 +7,10 @@ import {
   SECTION_REQUIREMENT_SEPARATOR,
   attachSectionRequirementToStemText,
   attachSectionRequirements,
+  cleanLegacyStemText,
   resolveSectionRequirement,
+  separateSectionRequirementLine,
+  stripSectionTitleNumber,
 } from '../src/feature/capture/sectionRequirement';
 import {
   extractProblemItems,
@@ -44,11 +47,20 @@ function candidate(
 }
 
 describe('大题要求的选取', () => {
-  test('本题 sectionTitle 优先于整页 groupTitle', () => {
+  test('本题 sectionTitle 优先于整页 groupTitle，并去掉大题编号', () => {
     expect(resolveSectionRequirement('3. 找规律填数', '第一单元')).toBe(
-      '3. 找规律填数',
+      '找规律填数',
     );
-    expect(SECTION_REQUIREMENT_SEPARATOR).toBe('：');
+    expect(SECTION_REQUIREMENT_SEPARATOR).toBe('\n');
+  });
+
+  test('题号去掉括号编号、中文编号与顿号编号，只留要求文字', () => {
+    expect(stripSectionTitleNumber('1.口算。')).toBe('口算。');
+    expect(stripSectionTitleNumber(' 3. 找规律填数')).toBe('找规律填数');
+    expect(stripSectionTitleNumber('一、看拼音写词语')).toBe('看拼音写词语');
+    expect(stripSectionTitleNumber('(1) 数一数')).toBe('数一数');
+    expect(stripSectionTitleNumber('（二）读一读')).toBe('读一读');
+    expect(stripSectionTitleNumber('看词语，写拼音')).toBe('看词语，写拼音');
   });
 
   test('本题没给标题时回落整页标题，两者都空返回 null', () => {
@@ -74,13 +86,16 @@ describe('大题要求的选取', () => {
 });
 
 describe('题干拼接', () => {
-  test('补成「大题要求：子题题干」一行', () => {
+  test('补成「大题要求换行子题题干」两行', () => {
     expect(
       attachSectionRequirementToStemText(
         '(4) __，17，15，__',
         '3. 找规律填数',
       ),
-    ).toBe('3. 找规律填数：(4) __，17，15，__');
+    ).toBe('找规律填数\n(4) __，17，15，__');
+    expect(
+      attachSectionRequirementToStemText('1+5=', '1.口算。'),
+    ).toBe('口算。\n1+5=');
   });
 
   test('题干已含标题、等于标题或为空时不重复拼', () => {
@@ -88,32 +103,95 @@ describe('题干拼接', () => {
       attachSectionRequirementToStemText('找规律填数 (4) 8、9、__', '找规律填数'),
     ).toBe('找规律填数 (4) 8、9、__');
     expect(
-      attachSectionRequirementToStemText('3. 找规律填数', '3. 找规律填数'),
-    ).toBe('3. 找规律填数');
+      attachSectionRequirementToStemText('找规律填数', '3. 找规律填数'),
+    ).toBe('找规律填数');
     expect(attachSectionRequirementToStemText('  ', '3. 找规律填数')).toBe('');
     expect(attachSectionRequirementToStemText('(1) 8、9', null)).toBe('(1) 8、9');
     expect(attachSectionRequirementToStemText('(1) 8、9', '  ')).toBe('(1) 8、9');
   });
 
-  test('全角冒号不会被校对页当成并列项，换行会', () => {
-    const joined = '3. 找规律填数：(4) __，17，15，__';
-    expect(splitParallelItems(joined)).toEqual([]);
-    expect(extractProblemItems(joined, true).items).toHaveLength(0);
-    // 换行不仅按行拆，还会被编号切分逻辑再去掉行号，标题会被当成一道独立题目。
-    expect(splitParallelItems('3. 找规律填数\n(4) __，17，15，__')).toEqual([
+  test('换行会被校对页当并列项，所以由 separateSectionRequirementLine 先剥掉要求行', () => {
+    const joined = '找规律填数\n(4) __，17，15，__';
+    // 不剥离时确实会按换行拆成两项，编号切分还会去掉行号。
+    expect(splitParallelItems(joined)).toEqual([
       '找规律填数',
-      '__，17，15，__',
+      '(4) __，17，15，__',
     ]);
-    // 冒号前的标题作为共同前缀，真要拆分时仍留在每一项前面。
+    const separated = separateSectionRequirementLine(joined);
+    expect(separated).toEqual({
+      requirement: '找规律填数',
+      body: '(4) __，17，15，__',
+    });
+    expect(extractProblemItems(separated.body, true).items).toHaveLength(0);
+    // 真正并列的题干仍可拆，冒号前缀仍作为共同前缀保留。
     expect(extractProblemItems('看拼音写词语：站立；木头', true).prefix).toBe(
       '看拼音写词语：',
     );
+    expect(extractProblemItems('看拼音写词语：站立；木头', true).items).toEqual([
+      '站立',
+      '木头',
+    ]);
   });
 
-  test('出卷把题干按原样写进卷面', () => {
-    expect(formatMultilineText('3. 找规律填数：(4) __，17，15，__')).toBe(
-      '3. 找规律填数：(4) __，17，15，__',
+  test('要求行的判定：第一行含分号、超长、空或只有一行时不剥离', () => {
+    // 顿号不排除：「看一看、写一写」这类大题标题本身带顿号。
+    expect(separateSectionRequirementLine('看一看、写一写\nxiǎo niǎo')).toEqual({
+      requirement: '看一看、写一写',
+      body: 'xiǎo niǎo',
+    });
+    expect(separateSectionRequirementLine('站立；木头\n组词')).toEqual({
+      requirement: null,
+      body: '站立；木头\n组词',
+    });
+    expect(
+      separateSectionRequirementLine(`${'题'.repeat(121)}\n1+5=`),
+    ).toEqual({ requirement: null, body: `${'题'.repeat(121)}\n1+5=` });
+    expect(separateSectionRequirementLine('口算。\n')).toEqual({
+      requirement: null,
+      body: '口算。\n',
+    });
+    expect(separateSectionRequirementLine('口算。')).toEqual({
+      requirement: null,
+      body: '口算。',
+    });
+  });
+
+  test('出卷把换行渲染成 <br>，两行都不丢', () => {
+    expect(formatMultilineText('找规律填数\n(4) __，17，15，__')).toBe(
+      '找规律填数<br>(4) __，17，15，__',
     );
+  });
+});
+
+describe('历史题干清洗', () => {
+  test('把「带编号大题要求：子题题干」改成去编号的换行两行', () => {
+    expect(cleanLegacyStemText('1.口算。：1+5=')).toBe('口算。\n1+5=');
+    expect(cleanLegacyStemText('3. 找规律填数：(4) __，17，15，__')).toBe(
+      '找规律填数\n(4) __，17，15，__',
+    );
+    expect(cleanLegacyStemText('看拼音，写词语：xiǎo niǎo')).toBe(
+      '看拼音，写词语\nxiǎo niǎo',
+    );
+    expect(cleanLegacyStemText('看一看、写一写：xiǎo niǎo')).toBe(
+      '看一看、写一写\nxiǎo niǎo',
+    );
+  });
+
+  test('清洗幂等：已经是两行、没有冒号或冒号后为空时不动', () => {
+    const cleaned = cleanLegacyStemText('1.口算。：1+5=');
+    expect(cleanLegacyStemText(cleaned)).toBe(cleaned);
+    expect(cleanLegacyStemText('1+5=')).toBe('1+5=');
+    expect(cleanLegacyStemText('口算。：')).toBe('口算。：');
+    expect(cleanLegacyStemText('  ')).toBe('');
+    expect(cleanLegacyStemText('看拼音写词语: xi')).toBe('看拼音写词语: xi');
+    expect(cleanLegacyStemText(`${'题'.repeat(121)}：1+5=`)).toBe(
+      `${'题'.repeat(121)}：1+5=`,
+    );
+    expect(cleanLegacyStemText('站立；木头：xiǎo niǎo')).toBe(
+      '站立；木头：xiǎo niǎo',
+    );
+    // 原本就有换行的题干不被改写成三行。
+    expect(cleanLegacyStemText('口算。\n1+5=：6')).toBe('口算。\n1+5=：6');
   });
 });
 
@@ -131,8 +209,8 @@ describe('批量补全', () => {
     ];
     const output = attachSectionRequirements(input, '第一单元');
     expect(output.map(result => result.stemText)).toEqual([
-      '3. 找规律填数：(4) __，17，15，__，__，9，7，__',
-      '第一单元：xiǎo niǎo',
+      '找规律填数\n(4) __，17，15，__，__，9，7，__',
+      '第一单元\nxiǎo niǎo',
       '数一数，( )个正方体',
     ]);
     expect(output.map(result => ({ ...result, stemText: '' }))).toEqual(
@@ -151,16 +229,24 @@ describe('批量补全', () => {
 });
 
 describe('静态接线', () => {
-  test('pipeline 在后处理之后、转成候选之前补全', () => {
+  test('pipeline 在后处理之后、转成候选之前补全，拆分时保留要求行', () => {
     const pipeline = readSource('src/feature/capture/capturePipeline.ts');
     expect(pipeline).toContain("from './sectionRequirement'");
     expect(pipeline).toContain(
       'attachSectionRequirements(results, summary.groupTitle)',
     );
+    expect(pipeline).toContain('separateSectionRequirementLine(');
+    expect(pipeline).toContain('`${requirement}\\n${item.stemText}`');
     expect(pipeline).toContain('.map(\n      createEditableCandidate,\n    )');
     expect(pipeline).toContain("stemText: candidate.stemText.trim()");
     expect(pipeline.indexOf('markSuspiciousBoundingBoxes(')).toBeLessThan(
       pipeline.indexOf('return buildCloudBatch('),
+    );
+  });
+
+  test('校对页按剥离后的题干判断可否拆分', () => {
+    expect(readSource('src/app/screens/CaptureReviewScreen.tsx')).toContain(
+      'separateSectionRequirementLine(candidate.stemText).body',
     );
   });
 
@@ -169,7 +255,7 @@ describe('静态接线', () => {
       '每道题的题干已补上所属大题的要求',
     );
     const preview = readSource('docs/ui-preview.html');
-    expect(preview).toContain('3. 找规律填数：(4)');
+    expect(preview).toContain('找规律填数<br>(4)');
     expect(preview.match(/<div\b/g)).toHaveLength(
       preview.match(/<\/div>/g)?.length ?? -1,
     );
@@ -185,7 +271,7 @@ describe('静态接线', () => {
       '**大题要求补进题干**',
     );
     expect(readSource('src/feature/artificial_intelligence/prompts.ts')).toContain(
-      "export const PROMPT_VERSION = '12'",
+      "export const PROMPT_VERSION = '13'",
     );
   });
 });

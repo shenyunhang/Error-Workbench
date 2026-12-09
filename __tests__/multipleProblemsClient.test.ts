@@ -73,6 +73,8 @@ describe('整页多题识别', () => {
       height: 0.3,
     });
     expect(result.problems[0].knowledgePoints).toEqual(['极限']);
+    // 旧模型或缓存响应仍带 stemLatex 时一律忽略，不再把 $...$ 带进题干公式列。
+    expect(result.problems[0].stemLatex).toBe('');
     expect(result.problems[1].boundingBox).toEqual({
       x: 0.05,
       y: 0.6,

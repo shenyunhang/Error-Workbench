@@ -23,6 +23,7 @@ import type {
   ProviderConfiguration,
 } from '../../feature/artificial_intelligence/types';
 import type { QuestionType } from '../../feature/artificial_intelligence/questionType';
+import { cleanLegacyStemText } from '../../feature/capture/sectionRequirement';
 import {
   UNCLASSIFIED_STUDENT_LABEL,
   UNCLASSIFIED_SUBJECT_LABEL,
@@ -970,6 +971,49 @@ export function backfillErrorCauseCategories(): number {
     database.runInTransaction(statements);
   }
   return statements.length;
+}
+
+/**
+ * 一次性整理历史题干：把上一版拼出的「带编号大题要求：子题题干」改成去编号的
+ * 换行两行，并清空不再显示的题干公式列。清洗规则确定性且幂等，但这里会更新
+ * updated_at / version 并登记同步日志，让配对设备按 LWW 收敛到同一份文本。
+ */
+export function cleanLegacyStemTexts(): number {
+  const database = openDatabaseClient();
+  const rows = database.query<DatabaseRow>(
+    `SELECT id, stem_text, stem_latex FROM ${TABLE_NAMES.problem}
+     WHERE stem_text LIKE '%：%'
+        OR (stem_latex IS NOT NULL AND stem_latex <> '')`,
+  );
+  const now = Date.now();
+  const deviceIdentifier = getDeviceIdentifier();
+  const statements: DatabaseStatement[] = [];
+  const identifiers: string[] = [];
+  for (const row of rows) {
+    const identifier = String(row.id);
+    const stemText = String(row.stem_text ?? '');
+    const cleaned = cleanLegacyStemText(stemText);
+    const hasLatex = String(row.stem_latex ?? '').trim().length > 0;
+    if (cleaned === stemText && !hasLatex) {
+      continue;
+    }
+    statements.push({
+      statement: `UPDATE ${TABLE_NAMES.problem} SET
+        stem_text = ?, stem_latex = '', updated_at = ?, modified_by_device_id = ?,
+        version = version + 1
+       WHERE id = ?`,
+      parameters: [cleaned, now, deviceIdentifier, identifier],
+    });
+    identifiers.push(identifier);
+  }
+  if (statements.length === 0) {
+    return 0;
+  }
+  database.runInTransaction(statements);
+  for (const identifier of identifiers) {
+    logLocalChange(TABLE_NAMES.problem, identifier);
+  }
+  return identifiers.length;
 }
 
 export interface ErrorCauseCountRow {

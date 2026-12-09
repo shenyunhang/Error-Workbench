@@ -288,7 +288,7 @@ describe('识别结果与提示词接线', () => {
   });
 
   test('第十二版提示词要求编号行整行一道题并给整行框', () => {
-    expect(promptSource).toContain("export const PROMPT_VERSION = '12'");
+    expect(promptSource).toContain("export const PROMPT_VERSION = '13'");
     expect(promptSource).toContain('带编号的小题以「一整行」为一道题');
     expect(promptSource).toContain('绝对不要按数字或按空格逐个拆成碎题');
     expect(promptSource).toContain('编号小题的框要左右贴住该行外沿');

@@ -2,6 +2,7 @@ import { ensureDefaultDimensions } from '../../feature/dimensions/dimensionDefau
 import { openDatabaseClient } from './client';
 import {
   backfillErrorCauseCategories,
+  cleanLegacyStemTexts,
   getDeviceIdentifier,
 } from './repository';
 import { SCHEMA_VERSION } from './schema';
@@ -11,6 +12,7 @@ export interface DatabaseInitializationResult {
   appliedNewSchema: boolean;
   reassignedLegacyProblemCount: number;
   backfilledErrorCauseCount: number;
+  cleanedLegacyStemTextCount: number;
 }
 
 interface SchemaVersionRow extends Record<string, unknown> {
@@ -56,10 +58,15 @@ export function initializeDatabase(): DatabaseInitializationResult {
       ? backfillErrorCauseCategories()
       : 0;
 
+  // 每次冷启动都跑一遍；WHERE 只捞仍带全角冒号或非空公式列的题目，清洗后不再命中，
+  // 所以是幂等的，不需要额外的本机标记。更新会登记同步日志，让配对设备按 LWW 收敛。
+  const cleanedLegacyStemTextCount = cleanLegacyStemTexts();
+
   return {
     schemaVersion: SCHEMA_VERSION,
     appliedNewSchema: appliedVersion < SCHEMA_VERSION,
     reassignedLegacyProblemCount: initialization.reassignedProblemCount,
     backfilledErrorCauseCount,
+    cleanedLegacyStemTextCount,
   };
 }

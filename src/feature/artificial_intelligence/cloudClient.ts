@@ -269,7 +269,9 @@ function mapStructuredProblemResult(
 ): StructuredProblemResult {
   return {
     stemText: requireString(result.stemText),
-    stemLatex: requireString(result.stemLatex),
+    // 第十三版提示词不再要求公式字段；旧模型或缓存响应仍带 stemLatex 时一律忽略，
+    // 避免把 $...$ 写进题干公式列后在详情页与卷面上重复显示。
+    stemLatex: '',
     answer: requireString(result.answer),
     analysis: requireString(result.analysis),
     knowledgePoints: requireStringArray(result.knowledgePoints),

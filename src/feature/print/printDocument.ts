@@ -57,7 +57,6 @@ export const AUTOMATIC_FIGURE_TEXT_LENGTH_MAXIMUM = 160;
 /** 参与自动档字数统计的文本，只取题目与答案，不含解析、错因与页眉。 */
 export interface FigureSizingText {
   stemText: string;
-  stemLatex: string;
   answer: string;
 }
 
@@ -87,7 +86,6 @@ export interface PrintImage {
 export interface PrintProblem {
   identifier: string;
   stemText: string;
-  stemLatex: string;
   answer: string;
   analysis: string;
   errorCause: string;
@@ -197,9 +195,9 @@ export function resolveFigureSize(value: unknown): FigureSize {
     : 'auto';
 }
 
-/** 题干、公式与答案的非空白字符数，作为自动档的输入。 */
+/** 题干与答案的非空白字符数，作为自动档的输入。 */
 export function countFigureSizingCharacters(text: FigureSizingText): number {
-  return [text.stemText, text.stemLatex, text.answer].reduce(
+  return [text.stemText, text.answer].reduce(
     (total, field) => total + field.replace(/\s/g, '').length,
     0,
   );
@@ -292,15 +290,9 @@ function formatDate(timestamp: number): string {
 }
 
 function renderStem(problem: PrintProblem): string {
-  const stem =
-    problem.stemText.trim().length > 0
-      ? `<div class="stem">${formatMultilineText(problem.stemText)}</div>`
-      : '';
-  const latex =
-    problem.stemLatex.trim().length > 0
-      ? `<div class="latex">${formatMultilineText(problem.stemLatex)}</div>`
-      : '';
-  return stem + latex;
+  return problem.stemText.trim().length > 0
+    ? `<div class="stem">${formatMultilineText(problem.stemText)}</div>`
+    : '';
 }
 
 function renderMasteryDots(level: number): string {
@@ -394,7 +386,6 @@ header .fill { color: #17142C; }
 .tag { color: #5533D8; background: #F1ECFF; border-radius: 4px; padding: 0 6px; font-size: 9pt; }
 .mastery { margin-left: auto; color: #6B6885; font-size: 9pt; letter-spacing: 1px; }
 .stem { white-space: normal; }
-.latex { color: #2A2545; font-family: "Noto Sans Mono", monospace; font-size: 10pt; }
 .figure { margin: 4px 0; }
 .figure-full { display: block; }
 .crop { position: relative; overflow: hidden; max-width: 100%; border-radius: 4px; }

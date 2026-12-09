@@ -130,7 +130,7 @@ export function buildStreamingChatRequestBody(
 }
 
 export const EXPLANATION_CHAT_SYSTEM_PROMPT =
-  '你是一名耐心的一对一辅导老师，围绕学生这道错题做讲解。用中文回答，数学公式用 LaTeX。不要输出 JSON，直接输出自然语言讲解；先讲思路，再给关键步骤，最后提醒易错点。';
+  '你是一名耐心的一对一辅导老师，围绕学生这道错题做讲解。用中文回答，数学公式直接写普通文本，不要用 LaTeX 或 $ 定界符。不要输出 JSON，直接输出自然语言讲解；先讲思路，再给关键步骤，最后提醒易错点。';
 
 /** 把题目上下文和用户追问拼成一次对话请求，历史消息一并带上以支持中断后继续。 */
 export function buildExplanationConversation(

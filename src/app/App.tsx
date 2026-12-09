@@ -135,6 +135,11 @@ export default function WorkbenchApp() {
           `已将 ${initialization.reassignedLegacyProblemCount} 道原有错题归入「默认学生」，可在档案管理页改名或调整归属`,
         );
       }
+      if (initialization.cleanedLegacyStemTextCount > 0) {
+        setMessage(
+          `已整理 ${initialization.cleanedLegacyStemTextCount} 道历史题干：去掉大题编号与冒号、大题要求单独一行，并清空题干公式`,
+        );
+      }
       if (getSetting(ONBOARDING_COMPLETED_SETTING_KEY) !== 'true') {
         const hasExistingProblems = searchProblems({ limit: 1 }).length > 0;
         setSetting(ONBOARDING_COMPLETED_SETTING_KEY, 'true');

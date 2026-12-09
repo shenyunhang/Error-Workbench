@@ -27,7 +27,7 @@ describe('题图大小档位', () => {
     expect(documentSource).toContain('export function resolveFigureLimits(');
     expect(documentSource).toContain('AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM = FIGURE_SIZE_LIMITS_MM.medium');
     expect(documentSource).toContain('maxWidth: 40');
-    expect(documentSource).toContain('text.stemText, text.stemLatex, text.answer');
+    expect(documentSource).toContain('text.stemText, text.answer');
     expect(documentSource).toContain('Math.min(limits.maxWidth, limits.maxHeight * ratio)');
     for (const call of [
       'resolveFigureLimits(options.figureSize, problem)',

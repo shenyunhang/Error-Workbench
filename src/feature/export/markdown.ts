@@ -1,4 +1,4 @@
-/** 导出 Markdown 的纯格式层：按知识点 / 难度 / 来源 / 学科 / 学生分组，含 LaTeX 与原图引用。 */
+/** 导出 Markdown 的纯格式层：按知识点 / 难度 / 来源 / 学科 / 学生分组，含原图引用。 */
 
 import type { DimensionSelection } from '../dimensions/dimensionFilter';
 
@@ -11,7 +11,6 @@ export interface MarkdownAttachment {
 export interface MarkdownProblem {
   identifier: string;
   stemText: string;
-  stemLatex: string;
   answer: string;
   analysis: string;
   errorCause: string;
@@ -56,14 +55,6 @@ function safeImageFileName(relativePath: string): string {
   return relativePath.split('/').join('_');
 }
 
-function renderLatexBlock(latex: string): string {
-  const trimmed = latex.trim();
-  if (trimmed.length === 0) {
-    return '';
-  }
-  return `\`\`\`latex\n${trimmed}\n\`\`\`\n\n`;
-}
-
 function renderProblem(
   problem: MarkdownProblem,
   index: number,
@@ -72,7 +63,6 @@ function renderProblem(
   const parts: string[] = [];
   parts.push(`### 第 ${index + 1} 题\n\n`);
   parts.push(`${problem.stemText.trim() || '（题干为空）'}\n\n`);
-  parts.push(renderLatexBlock(problem.stemLatex));
 
   if (options.includeImages) {
     for (const attachment of problem.attachments) {

@@ -26,7 +26,6 @@ function makeProblem(overrides: Partial<PrintProblem> = {}): PrintProblem {
   return {
     identifier: 'p1',
     stemText: '计算 12 + 39',
-    stemLatex: '',
     answer: '51',
     analysis: '个位满十进一',
     errorCause: '计算失误：进位漏加',
@@ -145,14 +144,12 @@ describe('组卷打印 HTML', () => {
     expect(
       countFigureSizingCharacters({
         stemText: '计算 12 + 39',
-        stemLatex: '  a+b \n',
         answer: '51',
       }),
-    ).toBe(12);
+    ).toBe(9);
     expect(
       countFigureSizingCharacters({
         stemText: '',
-        stemLatex: '',
         answer: '',
       }),
     ).toBe(0);
@@ -161,20 +158,17 @@ describe('组卷打印 HTML', () => {
   it('自动档文字越多图越小，锁在中档上限与最小预算之间', () => {
     const shortText = computeAutomaticFigureLimitsMm({
       stemText: 'dà xiǎo',
-      stemLatex: '',
       answer: '',
     });
     expect(shortText).toEqual(AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM);
     expect(AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM).toEqual(FIGURE_SIZE_LIMITS_MM.medium);
     const longText = computeAutomaticFigureLimitsMm({
       stemText: '一'.repeat(200),
-      stemLatex: '',
       answer: '',
     });
     expect(longText).toEqual(AUTOMATIC_FIGURE_MINIMUM_LIMITS_MM);
     const middle = computeAutomaticFigureLimitsMm({
       stemText: '一'.repeat(86),
-      stemLatex: '',
       answer: '',
     });
     expect(middle.maxWidth).toBeLessThan(shortText.maxWidth);

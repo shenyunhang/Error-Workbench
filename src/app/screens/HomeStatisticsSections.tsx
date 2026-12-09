@@ -490,7 +490,7 @@ export default function HomeStatisticsSections({
           isDarkMode={isDarkMode}
         />
         <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
-          导出范围跟随顶栏当前的学生与学科，可选按知识点、难度、来源、学科或学生分组，含 LaTeX 公式块与题目原图引用。请自行把导出的 .md 与 attachments 目录一起复制到其它设备。
+          导出范围跟随顶栏当前的学生与学科，可选按知识点、难度、来源、学科或学生分组，含题目原图引用。请自行把导出的 .md 与 attachments 目录一起复制到其它设备。
         </Text>
       </Card>
       <ActionButton

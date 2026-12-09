@@ -36,7 +36,10 @@ import {
   splitCombinedResults,
   splitEditableCandidateText,
 } from './problemSplitting';
-import { attachSectionRequirements } from './sectionRequirement';
+import {
+  attachSectionRequirements,
+  separateSectionRequirementLine,
+} from './sectionRequirement';
 import {
   listSubjectNamesForPrompt,
   resolveRecognizedSubjectId,
@@ -220,7 +223,8 @@ function createEditableCandidate(
     localIdentifier: generateIdentifier(),
     boundingBox: result.boundingBox,
     stemText: result.stemText,
-    stemLatex: result.stemLatex,
+    // 公式列保留只为兼容旧库与同步；新录入的候选一律不给 LaTeX。
+    stemLatex: '',
     answer: result.answer,
     analysis: result.analysis,
     knowledgePoints: result.knowledgePoints,
@@ -311,10 +315,15 @@ export function buildManualBatch(
 export function splitEditableCandidate(
   candidate: EditableProblemCandidate,
 ): EditableProblemCandidate[] {
+  // 先剥掉「大题要求」那一行，否则换行会被当成并列项，把要求拆成独立题目；
+  // 真正拆出来后，要求行作为共同前缀补回每一道小题前面。
+  const { requirement, body } = separateSectionRequirementLine(
+    candidate.stemText,
+  );
   // 用户主动点击拆分，允许按顿号切；自动兜底路径不允许，避免误拆选择题选项。
   const split = splitEditableCandidateText(
     {
-      stemText: candidate.stemText,
+      stemText: body,
       answer: candidate.answer,
       analysis: candidate.analysis,
       boundingBox: candidate.boundingBox,
@@ -330,7 +339,8 @@ export function splitEditableCandidate(
     localIdentifier: `${candidate.localIdentifier}-split-${index + 1}`,
     // 拆分出来的都是可独立判分的小题，不能继承原候选的大题身份。
     isGroup: false,
-    stemText: item.stemText,
+    stemText:
+      requirement !== null ? `${requirement}\n${item.stemText}` : item.stemText,
     answer: item.answer,
     analysis: item.analysis,
     boundingBox: item.boundingBox,

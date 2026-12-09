@@ -69,7 +69,8 @@ interface ProblemDetailScreenProps {
 function fieldsFromDetail(detail: ProblemDetail): EditableProblemFields {
   return {
     stemText: detail.stemText,
-    stemLatex: detail.stemLatex,
+    // 编辑保存时一并把旧的题干公式列清空；公式不再显示也不再生成。
+    stemLatex: '',
     answer: detail.answer,
     analysis: detail.analysis,
     errorCause: detail.errorCause,
@@ -679,13 +680,6 @@ export default function ProblemDetailScreen({
                 isDarkMode={isDarkMode}
               />
               <TextField
-                label="题干公式（LaTeX）"
-                value={fields.stemLatex}
-                onChangeText={value => updateField('stemLatex', value)}
-                multiline
-                isDarkMode={isDarkMode}
-              />
-              <TextField
                 label="答案"
                 value={fields.answer}
                 onChangeText={value => updateField('answer', value)}
@@ -791,11 +785,7 @@ export default function ProblemDetailScreen({
             <Card isDarkMode={isDarkMode}>
               <ReadingBlock
                 title="题干"
-                body={
-                  detail.stemLatex.trim().length > 0
-                    ? `${detail.stemText}\n${detail.stemLatex}`
-                    : detail.stemText
-                }
+                body={detail.stemText}
                 placeholder="（题干为空）"
                 isDarkMode={isDarkMode}
               />
