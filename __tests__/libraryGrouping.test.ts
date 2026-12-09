@@ -9,6 +9,8 @@ function readSource(relativePath: string): string {
 }
 
 const librarySource = readSource('src/app/screens/LibraryScreen.tsx');
+const composerSource = readSource('src/app/screens/PrintComposerScreen.tsx');
+const componentsSource = readSource('src/app/components.tsx');
 const groupingSource = readSource('src/feature/library/problemGrouping.ts');
 const stylesSource = readSource('src/app/styles.ts');
 const previewSource = readSource('docs/ui-preview.html');
@@ -48,11 +50,33 @@ describe('错题库分组切换与默认折叠', () => {
   test('组标题 + 数量 + 折叠箭头，点整行切换展开', () => {
     expect(librarySource).toContain('<GroupHeader');
     expect(librarySource).toContain('onPress={() => handleToggleGroup(item.key)}');
-    expect(librarySource).toContain('applicationStyles.libraryGroupHeader');
-    expect(librarySource).toContain("{isExpanded ? '▾' : '▸'}");
-    expect(librarySource).toContain("<Pill label={`${count} 题`}");
+    expect(componentsSource).toContain('export function GroupHeader(');
+    expect(componentsSource).toContain('applicationStyles.libraryGroupHeader');
+    expect(componentsSource).toContain("{isExpanded ? '▾' : '▸'}");
+    expect(componentsSource).toContain("<Pill label={`${count} 题`}");
     expect(stylesSource).toContain('libraryGroupHeader: {');
     expect(stylesSource).toContain('libraryGroupTitle: { flex: 1');
+  });
+
+  test('组卷页复用同一个 GroupHeader 与折叠判定', () => {
+    expect(composerSource).toContain('<GroupHeader');
+    expect(composerSource).toContain('onPress={() => handleToggleGroup(row.key)}');
+    expect(composerSource).toContain('resolveExpandedGroupKeys(');
+    expect(composerSource).toContain('handleGroupingModeChange');
+    expect(composerSource).toContain("label={isAllGroupsExpanded ? '全部收起' : '全部展开'}");
+    expect(composerSource).toContain('折叠只裁剪展示行');
+  });
+
+  test('错题库用共享常量并接入时间范围 SQL 条件', () => {
+    expect(librarySource).toContain(
+      "from '../../feature/library/problemListControls'",
+    );
+    expect(librarySource).toContain('PROBLEM_TIME_RANGES.map(range =>');
+    expect(librarySource).toContain('PROBLEM_TIME_RANGE_LABELS[range]');
+    expect(librarySource).toContain('resolveTimeRangeStart(timeRange)');
+    expect(librarySource).toContain('searchFilters.updatedAfter = updatedAfter');
+    expect(librarySource).toContain('LIBRARY_FILTER_CHOICES.map(choice =>');
+    expect(librarySource).toContain('PROBLEM_SORT_CHOICES.map(choice =>');
   });
 
   test('FlatList 吃拍平后的行，折叠只影响展示', () => {
@@ -109,4 +133,7 @@ test('静态预览同步分组切换与折叠组标题', () => {
   expect(libraryPreview).toContain('按题型');
   expect(libraryPreview).toContain('▸');
   expect(libraryPreview).toContain('今天');
+  expect(libraryPreview).toContain('全部时间');
+  expect(libraryPreview).toContain('近 7 天');
+  expect(libraryPreview).toContain('近 30 天');
 });

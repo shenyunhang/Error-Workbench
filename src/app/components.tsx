@@ -914,3 +914,40 @@ export function ToggleRow({
     </TouchableOpacity>
   );
 }
+
+/** 错题库与组卷页共用的分组标题：折叠箭头、组名与题目数整行可点。 */
+export function GroupHeader({
+  title,
+  count,
+  isExpanded,
+  isDarkMode,
+  onPress,
+}: {
+  title: string;
+  count: number;
+  isExpanded: boolean;
+  isDarkMode: boolean;
+  onPress: () => void;
+}) {
+  const palette = usePalette(isDarkMode);
+  return (
+    <TouchableOpacity
+      style={[
+        applicationStyles.libraryGroupHeader,
+        { backgroundColor: palette.surface, borderColor: palette.border },
+      ]}
+      onPress={onPress}
+      activeOpacity={0.85}
+      accessibilityRole="button">
+      <Text style={[applicationStyles.libraryGroupChevron, { color: palette.primary }]}>
+        {isExpanded ? '▾' : '▸'}
+      </Text>
+      <Text
+        style={[applicationStyles.libraryGroupTitle, { color: palette.text }]}
+        numberOfLines={1}>
+        {title}
+      </Text>
+      <Pill label={`${count} 题`} tone="neutral" isDarkMode={isDarkMode} />
+    </TouchableOpacity>
+  );
+}

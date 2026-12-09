@@ -63,7 +63,7 @@ describe('题目清单可勾选', () => {
 
   test('打印与计数都基于勾选题，编号连续', () => {
     expect(composerSource).toContain(
-      'details.filter(detail => !excludedIdentifiers.has(detail.identifier))',
+      'orderedDetails.filter(detail => !excludedIdentifiers.has(detail.identifier))',
     );
     expect(composerSource).toContain('printIndexByIdentifier');
     const print = composerSource
@@ -73,17 +73,19 @@ describe('题目清单可勾选', () => {
     expect(print).toContain('selectedDetails');
     expect(print).not.toContain('details\n          .slice');
     expect(composerSource).toContain('selectedDetails.length === 0 || !isDocumentPrinterAvailable()');
-    expect(composerSource).toContain('`已选 ${selectedDetails.length} 题 · 共 ${details.length} 题可选`');
+    expect(composerSource).toContain(
+      '已选 ${selectedDetails.length} 题 · 筛选后 ${orderedDetails.length} 题可选 · 带入 ${details.length} 题',
+    );
   });
 
   test('点卡片切换勾选，全选 / 全不选可用', () => {
     expect(composerSource).toContain('toggleProblemSelection');
-    expect(composerSource).toContain("onPress={() => toggleProblemSelection(detail.identifier)}");
+    expect(composerSource).toContain('toggleProblemSelection(row.problem.detail.identifier)');
     expect(composerSource).toContain('applicationStyles.selectionMark');
     expect(composerSource).toContain('label={isAllSelected ? \'全不选\' : \'全选\'}');
     expect(composerSource).toContain('handleToggleAll');
-    expect(composerSource).toContain("label={isSelected ? `第 ${printIndex + 1} 题` : '不入卷'}");
-    expect(composerSource).toContain('isSelected && printIndex >= MAXIMUM_PRINT_PROBLEM_COUNT');
+    expect(composerSource).toContain("label={printIndex === undefined ? '不入卷' : `第 ${printIndex + 1} 题`}");
+    expect(composerSource).toContain('printIndex !== undefined && printIndex >= MAXIMUM_PRINT_PROBLEM_COUNT');
   });
 });
 
@@ -97,4 +99,9 @@ test('静态预览同步题图档位与题目勾选', () => {
   expect(printPreview).toContain('小');
   expect(printPreview).toContain('题目清单');
   expect(printPreview).toContain('✓');
+  expect(printPreview).toContain('全部时间');
+  expect(printPreview).toContain('近 7 天');
+  expect(printPreview).toContain('近 30 天');
+  expect(printPreview).toContain('按题型');
+  expect(printPreview).toContain('筛掉的题不入卷');
 });

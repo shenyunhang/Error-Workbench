@@ -202,6 +202,8 @@ export interface ProblemDetail {
   studentId: string | null;
   studentName: string | null;
   errorCauseCategory: ErrorCauseCategory | null;
+  /** 云端录入时打的题型标签；分组层再按固定枚举归一。 */
+  questionType: string | null;
 }
 
 export interface ProblemGroupChild {
@@ -457,6 +459,8 @@ export interface ProblemSearchFilters {
   dimension?: DimensionSelection;
   /** 按结构化错因筛选；'uncategorized' 只列尚未归类的题。 */
   errorCauseCategory?: ErrorCauseCategory | 'uncategorized';
+  /** 只列 updated_at 不早于此时间戳的题；由时间范围 chip 的本地日历日起点给出。 */
+  updatedAfter?: number;
   sortOrder?: ProblemSortOrder;
   limit?: number;
   offset?: number;
@@ -515,6 +519,10 @@ export function searchProblems(
   if (filters.dueOnly === true) {
     conditions.push('r.deleted_at IS NULL AND r.due_at <= ?');
     parameters.push(Date.now());
+  }
+  if (typeof filters.updatedAfter === 'number' && Number.isFinite(filters.updatedAfter)) {
+    conditions.push('p.updated_at >= ?');
+    parameters.push(filters.updatedAfter);
   }
   if (filters.errorCauseCategory === 'uncategorized') {
     conditions.push('p.error_cause_category IS NULL');
@@ -598,8 +606,11 @@ export function getProblemById(identifier: string): ProblemDetail | null {
     `SELECT * FROM ${TABLE_NAMES.artificialIntelligenceResult} WHERE problem_id = ?`,
     [identifier],
   );
+  // 与 searchProblems() 的 dueOnly 条件同口径：已软删除的排程不算待复习，
+  // 否则组卷页本地筛选会把这道题误收进「待复习」。
   const scheduleRows = database.query<DatabaseRow>(
-    `SELECT * FROM ${TABLE_NAMES.reviewSchedule} WHERE problem_id = ?`,
+    `SELECT * FROM ${TABLE_NAMES.reviewSchedule}
+     WHERE problem_id = ? AND deleted_at IS NULL`,
     [identifier],
   );
   const attachmentRows = database.query<DatabaseRow>(
@@ -680,6 +691,11 @@ export function getProblemById(identifier: string): ProblemDetail | null {
     studentId: nullableIdentifier(problem.student_id),
     studentName: nullableIdentifier(problem.student_name),
     errorCauseCategory: parseErrorCauseCategory(problem.error_cause_category),
+    questionType:
+      typeof problem.question_type === 'string' &&
+      problem.question_type.length > 0
+        ? problem.question_type
+        : null,
   };
 }
 

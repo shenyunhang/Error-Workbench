@@ -34,6 +34,16 @@ import {
   type LibraryListRow,
   type ProblemGroupingMode,
 } from '../../feature/library/problemGrouping';
+import {
+  LIBRARY_FILTER_CHOICES,
+  PROBLEM_SORT_CHOICES,
+  PROBLEM_TIME_RANGES,
+  PROBLEM_TIME_RANGE_LABELS,
+  resolveTimeRangeStart,
+  type ErrorCauseFilter,
+  type LibraryFilter,
+  type ProblemTimeRange,
+} from '../../feature/library/problemListControls';
 import { MAXIMUM_PRINT_PROBLEM_COUNT } from '../../feature/print/printDocument';
 import { triggerHaptic } from '../../platform/documentPrinter';
 import {
@@ -41,6 +51,7 @@ import {
   ChoiceChip,
   CompactButton,
   EmptyState,
+  GroupHeader,
   PageHeader,
   Pill,
   SectionTitle,
@@ -56,9 +67,6 @@ import {
   UNCLASSIFIED_SUBJECT_LABEL,
 } from '../../feature/dimensions/dimensionConstants';
 
-export type LibraryFilter = 'all' | 'due' | 'weak' | 'mastered';
-type ErrorCauseFilter = 'all' | ErrorCauseCategory | 'uncategorized';
-
 interface LibraryScreenProps {
   isDarkMode: boolean;
   refreshVersion: number;
@@ -71,20 +79,6 @@ interface LibraryScreenProps {
 }
 
 const PAGE_SIZE = 50;
-
-const FILTER_CHOICES: Array<{ key: LibraryFilter; label: string }> = [
-  { key: 'all', label: '全部' },
-  { key: 'due', label: '待复习' },
-  { key: 'weak', label: '待巩固' },
-  { key: 'mastered', label: '已掌握' },
-];
-
-const SORT_CHOICES: Array<{ key: ProblemSortOrder; label: string }> = [
-  { key: 'updated-desc', label: '最近更新' },
-  { key: 'created-desc', label: '最近录入' },
-  { key: 'due-asc', label: '最早到期' },
-  { key: 'mastery-asc', label: '掌握度低' },
-];
 
 /** 批量面板里「不修改」的取值。 */
 const KEEP_UNCHANGED = Symbol('keep-unchanged');
@@ -367,6 +361,7 @@ export default function LibraryScreen({
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [errorCauseFilter, setErrorCauseFilter] = useState<ErrorCauseFilter>('all');
   const [sortOrder, setSortOrder] = useState<ProblemSortOrder>('updated-desc');
+  const [timeRange, setTimeRange] = useState<ProblemTimeRange>('all');
   const [includeGroups, setIncludeGroups] = useState(false);
   const [problems, setProblems] = useState<ProblemRecord[]>([]);
   const [hasMore, setHasMore] = useState(false);
@@ -394,6 +389,10 @@ export default function LibraryScreen({
         dimension: selection,
         sortOrder,
       };
+      const updatedAfter = resolveTimeRangeStart(timeRange);
+      if (updatedAfter !== null) {
+        searchFilters.updatedAfter = updatedAfter;
+      }
       if (filter === 'weak') {
         searchFilters.masteryLevel = 0;
       }
@@ -405,7 +404,7 @@ export default function LibraryScreen({
       }
       return searchFilters;
     },
-    [errorCauseFilter, filter, includeGroups, query, selection, sortOrder],
+    [errorCauseFilter, filter, includeGroups, query, selection, sortOrder, timeRange],
   );
 
   const refresh = useCallback(() => {
@@ -683,7 +682,7 @@ export default function LibraryScreen({
         isDarkMode={isDarkMode}
       />
       <View style={applicationStyles.chipRow}>
-        {FILTER_CHOICES.map(choice => (
+        {LIBRARY_FILTER_CHOICES.map(choice => (
           <ChoiceChip
             key={choice.key}
             label={choice.label}
@@ -729,12 +728,28 @@ export default function LibraryScreen({
           <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
             排序
           </Text>
-          {SORT_CHOICES.map(choice => (
+          {PROBLEM_SORT_CHOICES.map(choice => (
             <CompactButton
               key={choice.key}
               label={choice.label}
               isActive={sortOrder === choice.key}
               onPress={() => setSortOrder(choice.key)}
+              isDarkMode={isDarkMode}
+            />
+          ))}
+        </View>
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <View style={{ flexDirection: 'row', gap: SPACING.small, alignItems: 'center' }}>
+          <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
+            时间
+          </Text>
+          {PROBLEM_TIME_RANGES.map(range => (
+            <ChoiceChip
+              key={range}
+              label={PROBLEM_TIME_RANGE_LABELS[range]}
+              isSelected={timeRange === range}
+              onPress={() => setTimeRange(range)}
               isDarkMode={isDarkMode}
             />
           ))}
@@ -881,38 +896,3 @@ function ListSeparator() {
   return <View style={{ height: SPACING.medium }} />;
 }
 
-function GroupHeader({
-  title,
-  count,
-  isExpanded,
-  isDarkMode,
-  onPress,
-}: {
-  title: string;
-  count: number;
-  isExpanded: boolean;
-  isDarkMode: boolean;
-  onPress: () => void;
-}) {
-  const palette = usePalette(isDarkMode);
-  return (
-    <TouchableOpacity
-      style={[
-        applicationStyles.libraryGroupHeader,
-        { backgroundColor: palette.surface, borderColor: palette.border },
-      ]}
-      onPress={onPress}
-      activeOpacity={0.85}
-      accessibilityRole="button">
-      <Text style={[applicationStyles.libraryGroupChevron, { color: palette.primary }]}>
-        {isExpanded ? '▾' : '▸'}
-      </Text>
-      <Text
-        style={[applicationStyles.libraryGroupTitle, { color: palette.text }]}
-        numberOfLines={1}>
-        {title}
-      </Text>
-      <Pill label={`${count} 题`} tone="neutral" isDarkMode={isDarkMode} />
-    </TouchableOpacity>
-  );
-}

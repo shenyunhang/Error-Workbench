@@ -4,12 +4,36 @@ import { Image, ScrollView, Text, View } from 'react-native';
 import {
   getProblemsByIdentifiers,
   type ProblemDetail,
+  type ProblemSortOrder,
 } from '../../data/database/repository';
 import {
   ATTACHMENT_DIRECTORY,
   resolveAttachmentAbsolutePath,
 } from '../../data/attachment_store';
 import { parseNormalizedBoundingBox } from '../../feature/capture/boundingBox';
+import {
+  ERROR_CAUSE_FILTER_CHOICES,
+  LIBRARY_FILTER_CHOICES,
+  PROBLEM_SORT_CHOICES,
+  PROBLEM_TIME_RANGES,
+  PROBLEM_TIME_RANGE_LABELS,
+  buildComposerGroups,
+  countErrorCauseFilterValues,
+  filterComposerProblems,
+  type ErrorCauseFilter,
+  type GroupedComposerProblem,
+  type LibraryFilter,
+  type ProblemTimeRange,
+} from '../../feature/library/problemListControls';
+import {
+  PROBLEM_GROUPING_LABELS,
+  PROBLEM_GROUPING_MODES,
+  buildLibraryRows,
+  resolveExpandedGroupKeys,
+  toggleGroupKey,
+  type LibraryListRow,
+  type ProblemGroupingMode,
+} from '../../feature/library/problemGrouping';
 import {
   AUTOMATIC_FIGURE_MAXIMUM_LIMITS_MM,
   AUTOMATIC_FIGURE_MINIMUM_LIMITS_MM,
@@ -37,6 +61,8 @@ import {
   ChoiceChip,
   CircularPageHeader,
   CompactButton,
+  EmptyState,
+  GroupHeader,
   MessageText,
   Pill,
   SectionTitle,
@@ -46,7 +72,7 @@ import {
 } from '../components';
 import { useDimensions } from '../DimensionContext';
 import { ErrorCausePill } from '../ErrorCausePicker';
-import { applicationStyles } from '../styles';
+import { SPACING, applicationStyles } from '../styles';
 
 interface PrintComposerScreenProps {
   isDarkMode: boolean;
@@ -125,6 +151,59 @@ async function toPrintProblem(
   };
 }
 
+/** 题目清单卡片：勾选态与卷面第几题来自筛选后的顺序，与分组折叠无关。 */
+const ComposerProblemCard = React.memo(function ComposerProblemCardContent({
+  detail,
+  printIndex,
+  isDarkMode,
+  onPress,
+}: {
+  detail: ProblemDetail;
+  printIndex: number | undefined;
+  isDarkMode: boolean;
+  onPress: () => void;
+}) {
+  const palette = usePalette(isDarkMode);
+  const isSelected = printIndex !== undefined;
+  return (
+    <Card
+      isDarkMode={isDarkMode}
+      compact
+      onPress={onPress}
+      style={{
+        borderColor: isSelected ? palette.primary : palette.border,
+        opacity: isSelected ? 1 : 0.6,
+      }}>
+      <View style={applicationStyles.chipRow}>
+        <View
+          style={[
+            applicationStyles.selectionMark,
+            {
+              borderColor: isSelected ? palette.primary : palette.borderStrong,
+              backgroundColor: isSelected ? palette.primary : 'transparent',
+            },
+          ]}>
+          {isSelected ? <Text style={applicationStyles.selectionMarkText}>✓</Text> : null}
+        </View>
+        <Pill
+          label={printIndex === undefined ? '不入卷' : `第 ${printIndex + 1} 题`}
+          tone={isSelected ? 'primary' : 'neutral'}
+          isDarkMode={isDarkMode}
+        />
+        <ErrorCausePill category={detail.errorCauseCategory} isDarkMode={isDarkMode} />
+        {printIndex !== undefined && printIndex >= MAXIMUM_PRINT_PROBLEM_COUNT ? (
+          <Pill label="超出上限，不打印" tone="warning" isDarkMode={isDarkMode} />
+        ) : null}
+      </View>
+      <Text
+        style={[applicationStyles.listItemTitle, { color: palette.text }]}
+        numberOfLines={2}>
+        {detail.stemText || '（题干为空）'}
+      </Text>
+    </Card>
+  );
+});
+
 export default function PrintComposerScreen({
   isDarkMode,
   problemIdentifiers,
@@ -144,6 +223,19 @@ export default function PrintComposerScreen({
   /** 题目清单里被取消勾选的题；默认全部入选，重新进入页面时清空。 */
   const [excludedIdentifiers, setExcludedIdentifiers] = useState<Set<string>>(
     new Set(),
+  );
+  // 与错题库同款筛选状态；组卷页在本地对已带入的 ProblemDetail 数组执行。
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<LibraryFilter>('all');
+  const [errorCauseFilter, setErrorCauseFilter] = useState<ErrorCauseFilter>('all');
+  const [timeRange, setTimeRange] = useState<ProblemTimeRange>('all');
+  const [sortOrder, setSortOrder] = useState<ProblemSortOrder>('updated-desc');
+  const [groupingMode, setGroupingMode] = useState<ProblemGroupingMode>('date');
+  /** 组默认折叠：只有用户点开的组标题才进这个集合。 */
+  const [expandedGroupKeys, setExpandedGroupKeys] = useState<readonly string[]>([]);
+  /** 搜索期间手动收起的组：不让「命中组自动展开」把它们重新顶开。 */
+  const [searchCollapsedKeys, setSearchCollapsedKeys] = useState<readonly string[]>(
+    [],
   );
 
   useEffect(() => {
@@ -192,10 +284,56 @@ export default function PrintComposerScreen({
     }));
   }, []);
 
-  /** 打印只吃勾选的题，顺序沿用清单顺序，编号由 buildPrintDocument 连续给出。 */
+  /**
+   * 与错题库同口径的本地筛选：关键词、四类筛选、错因、时间范围、排序。
+   * 筛掉的题不进清单也不进卷，用户可以在组卷页继续收窄，不必返回错题库重选。
+   */
+  const filteredDetails = useMemo(
+    () =>
+      filterComposerProblems(details, {
+        query,
+        filter,
+        errorCauseFilter,
+        timeRange,
+        sortOrder,
+      }),
+    [details, errorCauseFilter, filter, query, sortOrder, timeRange],
+  );
+  const errorCauseCounts = useMemo(
+    () => countErrorCauseFilterValues(details),
+    [details],
+  );
+
+  const groups = useMemo(
+    () => buildComposerGroups(filteredDetails, groupingMode),
+    [filteredDetails, groupingMode],
+  );
+  const effectiveExpandedKeys = useMemo(
+    () =>
+      resolveExpandedGroupKeys(
+        groups,
+        expandedGroupKeys,
+        query,
+        searchCollapsedKeys,
+      ),
+    [expandedGroupKeys, groups, query, searchCollapsedKeys],
+  );
+  const rows = useMemo<LibraryListRow<GroupedComposerProblem<ProblemDetail>>[]>(
+    () => buildLibraryRows(groups, groupingMode, effectiveExpandedKeys),
+    [effectiveExpandedKeys, groupingMode, groups],
+  );
+
+  /**
+   * 折叠只裁剪展示行，不裁剪入卷集合；分组顺序即清单顺序，编号按这个顺序连续给出。
+   * 打印只吃筛选后仍勾选的题。
+   */
+  const orderedDetails = useMemo(
+    () => groups.flatMap(group => group.problems.map(problem => problem.detail)),
+    [groups],
+  );
   const selectedDetails = useMemo(
-    () => details.filter(detail => !excludedIdentifiers.has(detail.identifier)),
-    [details, excludedIdentifiers],
+    () => orderedDetails.filter(detail => !excludedIdentifiers.has(detail.identifier)),
+    [orderedDetails, excludedIdentifiers],
   );
   const printIndexByIdentifier = useMemo(() => {
     const map = new Map<string, number>();
@@ -216,12 +354,58 @@ export default function PrintComposerScreen({
   }, []);
 
   const isAllSelected =
-    details.length > 0 && selectedDetails.length === details.length;
+    orderedDetails.length > 0 && selectedDetails.length === orderedDetails.length;
   const handleToggleAll = useCallback(() => {
     setExcludedIdentifiers(
-      isAllSelected ? new Set(details.map(detail => detail.identifier)) : new Set(),
+      isAllSelected
+        ? new Set(orderedDetails.map(detail => detail.identifier))
+        : new Set(),
     );
-  }, [details, isAllSelected]);
+  }, [isAllSelected, orderedDetails]);
+
+  const handleGroupingModeChange = useCallback((mode: ProblemGroupingMode) => {
+    setGroupingMode(mode);
+    setExpandedGroupKeys([]);
+    setSearchCollapsedKeys([]);
+  }, []);
+
+  const handleToggleGroup = useCallback(
+    (key: string) => {
+      const nextExpanded = toggleGroupKey(effectiveExpandedKeys, key);
+      if (query.trim().length > 0) {
+        setSearchCollapsedKeys(current => {
+          const next = new Set(current);
+          if (nextExpanded.includes(key)) {
+            next.delete(key);
+          } else {
+            next.add(key);
+          }
+          return [...next];
+        });
+        return;
+      }
+      setExpandedGroupKeys(nextExpanded);
+    },
+    [effectiveExpandedKeys, query],
+  );
+
+  const isAllGroupsExpanded =
+    groupingMode !== 'none' &&
+    groups.length > 0 &&
+    groups.every(group => effectiveExpandedKeys.includes(group.key));
+
+  const handleToggleAllGroups = useCallback(() => {
+    const nextExpanded = isAllGroupsExpanded
+      ? []
+      : groups.map(group => group.key);
+    if (query.trim().length > 0) {
+      setSearchCollapsedKeys(
+        isAllGroupsExpanded ? groups.map(group => group.key) : [],
+      );
+      return;
+    }
+    setExpandedGroupKeys(nextExpanded);
+  }, [groups, isAllGroupsExpanded, query]);
 
   const imageCount = useMemo(
     () => selectedDetails.filter(detail => detail.attachments.some(entry => entry.relativePath.length > 0)).length,
@@ -275,7 +459,7 @@ export default function PrintComposerScreen({
       contentContainerStyle={applicationStyles.content}>
       <CircularPageHeader
         title="组卷打印"
-        subtitle={`已选 ${selectedDetails.length} 题 · 共 ${details.length} 题可选`}
+        subtitle={`已选 ${selectedDetails.length} 题 · 筛选后 ${orderedDetails.length} 题可选 · 带入 ${details.length} 题`}
         backLabel={backLabel}
         onBack={onBack}
         isDarkMode={isDarkMode}
@@ -401,13 +585,108 @@ export default function PrintComposerScreen({
         isDarkMode={isDarkMode}
         trailing={
           <Pill
-            label={`${selectedDetails.length} / ${details.length} 题`}
+            label={`${selectedDetails.length} / ${orderedDetails.length} 题`}
             tone="neutral"
             isDarkMode={isDarkMode}
           />
         }>
         题目清单
       </SectionTitle>
+
+      <View style={{ gap: SPACING.medium }}>
+        <TextField
+          value={query}
+          onChangeText={setQuery}
+          placeholder="搜索题干、答案或解析"
+          isDarkMode={isDarkMode}
+        />
+        <View style={applicationStyles.chipRow}>
+          {LIBRARY_FILTER_CHOICES.map(choice => (
+            <ChoiceChip
+              key={choice.key}
+              label={choice.label}
+              isSelected={filter === choice.key}
+              onPress={() => setFilter(choice.key)}
+              isDarkMode={isDarkMode}
+            />
+          ))}
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View style={{ flexDirection: 'row', gap: SPACING.small }}>
+            {ERROR_CAUSE_FILTER_CHOICES.map(choice => (
+              <ChoiceChip
+                key={choice.key}
+                label={
+                  choice.key === 'all'
+                    ? `全部错因 ${details.length}`
+                    : `${choice.label} ${errorCauseCounts.get(choice.key) ?? 0}`
+                }
+                isSelected={errorCauseFilter === choice.key}
+                onPress={() => setErrorCauseFilter(choice.key)}
+                isDarkMode={isDarkMode}
+              />
+            ))}
+          </View>
+        </ScrollView>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View style={{ flexDirection: 'row', gap: SPACING.small, alignItems: 'center' }}>
+            <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
+              排序
+            </Text>
+            {PROBLEM_SORT_CHOICES.map(choice => (
+              <CompactButton
+                key={choice.key}
+                label={choice.label}
+                isActive={sortOrder === choice.key}
+                onPress={() => setSortOrder(choice.key)}
+                isDarkMode={isDarkMode}
+              />
+            ))}
+          </View>
+        </ScrollView>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <View style={{ flexDirection: 'row', gap: SPACING.small, alignItems: 'center' }}>
+            <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
+              时间
+            </Text>
+            {PROBLEM_TIME_RANGES.map(range => (
+              <ChoiceChip
+                key={range}
+                label={PROBLEM_TIME_RANGE_LABELS[range]}
+                isSelected={timeRange === range}
+                onPress={() => setTimeRange(range)}
+                isDarkMode={isDarkMode}
+              />
+            ))}
+          </View>
+        </ScrollView>
+        <View style={applicationStyles.chipRow}>
+          <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
+            分组
+          </Text>
+          {PROBLEM_GROUPING_MODES.map(mode => (
+            <ChoiceChip
+              key={mode}
+              label={PROBLEM_GROUPING_LABELS[mode]}
+              isSelected={groupingMode === mode}
+              onPress={() => handleGroupingModeChange(mode)}
+              isDarkMode={isDarkMode}
+            />
+          ))}
+          {groupingMode !== 'none' ? (
+            <CompactButton
+              label={isAllGroupsExpanded ? '全部收起' : '全部展开'}
+              onPress={handleToggleAllGroups}
+              isDarkMode={isDarkMode}
+              disabled={groups.length === 0}
+            />
+          ) : null}
+        </View>
+        <MessageText isDarkMode={isDarkMode}>
+          与错题库同款筛选和分组：筛掉的题不入卷；折叠只影响显示，收起的组仍按清单顺序参与打印。
+        </MessageText>
+      </View>
+
       <View style={applicationStyles.chipRow}>
         <CompactButton
           label={isAllSelected ? '全不选' : '全选'}
@@ -418,50 +697,34 @@ export default function PrintComposerScreen({
           点题目卡片切换是否入卷，只打印勾选题且编号连续
         </Text>
       </View>
-      {details.map(detail => {
-        const printIndex = printIndexByIdentifier.get(detail.identifier);
-        const isSelected = printIndex !== undefined;
-        return (
-          <Card
-            key={detail.identifier}
+      {rows.length === 0 ? (
+        <EmptyState
+          icon="▤"
+          title="没有符合条件的题目"
+          description="调整上方筛选条件或时间范围；筛选条件与错题库一致，清空后回到带入的题目。"
+          isDarkMode={isDarkMode}
+        />
+      ) : null}
+      {rows.map(row =>
+        row.kind === 'group' ? (
+          <GroupHeader
+            key={row.key}
+            title={row.title}
+            count={row.count}
+            isExpanded={row.isExpanded}
             isDarkMode={isDarkMode}
-            compact
-            onPress={() => toggleProblemSelection(detail.identifier)}
-            style={{
-              borderColor: isSelected ? palette.primary : palette.border,
-              opacity: isSelected ? 1 : 0.6,
-            }}>
-            <View style={applicationStyles.chipRow}>
-              <View
-                style={[
-                  applicationStyles.selectionMark,
-                  {
-                    borderColor: isSelected ? palette.primary : palette.borderStrong,
-                    backgroundColor: isSelected ? palette.primary : 'transparent',
-                  },
-                ]}>
-                {isSelected ? (
-                  <Text style={applicationStyles.selectionMarkText}>✓</Text>
-                ) : null}
-              </View>
-              <Pill
-                label={isSelected ? `第 ${printIndex + 1} 题` : '不入卷'}
-                tone={isSelected ? 'primary' : 'neutral'}
-                isDarkMode={isDarkMode}
-              />
-              <ErrorCausePill category={detail.errorCauseCategory} isDarkMode={isDarkMode} />
-              {isSelected && printIndex >= MAXIMUM_PRINT_PROBLEM_COUNT ? (
-                <Pill label="超出上限，不打印" tone="warning" isDarkMode={isDarkMode} />
-              ) : null}
-            </View>
-            <Text
-              style={[applicationStyles.listItemTitle, { color: palette.text }]}
-              numberOfLines={2}>
-              {detail.stemText || '（题干为空）'}
-            </Text>
-          </Card>
-        );
-      })}
+            onPress={() => handleToggleGroup(row.key)}
+          />
+        ) : (
+          <ComposerProblemCard
+            key={row.key}
+            detail={row.problem.detail}
+            printIndex={printIndexByIdentifier.get(row.problem.detail.identifier)}
+            isDarkMode={isDarkMode}
+            onPress={() => toggleProblemSelection(row.problem.detail.identifier)}
+          />
+        ),
+      )}
     </ScrollView>
   );
 }
