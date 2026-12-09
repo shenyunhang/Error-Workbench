@@ -11,6 +11,8 @@ import {
   type DrawerSynchronizationTone,
 } from '../feature/dimensions/dimensionPresentation';
 import { resolveProfilePhotoUri } from '../feature/dimensions/profilePhoto';
+import { ProfilePhotoPressable } from './ProfilePhotoViewer';
+import type { ImageViewerTarget } from './navigationStack';
 import { usePalette } from './components';
 import { useDimensions } from './DimensionContext';
 import { BRAND_COLORS, SPACING, type ApplicationPalette } from './theme';
@@ -59,11 +61,14 @@ export function DimensionSummaryBar({
   hasPairedPeers,
   lastSyncedAt,
   onOpenDimensionDrawer,
+  onOpenImageViewer,
 }: {
   isDarkMode: boolean;
   hasPairedPeers: boolean;
   lastSyncedAt: number | null;
   onOpenDimensionDrawer: () => void;
+  /** 点当前学生头像放大档案照片；整行其它区域仍是打开抽屉。 */
+  onOpenImageViewer: (target: ImageViewerTarget) => void;
 }): React.ReactElement {
   const { students, subjects, activeStudentId, activeSubjectId } = useDimensions();
   const palette = usePalette(isDarkMode);
@@ -104,17 +109,22 @@ export function DimensionSummaryBar({
         <MenuGlyph color={palette.text} />
       </View>
       {studentPhotoUri !== null ? (
-        <Image
-          source={{ uri: studentPhotoUri }}
-          resizeMode="cover"
-          accessibilityLabel="当前学生头像"
-          style={{
-            width: 34,
-            height: 34,
-            borderRadius: 17,
-            backgroundColor: palette.surface,
-          }}
-        />
+        <ProfilePhotoPressable
+          photoSha256={student?.photoSha256}
+          title={studentLabel}
+          onOpenImageViewer={onOpenImageViewer}>
+          <Image
+            source={{ uri: studentPhotoUri }}
+            resizeMode="cover"
+            accessibilityLabel="当前学生头像"
+            style={{
+              width: 34,
+              height: 34,
+              borderRadius: 17,
+              backgroundColor: palette.surface,
+            }}
+          />
+        </ProfilePhotoPressable>
       ) : null}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text

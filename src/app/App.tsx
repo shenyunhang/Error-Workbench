@@ -712,6 +712,7 @@ export default function WorkbenchApp() {
             onMessage={setMessage}
             onDataChanged={notifyDataChanged}
             onOpenEditor={handleOpenProfileEditor}
+            onOpenImageViewer={handleOpenImageViewer}
           />
         );
       }
@@ -726,6 +727,7 @@ export default function WorkbenchApp() {
             onMessage={setMessage}
             onDataChanged={notifyDataChanged}
             onFinish={goBack}
+            onOpenImageViewer={handleOpenImageViewer}
           />
         );
       }
@@ -831,6 +833,7 @@ export default function WorkbenchApp() {
           hasPairedPeers={realtimeSynchronization.pairedPeers.length > 0}
           lastSyncedAt={realtimeSynchronization.lastSyncedAt}
           onOpenDimensionDrawer={handleOpenDimensionDrawer}
+          onOpenImageViewer={handleOpenImageViewer}
         />
       ) : null}
 
@@ -900,6 +903,7 @@ export default function WorkbenchApp() {
           lastSyncedAt={realtimeSynchronization.lastSyncedAt}
           onClose={goBack}
           onManageDimensions={handleManageDimensionsFromDrawer}
+          onOpenImageViewer={handleOpenImageViewer}
         />
       ) : null}
     </SafeAreaView>

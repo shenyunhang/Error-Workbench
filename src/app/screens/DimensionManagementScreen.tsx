@@ -21,6 +21,8 @@ import {
   usePalette,
 } from '../components';
 import { useDimensions } from '../DimensionContext';
+import { ProfilePhotoPressable } from '../ProfilePhotoViewer';
+import type { ImageViewerTarget } from '../navigationStack';
 import { applicationStyles } from '../styles';
 import { SPACING } from '../theme';
 import {
@@ -46,6 +48,8 @@ interface DimensionManagementScreenProps {
     dimensionKind: DimensionKind,
     profileIdentifier: string | null,
   ) => void;
+  /** 点卡片里的照片放大；卡片其它区域仍只读。 */
+  onOpenImageViewer: (target: ImageViewerTarget) => void;
 }
 
 function ProfileSection({
@@ -55,6 +59,7 @@ function ProfileSection({
   profiles,
   isDarkMode,
   onOpenEditor,
+  onOpenImageViewer,
   onDelete,
 }: {
   title: string;
@@ -66,6 +71,7 @@ function ProfileSection({
     dimensionKind: DimensionKind,
     profileIdentifier: string | null,
   ) => void;
+  onOpenImageViewer: (target: ImageViewerTarget) => void;
   onDelete: (identifier: string) => void;
 }): React.ReactElement {
   const palette = usePalette(isDarkMode);
@@ -125,11 +131,16 @@ function ProfileSection({
                   gap: SPACING.small,
                   marginBottom: SPACING.tiny,
                 }}>
-                <AppearanceBadge
-                  glyph={appearance.glyph}
-                  backgroundColor={appearance.backgroundColor}
-                  photoUri={resolveProfilePhotoUri(profile.photoSha256)}
-                />
+                <ProfilePhotoPressable
+                  photoSha256={profile.photoSha256}
+                  title={profile.name}
+                  onOpenImageViewer={onOpenImageViewer}>
+                  <AppearanceBadge
+                    glyph={appearance.glyph}
+                    backgroundColor={appearance.backgroundColor}
+                    photoUri={resolveProfilePhotoUri(profile.photoSha256)}
+                  />
+                </ProfilePhotoPressable>
                 <Text
                   numberOfLines={1}
                   style={[
@@ -193,6 +204,7 @@ export default function DimensionManagementScreen({
   backLabel,
   onBack,
   onOpenEditor,
+  onOpenImageViewer,
 }: DimensionManagementScreenProps): React.ReactElement {
   const palette = usePalette(isDarkMode);
   const { students, subjects, reloadDimensionProfiles } = useDimensions();
@@ -225,6 +237,7 @@ export default function DimensionManagementScreen({
         profiles={students}
         isDarkMode={isDarkMode}
         onOpenEditor={onOpenEditor}
+        onOpenImageViewer={onOpenImageViewer}
         onDelete={identifier => {
           softDeleteDimensionProfile(TABLE_NAMES.student, identifier);
           finish('已删除学生档案');
@@ -238,6 +251,7 @@ export default function DimensionManagementScreen({
         profiles={subjects}
         isDarkMode={isDarkMode}
         onOpenEditor={onOpenEditor}
+        onOpenImageViewer={onOpenImageViewer}
         onDelete={identifier => {
           softDeleteDimensionProfile(TABLE_NAMES.subject, identifier);
           finish('已删除学科档案');

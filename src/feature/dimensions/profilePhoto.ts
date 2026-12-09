@@ -115,10 +115,12 @@ export async function persistProfilePhoto(
 }
 
 /**
- * 展示层按 photo_sha256 查附件清单拿 mime_type，再拼出 file:// 路径。
- * 摘要非法、附件还没同步落地或清单缺行时返回 null，由外观层回退到 emoji。
+ * 按 photo_sha256 查附件清单拿 mime_type，拼出附件目录内的相对路径。
+ * 小头像的 file:// URI 与全屏查看器的 ImageViewerTarget 都从这一份结果派生，
+ * 避免两处各查一次 SQL 或对扩展名口径分叉。摘要非法、附件还没同步落地或
+ * 清单缺行时返回 null，由外观层回退到 emoji。
  */
-export function resolveProfilePhotoUri(
+export function resolveProfilePhotoAttachmentPath(
   photoSha256: string | null | undefined,
 ): string | null {
   const sha256 = normalizeProfilePhotoSha256(photoSha256);
@@ -133,7 +135,15 @@ export function resolveProfilePhotoUri(
   if (typeof mimeType !== 'string' || mimeType.length === 0) {
     return null;
   }
-  return `file://${resolveAttachmentAbsolutePath(
-    buildAttachmentRelativePath(sha256, mimeType),
-  )}`;
+  return buildAttachmentRelativePath(sha256, mimeType);
+}
+
+/** 展示层用的 file:// 路径；为空时外观层回退到 emoji。 */
+export function resolveProfilePhotoUri(
+  photoSha256: string | null | undefined,
+): string | null {
+  const relativePath = resolveProfilePhotoAttachmentPath(photoSha256);
+  return relativePath === null
+    ? null
+    : `file://${resolveAttachmentAbsolutePath(relativePath)}`;
 }

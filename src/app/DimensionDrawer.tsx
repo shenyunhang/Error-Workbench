@@ -8,7 +8,8 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { countProblems } from '../data/database/repository';import {
+import { countProblems } from '../data/database/repository';
+import {
   describeDrawerProblemCount,
   describeDrawerSynchronization,
   type DrawerSynchronizationTone,
@@ -19,6 +20,8 @@ import {
   type DrawerDimensionChoice,
 } from '../feature/dimensions/dimensionAppearance';
 import { resolveProfilePhotoUri } from '../feature/dimensions/profilePhoto';
+import { ProfilePhotoPressable } from './ProfilePhotoViewer';
+import type { ImageViewerTarget } from './navigationStack';
 import { BrandLogo } from './components';
 import { useDimensions } from './DimensionContext';
 import { applicationStyles } from './styles';
@@ -38,6 +41,8 @@ export interface DimensionDrawerProps {
   onClose: () => void;
   /** 「＋ 新增学生」与「＋ 新增科目」都跳到已有的档案划分页。 */
   onManageDimensions: () => void;
+  /** 点行内照片放大；整行其它区域仍是切换档案。 */
+  onOpenImageViewer: (target: ImageViewerTarget) => void;
 }
 
 function synchronizationDotColor(tone: DrawerSynchronizationTone): string {
@@ -133,11 +138,13 @@ function DrawerChoiceRow({
   dimensionKind,
   isSelected,
   onPress,
+  onOpenImageViewer,
 }: {
   choice: DrawerDimensionChoice;
   dimensionKind: 'student' | 'subject';
   isSelected: boolean;
   onPress: () => void;
+  onOpenImageViewer: (target: ImageViewerTarget) => void;
 }): React.ReactElement {
   const isStudent = dimensionKind === 'student';
   const badgeSize = isStudent ? 34 : 26;
@@ -176,17 +183,22 @@ function DrawerChoiceRow({
           justifyContent: 'center',
         }}>
         {photoUri !== null ? (
-          <Image
-            source={{ uri: photoUri }}
-            resizeMode="cover"
-            accessibilityLabel="档案照片"
-            style={{
-              width: badgeSize,
-              height: badgeSize,
-              borderRadius: badgeBorderRadius,
-              backgroundColor: badgeBackgroundColor,
-            }}
-          />
+          <ProfilePhotoPressable
+            photoSha256={choice.photoSha256}
+            title={choice.label}
+            onOpenImageViewer={onOpenImageViewer}>
+            <Image
+              source={{ uri: photoUri }}
+              resizeMode="cover"
+              accessibilityLabel="档案照片"
+              style={{
+                width: badgeSize,
+                height: badgeSize,
+                borderRadius: badgeBorderRadius,
+                backgroundColor: badgeBackgroundColor,
+              }}
+            />
+          </ProfilePhotoPressable>
         ) : (
           <Text
             style={{
@@ -252,6 +264,7 @@ export function DimensionDrawer({
   lastSyncedAt,
   onClose,
   onManageDimensions,
+  onOpenImageViewer,
 }: DimensionDrawerProps): React.ReactElement {
   const {
     students,
@@ -373,6 +386,7 @@ export function DimensionDrawer({
                 setActiveStudentId(choice.identifier);
                 onClose();
               }}
+              onOpenImageViewer={onOpenImageViewer}
             />
           ))}
           {students.length === 0 ? (
@@ -391,6 +405,7 @@ export function DimensionDrawer({
                 setActiveSubjectId(choice.identifier);
                 onClose();
               }}
+              onOpenImageViewer={onOpenImageViewer}
             />
           ))}
           {subjects.length === 0 ? (

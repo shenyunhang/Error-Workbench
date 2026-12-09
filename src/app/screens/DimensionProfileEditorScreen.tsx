@@ -39,6 +39,8 @@ import {
   usePalette,
 } from '../components';
 import { useDimensions } from '../DimensionContext';
+import { ProfilePhotoPressable } from '../ProfilePhotoViewer';
+import type { ImageViewerTarget } from '../navigationStack';
 import { applicationStyles } from '../styles';
 import { FONT_SIZE, RADIUS, SPACING } from '../theme';
 import {
@@ -65,6 +67,8 @@ interface DimensionProfileEditorScreenProps {
   onDataChanged: () => void;
   /** 保存或删除后把编辑页弹栈，回到档案划分列表。 */
   onFinish: () => void;
+  /** 点「当前预览」里已保存的照片放大；未保存的新照片不进查看器。 */
+  onOpenImageViewer: (target: ImageViewerTarget) => void;
 }
 
 export default function DimensionProfileEditorScreen({
@@ -76,6 +80,7 @@ export default function DimensionProfileEditorScreen({
   onMessage,
   onDataChanged,
   onFinish,
+  onOpenImageViewer,
 }: DimensionProfileEditorScreenProps): React.ReactElement {
   const palette = usePalette(isDarkMode);
   const { students, subjects, reloadDimensionProfiles } = useDimensions();
@@ -293,11 +298,16 @@ export default function DimensionProfileEditorScreen({
                 marginTop: SPACING.small,
                 marginBottom: SPACING.small,
               }}>
-              <AppearanceBadge
-                glyph={formAppearance.glyph}
-                backgroundColor={formAppearance.backgroundColor}
-                photoUri={photoUri}
-              />
+              <ProfilePhotoPressable
+                photoSha256={pendingPhoto === null ? form.photoSha256 : null}
+                title={form.name.trim() || '档案照片'}
+                onOpenImageViewer={onOpenImageViewer}>
+                <AppearanceBadge
+                  glyph={formAppearance.glyph}
+                  backgroundColor={formAppearance.backgroundColor}
+                  photoUri={photoUri}
+                />
+              </ProfilePhotoPressable>
               <Text style={{ color: palette.textSubtle, fontSize: FONT_SIZE.note }}>
                 {photoUri === null ? '当前预览' : '当前预览 · 照片'}
               </Text>
