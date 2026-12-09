@@ -126,6 +126,12 @@ beforeEach(() => {
   structureSingle.mockRejectedValue(new Error('单题也失败'));
 });
 
+// 个别用例给 picker / 云端换成带副作用的实现，收尾时恢复默认，避免影响后续用例。
+afterEach(() => {
+  pickCamera.mockReset().mockResolvedValue(IMAGE_RESPONSE);
+  structureMultiple.mockReset().mockResolvedValue(MULTIPLE_RESULT);
+});
+
 describe('拍照录入：配置前置检查与手动回退', () => {
   it('未配置云端模型时在打开相机之前就报错，不会让用户白拍一张', async () => {
     buildOptions.mockRejectedValue(new Error('尚未配置云端模型'));
@@ -158,6 +164,43 @@ describe('拍照录入：配置前置检查与手动回退', () => {
     expect(batch.mode).toBe('cloud');
     expect(batch.notice).toBeNull();
     expect(batch.candidates[0].stemText).toBe('第一题');
+  });
+
+  it('照片就绪后回传本次云端请求的实际超时，且早于云端调用', async () => {
+    const order: string[] = [];
+    pickCamera.mockImplementation(async () => {
+      order.push('picker');
+      return IMAGE_RESPONSE;
+    });
+    structureMultiple.mockImplementation(async () => {
+      order.push('cloud');
+      return MULTIPLE_RESULT;
+    });
+    const onImageReady = jest.fn(() => {
+      order.push('image-ready');
+    });
+    await captureProblemCandidates('camera', undefined, { onImageReady });
+    expect(onImageReady).toHaveBeenCalledWith({
+      timeoutMilliseconds: OPTIONS.timeoutMilliseconds,
+    });
+    expect(order).toEqual(['picker', 'image-ready', 'cloud']);
+  });
+
+  it('照片就绪时已经取消则不回传计时启动，也不发起云端请求', async () => {
+    const controller = new AbortController();
+    pickCamera.mockImplementation(async () => {
+      controller.abort();
+      return IMAGE_RESPONSE;
+    });
+    const onImageReady = jest.fn();
+    await expect(
+      captureProblemCandidates('camera', undefined, {
+        signal: controller.signal,
+        onImageReady,
+      }),
+    ).rejects.toMatchObject({ reason: 'cancelled' });
+    expect(onImageReady).not.toHaveBeenCalled();
+    expect(structureMultiple).not.toHaveBeenCalled();
   });
 
   it('手动录入入口完全不读取云端配置', async () => {

@@ -91,6 +91,12 @@ export default function WorkbenchApp() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isCapturing, setIsCapturing] = useState(false);
   const [captureElapsedSeconds, setCaptureElapsedSeconds] = useState(0);
+  /** 计时从照片拍完 / 选完之后启动；null 表示还在相机 / 相册里，不计时。 */
+  const [captureTimerStartedAt, setCaptureTimerStartedAt] = useState<number | null>(
+    null,
+  );
+  /** 与本次云端请求同源的识别上限（秒）；计时未启动时为 0。 */
+  const [captureTimeoutSeconds, setCaptureTimeoutSeconds] = useState(0);
   const [canCancelCapture, setCanCancelCapture] = useState(false);
   const [capturePhase, setCapturePhase] = useState<CapturePhase>('idle');
   // 重新识别会替换栈顶的校对页；换 key 才能让页面状态按新批次重新挂载。
@@ -196,18 +202,19 @@ export default function WorkbenchApp() {
     dataVersion: refreshVersion,
   });
 
-  // 识别等待期间每秒刷新已用时，让用户知道请求仍在进行、还剩多少上限。
+  // 照片就绪后每秒刷新已用时：相机 / 相册停留时间不算进识别上限。
   useEffect(() => {
-    if (!isCapturing) {
+    if (captureTimerStartedAt === null) {
       setCaptureElapsedSeconds(0);
       return undefined;
     }
-    const startedAt = Date.now();
     const timer = setInterval(() => {
-      setCaptureElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+      setCaptureElapsedSeconds(
+        Math.floor((Date.now() - captureTimerStartedAt) / 1000),
+      );
     }, 1000);
     return () => clearInterval(timer);
-  }, [isCapturing]);
+  }, [captureTimerStartedAt]);
 
   /** 离开录入页或校对页等于放弃这次识别：中止云端请求，不写入任何题目。 */
   const abortCaptureWhenLeaving = useCallback((action: BackAction) => {
@@ -333,12 +340,21 @@ export default function WorkbenchApp() {
           openCaptureReview(batch);
           return;
         }
-        setCapturePhase('cloud');
         const batch = await captureProblemCandidates(source, undefined, {
           scope,
           signal: controller.signal,
           assignment: dimensions.captureAssignment,
           subjects: dimensions.subjects,
+          // 照片拍完 / 选完才启动录入页计时，上限直接取这次云端请求的值。
+          onImageReady: ({ timeoutMilliseconds }) => {
+            if (controller.signal.aborted) {
+              return;
+            }
+            setCaptureTimeoutSeconds(Math.round(timeoutMilliseconds / 1000));
+            setCaptureElapsedSeconds(0);
+            setCapturePhase('cloud');
+            setCaptureTimerStartedAt(Date.now());
+          },
         });
         openCaptureReview(batch);
       } catch (error) {
@@ -351,6 +367,8 @@ export default function WorkbenchApp() {
         captureInFlightRef.current = false;
         setCanCancelCapture(false);
         setCapturePhase('idle');
+        setCaptureTimerStartedAt(null);
+        setCaptureTimeoutSeconds(0);
         setIsCapturing(false);
       }
     },
@@ -378,6 +396,8 @@ export default function WorkbenchApp() {
       } finally {
         captureInFlightRef.current = false;
         setCapturePhase('idle');
+        setCaptureTimerStartedAt(null);
+        setCaptureTimeoutSeconds(0);
         setIsCapturing(false);
       }
     },
@@ -571,6 +591,8 @@ export default function WorkbenchApp() {
             onBack={goBack}
             isCapturing={isCapturing}
             captureElapsedSeconds={captureElapsedSeconds}
+            captureTimeoutSeconds={captureTimeoutSeconds}
+            captureTimerStarted={captureTimerStartedAt !== null}
             capturePhase={capturePhase}
             canCancelCapture={canCancelCapture}
             onCancelCapture={handleCancelCapture}

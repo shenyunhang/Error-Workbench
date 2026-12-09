@@ -135,6 +135,12 @@ export interface CaptureOptions {
   subjects?: readonly SubjectChoice[];
   /** 重新识别时复用校对页里已有的照片，不再打开相机 / 相册。 */
   asset?: CapturedImageAsset;
+  /**
+   * 照片拍完或从相册选完、云端请求发出之前触发，带出本次请求实际使用的
+   * 识别超时。录入页用它启动已用时计时与进度，避免把相机 / 相册停留时间
+   * 算进「上限」，也避免界面自己另读一次设置而和云端调用不同源。
+   */
+  onImageReady?: (details: { timeoutMilliseconds: number }) => void;
 }
 
 export interface CommitResult {
@@ -477,6 +483,10 @@ export async function captureProblemCandidates(
   if (isAborted(signal)) {
     throw new CaptureError('cancelled', '已取消识别，未写入任何题目');
   }
+  // 计时从照片就绪开始，上限取即将发给云端的同一份 options.timeoutMilliseconds。
+  captureOptions.onImageReady?.({
+    timeoutMilliseconds: options.timeoutMilliseconds,
+  });
 
   const imageInput = {
     base64Data: asset.base64Data,

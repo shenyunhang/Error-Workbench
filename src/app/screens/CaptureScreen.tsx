@@ -3,7 +3,6 @@ import { ScrollView, Text, View } from 'react-native';
 import type { CaptureScope } from '../../feature/capture/capturePipeline';
 import { inspectCloudConfiguration } from '../../feature/artificial_intelligence/cloudConfiguration';
 import {
-  readCaptureTimeoutSeconds,
   readLastCaptureMethod,
   readLastCaptureScope,
   saveLastCaptureMethod,
@@ -40,6 +39,10 @@ interface CaptureScreenProps {
   onBack: () => void;
   isCapturing: boolean;
   captureElapsedSeconds: number;
+  /** 与本次云端请求同源的识别上限（秒），由 App 在照片就绪时回传。 */
+  captureTimeoutSeconds: number;
+  /** 照片拍完 / 选完才为 true；相机 / 相册阶段不显示已用时与进度。 */
+  captureTimerStarted: boolean;
   capturePhase: CapturePhase;
   canCancelCapture: boolean;
   onCancelCapture: () => void;
@@ -58,6 +61,8 @@ export default function CaptureScreen({
   onBack,
   isCapturing,
   captureElapsedSeconds,
+  captureTimeoutSeconds,
+  captureTimerStarted,
   capturePhase,
   canCancelCapture,
   onCancelCapture,
@@ -71,7 +76,6 @@ export default function CaptureScreen({
     readLastCaptureMethod(),
   );
   const [scope, setScope] = useState<CaptureScope>(() => readLastCaptureScope());
-  const [timeoutSeconds] = useState(() => readCaptureTimeoutSeconds());
   const [cloudIssue, setCloudIssue] = useState<string | null>(null);
 
   useEffect(() => {
@@ -211,20 +215,27 @@ export default function CaptureScreen({
             </Text>
             <Pill label="进行中" tone="primary" isDarkMode={isDarkMode} />
           </View>
-          <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
-            {describeCaptureElapsed(capturePhase, captureElapsedSeconds, timeoutSeconds)}
-          </Text>
-          {capturePhase === 'cloud' ? (
-            <ProgressBar
-              progress={computeCaptureProgress(captureElapsedSeconds, timeoutSeconds)}
-              tone="primary"
-              isDarkMode={isDarkMode}
-            />
-          ) : null}
-          {capturePhase === 'cloud' ? (
-            <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
-              推理型视觉模型可能较慢，识别超时从照片上传完成后起算；超时后照片会保留并退回手动录入。不想等可以直接取消，返回上一页也会取消。
-            </Text>
+          {captureTimerStarted ? (
+            <>
+              <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
+                {describeCaptureElapsed(
+                  capturePhase,
+                  captureElapsedSeconds,
+                  captureTimeoutSeconds,
+                )}
+              </Text>
+              <ProgressBar
+                progress={computeCaptureProgress(
+                  captureElapsedSeconds,
+                  captureTimeoutSeconds,
+                )}
+                tone="primary"
+                isDarkMode={isDarkMode}
+              />
+              <Text style={[applicationStyles.note, { color: palette.textSubtle }]}>
+                推理型视觉模型可能较慢。计时从照片拍完或选完后开始，上限与本次云端调用的识别超时相同；照片上传与模型识别各按这个上限单独计时，进度到 100% 后可能仍在等待。超时后照片会保留并退回手动录入，不想等可以直接取消，返回上一页也会取消。
+              </Text>
+            </>
           ) : null}
           {canCancelCapture ? (
             <ActionButton

@@ -344,10 +344,10 @@ describe('静态接线', () => {
       '识别超时从照片上传完成后开始计时',
     );
     expect(read('src/app/screens/CaptureScreen.tsx')).toContain(
-      '识别超时从照片上传完成后起算',
+      '计时从照片拍完或选完后开始，上限与本次云端调用的识别超时相同',
     );
     expect(read('docs/ui-preview.html')).toContain(
-      '识别超时从照片上传完成后起算',
+      '计时从照片拍完或选完后开始，上限与本次云端调用的识别超时相同',
     );
     expect(read('README.md')).toContain('cloudImageUploadRequest.ts');
     expect(read('README.md')).toContain('上传阶段与识别阶段各拿满同一份设置值');
