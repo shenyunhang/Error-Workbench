@@ -34,6 +34,30 @@ export type ConnectivityFailureReason =
   | 'response-shape-invalid'
   | 'unknown';
 
+export const CONNECTIVITY_FAILURE_LABELS: Record<
+  ConnectivityFailureReason,
+  string
+> = {
+  'configuration-missing': '服务地址、模型名或 API Key 还没填全',
+  'network-unavailable': '连不上云端，检查网络后重试',
+  timeout: '请求超时，换个网络或稍后重试',
+  unauthorized: 'API Key 无效或已过期',
+  forbidden: '账户权限或模型白名单不允许',
+  'rate-limited': '触发限流或额度不足',
+  'model-unavailable': '接口地址或模型名不存在',
+  'server-error': '云端服务暂时不可用',
+  'response-shape-invalid': '云端返回格式不符合预期',
+  unknown: '未归类的连接失败',
+};
+
+export function describeConnectivityFailureReason(
+  reason: ConnectivityFailureReason | null,
+): string {
+  return reason === null
+    ? '无'
+    : CONNECTIVITY_FAILURE_LABELS[reason] ?? CONNECTIVITY_FAILURE_LABELS.unknown;
+}
+
 export interface ConnectivityTestResult {
   isSuccess: boolean;
   reason: ConnectivityFailureReason | null;
@@ -168,7 +192,7 @@ export function describeConnectivityResult(
   if (result.isSuccess) {
     return `连接成功 · 耗时 ${duration} · HTTP ${result.httpStatus ?? '未知'} · 模型 ${result.respondedModelName ?? result.requestedModelName}`;
   }
-  return `连接失败 · ${result.reason ?? 'unknown'} · 耗时 ${duration}`;
+  return `连接失败 · ${describeConnectivityFailureReason(result.reason)} · 耗时 ${duration}`;
 }
 
 /**

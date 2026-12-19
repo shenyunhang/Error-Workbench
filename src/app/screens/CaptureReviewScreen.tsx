@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import {
+  Alert,
   Image,
   LayoutChangeEvent,
   PanResponder,
@@ -405,10 +406,7 @@ export default function CaptureReviewScreen({
   );
 
   /** 成功时顶层会换掉本页的批次与 key，失败时保留当前编辑内容并显示原因。 */
-  const handleReRecognize = useCallback(async () => {
-    if (isReRecognizing || isCommitting) {
-      return;
-    }
+  const runReRecognize = useCallback(async () => {
     setIsReRecognizing(true);
     setReRecognizeError(null);
     try {
@@ -423,7 +421,21 @@ export default function CaptureReviewScreen({
     } finally {
       setIsReRecognizing(false);
     }
-  }, [batch, isCommitting, isReRecognizing, onReRecognize]);
+  }, [batch, onReRecognize]);
+
+  const handleReRecognize = useCallback(() => {
+    if (isReRecognizing || isCommitting) {
+      return;
+    }
+    Alert.alert(
+      '重新识别这张照片？',
+      '会重新调用云端模型，当前校对页里还没写入的题干、答案与题界修改会被新的识别结果替换。已保存到错题库的题目不受影响。',
+      [
+        { text: '取消', style: 'cancel' },
+        { text: '重新识别', onPress: runReRecognize },
+      ],
+    );
+  }, [isCommitting, isReRecognizing, runReRecognize]);
 
   const handleCommit = useCallback(async () => {
     setIsCommitting(true);

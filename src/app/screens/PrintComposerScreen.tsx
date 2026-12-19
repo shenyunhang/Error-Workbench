@@ -161,7 +161,8 @@ const ComposerProblemCard = React.memo(function ComposerProblemCardContent({
   detail: ProblemDetail;
   printIndex: number | undefined;
   isDarkMode: boolean;
-  onPress: () => void;
+  /** 传稳定的按 id 回调，卡片才能真正命中 React.memo。 */
+  onPress: (identifier: string) => void;
 }) {
   const palette = usePalette(isDarkMode);
   const isSelected = printIndex !== undefined;
@@ -169,7 +170,7 @@ const ComposerProblemCard = React.memo(function ComposerProblemCardContent({
     <Card
       isDarkMode={isDarkMode}
       compact
-      onPress={onPress}
+      onPress={() => onPress(detail.identifier)}
       style={{
         borderColor: isSelected ? palette.primary : palette.border,
         opacity: isSelected ? 1 : 0.6,
@@ -453,6 +454,53 @@ export default function PrintComposerScreen({
     return `题图约 ${limits.maxWidth}mm 宽、最高 ${limits.maxHeight}mm；小档让一页排下更多题。`;
   }, [options.figureSize]);
 
+  const hasActiveFilters =
+    query.trim().length > 0 ||
+    filter !== 'all' ||
+    errorCauseFilter !== 'all' ||
+    timeRange !== 'all' ||
+    sortOrder !== 'updated-desc';
+
+  const clearFilters = useCallback(() => {
+    setQuery('');
+    setFilter('all');
+    setErrorCauseFilter('all');
+    setTimeRange('all');
+    setSortOrder('updated-desc');
+  }, []);
+
+  /** 清单最多 60 题：把整段行渲染缓存起来，筛选外的状态变化不重建卡片。 */
+  const problemRows = useMemo(
+    () =>
+      rows.map(row =>
+        row.kind === 'group' ? (
+          <GroupHeader
+            key={row.key}
+            title={row.title}
+            count={row.count}
+            isExpanded={row.isExpanded}
+            isDarkMode={isDarkMode}
+            onPress={() => handleToggleGroup(row.key)}
+          />
+        ) : (
+          <ComposerProblemCard
+            key={row.key}
+            detail={row.problem.detail}
+            printIndex={printIndexByIdentifier.get(row.problem.detail.identifier)}
+            isDarkMode={isDarkMode}
+            onPress={toggleProblemSelection}
+          />
+        ),
+      ),
+    [
+      handleToggleGroup,
+      isDarkMode,
+      printIndexByIdentifier,
+      rows,
+      toggleProblemSelection,
+    ],
+  );
+
   return (
     <ScrollView
       style={[applicationStyles.container, { backgroundColor: palette.background }]}
@@ -702,29 +750,12 @@ export default function PrintComposerScreen({
           icon="▤"
           title="没有符合条件的题目"
           description="调整上方筛选条件或时间范围；筛选条件与错题库一致，清空后回到带入的题目。"
+          actionLabel={hasActiveFilters ? '清空筛选' : undefined}
+          onAction={hasActiveFilters ? clearFilters : undefined}
           isDarkMode={isDarkMode}
         />
       ) : null}
-      {rows.map(row =>
-        row.kind === 'group' ? (
-          <GroupHeader
-            key={row.key}
-            title={row.title}
-            count={row.count}
-            isExpanded={row.isExpanded}
-            isDarkMode={isDarkMode}
-            onPress={() => handleToggleGroup(row.key)}
-          />
-        ) : (
-          <ComposerProblemCard
-            key={row.key}
-            detail={row.problem.detail}
-            printIndex={printIndexByIdentifier.get(row.problem.detail.identifier)}
-            isDarkMode={isDarkMode}
-            onPress={() => toggleProblemSelection(row.problem.detail.identifier)}
-          />
-        ),
-      )}
+      {problemRows}
     </ScrollView>
   );
 }

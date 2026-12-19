@@ -1,7 +1,13 @@
-import { openDatabaseClient } from './client';
+import { openDatabaseClient, type DatabaseStatement } from './client';
 import { TABLE_NAMES } from './schema';
 
 export type LocalOperation = 'insert' | 'update' | 'delete';
+
+export interface LocalChangeEntry {
+  entityName: string;
+  entityIdentifier: string;
+  operation?: LocalOperation;
+}
 
 export interface LocalChange {
   sequence: number;
@@ -37,6 +43,27 @@ export function logLocalChange(
       (entity_name, entity_identifier, operation, occurred_at) VALUES (?, ?, ?, ?)`,
     [entityName, entityIdentifier, operation, Date.now()],
   );
+}
+
+/**
+ * 批量写入时把同步日志和业务语句放进同一个事务，避免「业务已提交、日志还
+ * 在逐条自动提交」造成的额外落盘开销，也杜绝中途失败时两边不一致。
+ * 与 logLocalChange() 生成的语句完全同形，只是不立即执行。
+ */
+export function buildLocalChangeLogStatements(
+  entries: readonly LocalChangeEntry[],
+  now: number = Date.now(),
+): DatabaseStatement[] {
+  return entries.map(entry => ({
+    statement: `INSERT INTO ${TABLE_NAMES.synchronizationOperationLog}
+      (entity_name, entity_identifier, operation, occurred_at) VALUES (?, ?, ?, ?)`,
+    parameters: [
+      entry.entityName,
+      entry.entityIdentifier,
+      entry.operation ?? 'update',
+      now,
+    ],
+  }));
 }
 
 export function getCurrentSynchronizationCursor(): number {

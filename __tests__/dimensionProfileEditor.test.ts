@@ -58,7 +58,8 @@ describe('档案划分页只列清单，不再在下方挂表单', () => {
 
   test('列表页保留删除与题目数，说明文案指向独立编辑页', () => {
     expect(listSource).toContain('softDeleteDimensionProfile(');
-    expect(listSource).toContain('countProblems(');
+    expect(listSource).toContain('countProblemsByDimension(dimensionKind)');
+    expect(listSource).toContain('problemCounts.get(profile.id) ?? 0');
     expect(listSource).toContain('点「编辑」或「新增」进入独立编辑页');
   });
 });

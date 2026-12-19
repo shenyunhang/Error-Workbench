@@ -434,8 +434,15 @@ export const applicationStyles = StyleSheet.create({
     borderRadius: RADIUS.pill,
     backgroundColor: 'rgba(148, 163, 184, 0.18)',
   },
+  imageViewerWarningHint: {
+    color: '#FBC66A',
+    fontSize: FONT_SIZE.caption,
+    textAlign: 'center',
+    paddingVertical: SPACING.small,
+  },
   imageViewerHint: {
-    color: '#64748B',
+    // 固定深色底 #05070D 上 7.86:1，原来的 #64748B 只有 4.23:1，低于 AA。
+    color: '#94A3B8',
     fontSize: FONT_SIZE.caption,
     textAlign: 'center',
     paddingVertical: SPACING.small,

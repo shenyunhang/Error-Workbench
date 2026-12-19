@@ -358,6 +358,8 @@ export default function LibraryScreen({
   const palette = usePalette(isDarkMode);
   const { selection, profilesVersion } = useDimensions();
   const [query, setQuery] = useState('');
+  /** 输入框即时更新，真正跑 SQLite 的关键词滞后一小段，避免每敲一个字全表扫描。 */
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [filter, setFilter] = useState<LibraryFilter>('all');
   const [errorCauseFilter, setErrorCauseFilter] = useState<ErrorCauseFilter>('all');
   const [sortOrder, setSortOrder] = useState<ProblemSortOrder>('updated-desc');
@@ -378,10 +380,18 @@ export default function LibraryScreen({
   );
   const isLoadingMoreRef = useRef(false);
 
+  useEffect(() => {
+    if (query === debouncedQuery) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setDebouncedQuery(query), 250);
+    return () => clearTimeout(timer);
+  }, [debouncedQuery, query]);
+
   const buildFilters = useCallback(
     (limit: number, offset: number): ProblemSearchFilters => {
       const searchFilters: ProblemSearchFilters = {
-        query,
+        query: debouncedQuery,
         dueOnly: filter === 'due',
         limit,
         offset,
@@ -404,7 +414,7 @@ export default function LibraryScreen({
       }
       return searchFilters;
     },
-    [errorCauseFilter, filter, includeGroups, query, selection, sortOrder, timeRange],
+    [debouncedQuery, errorCauseFilter, filter, includeGroups, selection, sortOrder, timeRange],
   );
 
   const refresh = useCallback(() => {
@@ -412,19 +422,31 @@ export default function LibraryScreen({
       const firstPage = searchProblems(buildFilters(PAGE_SIZE + 1, 0));
       setHasMore(firstPage.length > PAGE_SIZE);
       setProblems(firstPage.slice(0, PAGE_SIZE));
+    } catch (error) {
+      onMessage(error instanceof Error ? error.message : '读取错题库失败');
+    }
+  }, [buildFilters, onMessage]);
+
+  /** 错因分布只看当前学生 / 学科，不必跟着搜索关键词重新聚合。 */
+  const refreshErrorCauseCounts = useCallback(() => {
+    try {
       const counts = new Map<string, number>();
       for (const row of countProblemsByErrorCause(selection)) {
         counts.set(row.category ?? 'uncategorized', row.count);
       }
       setErrorCauseCounts(counts);
-    } catch (error) {
-      onMessage(error instanceof Error ? error.message : '读取错题库失败');
+    } catch {
+      // 分布只影响 chip 上的数字，读不到时保留上一次的结果，不打断列表。
     }
-  }, [buildFilters, onMessage, selection]);
+  }, [selection]);
 
   useEffect(() => {
     refresh();
   }, [refresh, refreshVersion, profilesVersion]);
+
+  useEffect(() => {
+    refreshErrorCauseCounts();
+  }, [refreshErrorCauseCounts, refreshVersion, profilesVersion]);
 
   const loadMore = useCallback(() => {
     if (!hasMore || isLoadingMoreRef.current) {
@@ -659,8 +681,54 @@ export default function LibraryScreen({
   }, [groups, isAllGroupsExpanded, query]);
 
   const totalCount = Array.from(errorCauseCounts.values()).reduce((sum, value) => sum + value, 0);
+  const hasActiveFilters =
+    query.trim().length > 0 ||
+    filter !== 'all' ||
+    errorCauseFilter !== 'all' ||
+    timeRange !== 'all' ||
+    sortOrder !== 'updated-desc';
 
-  const header = (
+  const clearFilters = useCallback(() => {
+    setQuery('');
+    setDebouncedQuery('');
+    setFilter('all');
+    setErrorCauseFilter('all');
+    setTimeRange('all');
+    setSortOrder('updated-desc');
+  }, []);
+
+  const renderItem = useCallback(
+    ({ item }: { item: LibraryListRow<ProblemRecord> }) =>
+      item.kind === 'group' ? (
+        <GroupHeader
+          title={item.title}
+          count={item.count}
+          isExpanded={item.isExpanded}
+          isDarkMode={isDarkMode}
+          onPress={() => handleToggleGroup(item.key)}
+        />
+      ) : (
+        <ProblemCard
+          problem={item.problem}
+          isDarkMode={isDarkMode}
+          isSelectionMode={isSelectionMode}
+          isSelected={selectedIdentifiers.has(item.problem.id)}
+          onPress={handlePress}
+          onLongPress={handleLongPress}
+        />
+      ),
+    [
+      handleLongPress,
+      handlePress,
+      handleToggleGroup,
+      isDarkMode,
+      isSelectionMode,
+      selectedIdentifiers,
+    ],
+  );
+
+  const header = useMemo(
+    () => (
     <View style={{ gap: SPACING.medium, paddingBottom: SPACING.medium }}>
       <PageHeader
         title="错题库"
@@ -789,6 +857,57 @@ export default function LibraryScreen({
         题目列表
       </SectionTitle>
     </View>
+  ),
+    [
+      errorCauseCounts,
+      errorCauseFilter,
+      filter,
+      groupingMode,
+      groups.length,
+      handleGroupingModeChange,
+      handlePrintFiltered,
+      handleToggleAllGroups,
+      hasMore,
+      includeGroups,
+      isAllGroupsExpanded,
+      isDarkMode,
+      palette.mutedText,
+      problems.length,
+      query,
+      sortOrder,
+      timeRange,
+      totalCount,
+    ],
+  );
+
+  const emptyState = useMemo(
+    () => (
+      <EmptyState
+        icon="▤"
+        title={hasActiveFilters ? '这些筛选条件下没有错题' : '错题库还是空的'}
+        description={
+          hasActiveFilters
+            ? '换个关键词、放宽时间范围或错因条件试试；也可以一键清空筛选。当前学生与学科可在左上角菜单里切换。'
+            : '先到首页点「录入错题」，拍下或选一张题目照片，识别校对后就会出现在这里。'
+        }
+        actionLabel={hasActiveFilters ? '清空筛选' : undefined}
+        onAction={hasActiveFilters ? clearFilters : undefined}
+        isDarkMode={isDarkMode}
+      />
+    ),
+    [clearFilters, hasActiveFilters, isDarkMode],
+  );
+
+  const footer = useMemo(
+    () =>
+      problems.length > 0 ? (
+        <View style={applicationStyles.listFooter}>
+          <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
+            {hasMore ? '继续上滑加载更多' : '没有更多了 · 长按题目可多选批量处理'}
+          </Text>
+        </View>
+      ) : undefined,
+    [hasMore, palette.mutedText, problems.length],
   );
 
   return (
@@ -796,46 +915,12 @@ export default function LibraryScreen({
       <FlatList
         data={rows}
         keyExtractor={row => row.key}
-        renderItem={({ item }) =>
-          item.kind === 'group' ? (
-            <GroupHeader
-              title={item.title}
-              count={item.count}
-              isExpanded={item.isExpanded}
-              isDarkMode={isDarkMode}
-              onPress={() => handleToggleGroup(item.key)}
-            />
-          ) : (
-            <ProblemCard
-              problem={item.problem}
-              isDarkMode={isDarkMode}
-              isSelectionMode={isSelectionMode}
-              isSelected={selectedIdentifiers.has(item.problem.id)}
-              onPress={handlePress}
-              onLongPress={handleLongPress}
-            />
-          )
-        }
+        renderItem={renderItem}
         extraData={selectedIdentifiers}
         ListHeaderComponent={header}
         ItemSeparatorComponent={ListSeparator}
-        ListEmptyComponent={
-          <EmptyState
-            icon="▤"
-            title="还没有符合条件的错题"
-            description="先到首页点「录入错题」，或点左上角的菜单按钮打开侧滑抽屉切换学生与学科、调整上方筛选条件。"
-            isDarkMode={isDarkMode}
-          />
-        }
-        ListFooterComponent={
-          problems.length > 0 ? (
-            <View style={applicationStyles.listFooter}>
-              <Text style={[applicationStyles.listItemMeta, { color: palette.mutedText }]}>
-                {hasMore ? '继续上滑加载更多' : '没有更多了 · 长按题目可多选批量处理'}
-              </Text>
-            </View>
-          ) : undefined
-        }
+        ListEmptyComponent={emptyState}
+        ListFooterComponent={footer}
         onEndReached={loadMore}
         onEndReachedThreshold={0.4}
         contentContainerStyle={[applicationStyles.content, { gap: 0 }]}

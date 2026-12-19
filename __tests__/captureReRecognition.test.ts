@@ -38,12 +38,18 @@ describe('重新识别按钮不受识别结果影响', () => {
 
   test('回调把失败原因留在页内，成功时不做额外状态写入', () => {
     const handler = reviewSource
-      .split('const handleReRecognize = useCallback')[1]
-      .split('const handleCommit = useCallback')[0];
+      .split('const runReRecognize = useCallback')[1]
+      .split('const handleReRecognize = useCallback')[0];
     expect(handler).toContain('const failure = await onReRecognize(batch)');
     expect(handler).toContain('setReRecognizeError(');
     expect(handler).toContain('setIsReRecognizing(false)');
     expect(handler).not.toContain('setCandidates(');
+    const confirmation = reviewSource
+      .split('const handleReRecognize = useCallback')[1]
+      .split('const handleCommit = useCallback')[0];
+    expect(confirmation).toContain("'重新识别这张照片？'");
+    expect(confirmation).toContain('onPress: runReRecognize');
+    expect(confirmation).toContain("text: '取消', style: 'cancel'");
   });
 });
 

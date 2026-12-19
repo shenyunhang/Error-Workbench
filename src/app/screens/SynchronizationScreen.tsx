@@ -224,12 +224,25 @@ export default function SynchronizationScreen({
 
   const handleDeleteSnapshot = useCallback(
     (snapshot: SynchronizationSnapshotEntry) => {
-      deleteSynchronizationSnapshot(snapshot.filePath)
-        .then(() => onMessage('已删除快照'))
-        .catch(error =>
-          onMessage(error instanceof Error ? error.message : '删除快照失败'),
-        )
-        .finally(refreshSnapshots);
+      Alert.alert(
+        '删除这份快照？',
+        '删除后这份历史数据就不能再用来回滚了，当前题目不会受影响。',
+        [
+          { text: '取消', style: 'cancel' },
+          {
+            text: '删除',
+            style: 'destructive',
+            onPress: () => {
+              deleteSynchronizationSnapshot(snapshot.filePath)
+                .then(() => onMessage('已删除快照'))
+                .catch(error =>
+                  onMessage(error instanceof Error ? error.message : '删除快照失败'),
+                )
+                .finally(refreshSnapshots);
+            },
+          },
+        ],
+      );
     },
     [onMessage, refreshSnapshots],
   );

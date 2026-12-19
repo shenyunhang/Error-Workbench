@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   BRAND_COLORS,
   CARD_SHADOW,
@@ -158,6 +160,8 @@ describe('设计系统令牌', () => {
       [DRAWER_COLORS.text, DRAWER_COLORS.background],
       [DRAWER_COLORS.textSubtle, DRAWER_COLORS.background],
       [DRAWER_COLORS.muted, DRAWER_COLORS.background],
+      [DRAWER_COLORS.muted, DRAWER_COLORS.backgroundElevated],
+      [DRAWER_COLORS.muted, DRAWER_COLORS.selectedStudent],
       [DRAWER_COLORS.accent, DRAWER_COLORS.background],
       [DRAWER_COLORS.caution, DRAWER_COLORS.background],
       [DRAWER_COLORS.selectedStudentBorder, DRAWER_COLORS.background],
@@ -172,5 +176,15 @@ describe('设计系统令牌', () => {
     for (const [foreground, background] of onBackground) {
       expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it('固定深色底的查看器提示也达到 AA', () => {
+    const stylesSource = readFileSync(
+      join(__dirname, '..', 'src/app/styles.ts'),
+      'utf8',
+    );
+    expect(stylesSource).toContain("imageViewerRoot: { flex: 1, backgroundColor: '#05070D' }");
+    expect(stylesSource).toContain("color: '#94A3B8'");
+    expect(contrastRatio('#94A3B8', '#05070D')).toBeGreaterThanOrEqual(4.5);
   });
 });

@@ -191,6 +191,11 @@ export const TABLE_REBUILD_MIGRATIONS: readonly TableRebuildMigration[] = [
 /**
  * 必须在 COLUMN_MIGRATIONS 之后执行：旧库在没有 parent_problem_id / subject_id /
  * student_id 列时建这些索引会直接报错，导致冷启动失败。
+ *
+ * 后面一组是覆盖实际查询主导谓词的复合 / 部分索引。所有高频查询都带
+ * `deleted_at IS NULL`（多数还带 `is_group = 0`），因此用
+ * `WHERE deleted_at IS NULL` 的部分索引：既让 SQLite 直接命中活跃行，又避免
+ * 为软删除墓碑维护索引项。每条都是 IF NOT EXISTS，覆盖升级幂等。
  */
 export const POST_MIGRATION_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS index_problem_parent ON problem (parent_problem_id)`,
@@ -198,6 +203,34 @@ export const POST_MIGRATION_STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS index_problem_student ON problem (student_id)`,
   `CREATE INDEX IF NOT EXISTS index_problem_error_cause ON problem (error_cause_category)`,
   `CREATE INDEX IF NOT EXISTS index_problem_question_type ON problem (question_type)`,
+  `CREATE INDEX IF NOT EXISTS index_problem_active_updated
+     ON problem (is_group, updated_at DESC) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_problem_active_created
+     ON problem (is_group, id DESC) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_problem_active_dimension
+     ON problem (student_id, subject_id, is_group) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_problem_active_mastery
+     ON problem (is_group, mastery_level, updated_at DESC) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_problem_active_cause
+     ON problem (is_group, error_cause_category) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_problem_active_question_type
+     ON problem (is_group, question_type) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_problem_active_updated_at_only
+     ON problem (updated_at) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_problem_active_parent
+     ON problem (parent_problem_id, updated_at) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_problem_attachment_active
+     ON problem_attachment (problem_id, sha256) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_review_schedule_active_due
+     ON review_schedule (due_at, problem_id) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_review_attempt_active_answered
+     ON review_attempt (answered_at, problem_id) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_ai_result_active_problem
+     ON ai_result (problem_id) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_conversation_active_problem
+     ON ai_conversation (problem_id, created_at) WHERE deleted_at IS NULL`,
+  `CREATE INDEX IF NOT EXISTS index_conversation_message_active
+     ON ai_conversation_message (conversation_id, created_at) WHERE deleted_at IS NULL`,
 ];
 
 export const CREATE_TABLE_STATEMENTS: readonly string[] = [

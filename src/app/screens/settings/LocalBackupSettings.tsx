@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Text, TouchableOpacity } from 'react-native';
+import { Alert, Text, TouchableOpacity } from 'react-native';
 import {
   BACKUP_DIRECTORY,
   exportBackupArchive,
@@ -64,24 +64,34 @@ export default function LocalBackupSettings({
     }
   }, [refresh]);
 
-  const handleImport = useCallback(async () => {
+  const handleImport = useCallback(() => {
     if (selectedBackupFile === null) {
       setLocalMessage('请先选择一个备份文件');
       return;
     }
-    setIsImporting(true);
-    try {
-      const result = await importBackupArchive(selectedBackupFile);
-      setLocalMessage(
-        `导入完成：读取 ${result.recordCount} 条记录，LWW 写入 ${result.writtenRecordCount} 条，写入附件 ${result.writtenAttachmentCount} 个`,
-      );
-      refresh();
-      onMessage('备份导入完成');
-    } catch (error) {
-      setLocalMessage(error instanceof Error ? error.message : '导入失败');
-    } finally {
-      setIsImporting(false);
-    }
+    const runImport = async () => {
+      setIsImporting(true);
+      try {
+        const result = await importBackupArchive(selectedBackupFile);
+        setLocalMessage(
+          `导入完成：读取 ${result.recordCount} 条记录，LWW 写入 ${result.writtenRecordCount} 条，写入附件 ${result.writtenAttachmentCount} 个`,
+        );
+        refresh();
+        onMessage('备份导入完成');
+      } catch (error) {
+        setLocalMessage(error instanceof Error ? error.message : '导入失败');
+      } finally {
+        setIsImporting(false);
+      }
+    };
+    Alert.alert(
+      '导入这份备份？',
+      '备份按版本先后与本机数据合并，内容较新的记录会覆盖本机同名记录；导入前会先自动做一份快照，可在同步页回滚。',
+      [
+        { text: '取消', style: 'cancel' },
+        { text: '导入', onPress: runImport },
+      ],
+    );
   }, [onMessage, refresh, selectedBackupFile]);
 
   return (

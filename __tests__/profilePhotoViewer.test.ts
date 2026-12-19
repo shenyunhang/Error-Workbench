@@ -74,8 +74,10 @@ describe('相对路径与展示路径同源', () => {
       'SELECT mime_type FROM ${TABLE_NAMES.attachment} WHERE sha256 = ?',
     );
     expect(photoSource).toContain(
-      'return buildAttachmentRelativePath(sha256, mimeType);',
+      'const relativePath = buildAttachmentRelativePath(sha256, mimeType);',
     );
+    expect(photoSource).toContain('resolvedPathCache.set(sha256, relativePath);');
+    expect(photoSource).toContain('export function resetProfilePhotoPathCache()');
     const uriFunction = photoSource
       .split('export function resolveProfilePhotoUri(')[1]
       .split('}')[0];

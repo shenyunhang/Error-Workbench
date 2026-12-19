@@ -20,6 +20,10 @@ import {
   SPACING,
   type ApplicationPalette,
 } from './styles';
+import {
+  CHIP_TOUCH_TARGET_HIT_SLOP,
+  COMPACT_BUTTON_TOUCH_TARGET_HIT_SLOP,
+} from './theme';
 
 export function usePalette(isDarkMode: boolean): ApplicationPalette {
   return resolvePalette(isDarkMode);
@@ -719,11 +723,16 @@ export function EmptyState({
   icon = '◌',
   title,
   description,
+  actionLabel,
+  onAction,
   isDarkMode,
 }: {
   icon?: string;
   title: string;
   description?: string;
+  /** 空状态要给出下一步：有筛选条件时「清空筛选」比引导去录入更有用。 */
+  actionLabel?: string;
+  onAction?: () => void;
   isDarkMode: boolean;
 }) {
   const palette = usePalette(isDarkMode);
@@ -737,6 +746,15 @@ export function EmptyState({
       </Text>
       {description !== undefined ? (
         <MessageText isDarkMode={isDarkMode}>{description}</MessageText>
+      ) : null}
+      {actionLabel !== undefined && onAction !== undefined ? (
+        <ActionButton
+          label={actionLabel}
+          onPress={onAction}
+          tone="secondary"
+          size="small"
+          isDarkMode={isDarkMode}
+        />
       ) : null}
     </View>
   );
@@ -829,7 +847,9 @@ export function CompactButton({
       ]}
       onPress={onPress}
       disabled={disabled}
-      accessibilityRole="button">
+      hitSlop={COMPACT_BUTTON_TOUCH_TARGET_HIT_SLOP}
+      accessibilityRole="button"
+      accessibilityState={{ disabled, selected: isActive }}>
       <Text
         style={[
           applicationStyles.compactButtonText,
@@ -858,7 +878,10 @@ export function ChoiceChip({
         },
       ]}
       onPress={onPress}
-      activeOpacity={0.82}>
+      activeOpacity={0.82}
+      hitSlop={CHIP_TOUCH_TARGET_HIT_SLOP}
+      accessibilityRole="button"
+      accessibilityState={{ selected: isSelected }}>
       <Text
         style={[
           applicationStyles.chipText,
@@ -890,7 +913,10 @@ export function ToggleRow({
     <TouchableOpacity
       style={applicationStyles.statusLine}
       onPress={() => onValueChange(!value)}
-      activeOpacity={0.8}>
+      activeOpacity={0.8}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: value }}
+      accessibilityLabel={label}>
       <View style={applicationStyles.flexFill}>
         <Text style={[applicationStyles.label, { color: palette.text }]}>
           {label}
@@ -938,7 +964,10 @@ export function GroupHeader({
       ]}
       onPress={onPress}
       activeOpacity={0.85}
-      accessibilityRole="button">
+      hitSlop={{ top: 4, bottom: 4 }}
+      accessibilityRole="button"
+      accessibilityState={{ expanded: isExpanded }}
+      accessibilityLabel={`${title}，${count} 题`}>
       <Text style={[applicationStyles.libraryGroupChevron, { color: palette.primary }]}>
         {isExpanded ? '▾' : '▸'}
       </Text>

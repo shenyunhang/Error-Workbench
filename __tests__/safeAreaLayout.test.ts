@@ -52,13 +52,14 @@ describe('Android edge-to-edge 安全区布局', () => {
   });
 
   test('SafeAreaProvider 位于 ErrorBoundary 内，诊断分支不经过它', () => {
-    const fatalBranchIndex = rootSource.indexOf('if (fatal !== null)');
+    const fatalBranchIndex = rootSource.indexOf('if (fatal !== null && fatal.isFatal)');
     const boundaryIndex = rootSource.indexOf('<StartupErrorBoundary');
     const providerIndex = rootSource.indexOf('<SafeAreaProvider');
     expect(fatalBranchIndex).toBeGreaterThanOrEqual(0);
     expect(boundaryIndex).toBeGreaterThanOrEqual(0);
     expect(providerIndex).toBeGreaterThan(boundaryIndex);
     expect(fatalBranchIndex).toBeLessThan(providerIndex);
+    expect(rootSource).toContain('fatal.isFatal');
   });
 
   test('诊断页用 react-native 自带状态栏高度兜底，不依赖第三方原生模块', () => {

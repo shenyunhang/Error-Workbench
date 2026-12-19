@@ -42,6 +42,19 @@ const PICKER_OPTIONS = {
   maxHeight: PROFILE_PHOTO_MAXIMUM_EDGE,
 };
 
+/**
+ * 顶栏、抽屉、档案列表在 render 期间都要解析头像 URI。附件清单是内容寻址且
+ * 不可覆盖的，成功解析过的摘要可以常驻内存缓存，避免每次重渲染都跑一遍
+ * 同步 SQLite 查询。只缓存成功的相对路径：清单暂时缺行（照片还没同步过来）
+ * 时不缓存 null，落地后下一次读取就能自动恢复。
+ */
+const resolvedPathCache = new Map<string, string>();
+
+/** 仅供换库 / 单元测试重置。 */
+export function resetProfilePhotoPathCache(): void {
+  resolvedPathCache.clear();
+}
+
 interface AttachmentMimeRow extends Record<string, unknown> {
   mime_type: string;
 }
@@ -127,6 +140,10 @@ export function resolveProfilePhotoAttachmentPath(
   if (sha256 === null) {
     return null;
   }
+  const cached = resolvedPathCache.get(sha256);
+  if (cached !== undefined) {
+    return cached;
+  }
   const rows = openDatabaseClient().query<AttachmentMimeRow>(
     `SELECT mime_type FROM ${TABLE_NAMES.attachment} WHERE sha256 = ?`,
     [sha256],
@@ -135,7 +152,9 @@ export function resolveProfilePhotoAttachmentPath(
   if (typeof mimeType !== 'string' || mimeType.length === 0) {
     return null;
   }
-  return buildAttachmentRelativePath(sha256, mimeType);
+  const relativePath = buildAttachmentRelativePath(sha256, mimeType);
+  resolvedPathCache.set(sha256, relativePath);
+  return relativePath;
 }
 
 /** 展示层用的 file:// 路径；为空时外观层回退到 emoji。 */

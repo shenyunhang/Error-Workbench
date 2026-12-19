@@ -1,3 +1,5 @@
+import { clampProblemLevel } from '../../feature/library/numericField';
+import { useCancellableCloudRequests } from '../useCancellableCloudRequests';
 import React, { useCallback, useEffect, useState } from 'react';
 import { Alert, Image, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import {
@@ -23,7 +25,6 @@ import {
   type VariationAttemptRecord,
 } from '../../data/database/repository';
 import { resolveAttachmentAbsolutePath } from '../../data/attachment_store';
-import { buildCloudRequestOptions } from '../../feature/artificial_intelligence/cloudConfiguration';
 import { cloudClient } from '../../feature/artificial_intelligence/cloudClient';
 import {
   ActionButton,
@@ -145,6 +146,8 @@ export default function ProblemDetailScreen({
   const [fields, setFields] = useState<EditableProblemFields | null>(null);
   const [knowledgePointsText, setKnowledgePointsText] = useState('');
   const [isBusy, setIsBusy] = useState(false);
+  const { runTextCloudRequest, isMounted: isScreenMounted } =
+    useCancellableCloudRequests();
   const [isEditing, setIsEditing] = useState(false);
   const [localMessage, setLocalMessage] = useState<string | null>(null);
   const [variations, setVariations] = useState<GeneratedVariationRecord[]>([]);
@@ -313,12 +316,16 @@ export default function ProblemDetailScreen({
     setIsBusy(true);
     setLocalMessage('正在调用云端模型诊断错因…');
     try {
-      const options = await buildCloudRequestOptions();
-      const result = await cloudClient.diagnoseMistake(options, {
-        stemText: detail.stemText,
-        studentAnswer: '',
-        referenceAnswer: detail.answer,
-      });
+      const result = await runTextCloudRequest(options =>
+        cloudClient.diagnoseMistake(options, {
+          stemText: detail.stemText,
+          studentAnswer: '',
+          referenceAnswer: detail.answer,
+        }),
+      );
+      if (!isScreenMounted()) {
+        return;
+      }
       const description = `${result.errorCause}\n${result.faultyStep}\n${result.suggestion}`.trim();
       const category = updateProblemErrorCause(problemIdentifier, description);
       setLocalMessage(
@@ -327,11 +334,15 @@ export default function ProblemDetailScreen({
       onDataChanged();
       reloadDetail();
     } catch (error) {
-      setLocalMessage(error instanceof Error ? error.message : '云端诊断失败');
+      if (isScreenMounted()) {
+        setLocalMessage(error instanceof Error ? error.message : '云端诊断失败');
+      }
     } finally {
-      setIsBusy(false);
+      if (isScreenMounted()) {
+        setIsBusy(false);
+      }
     }
-  }, [detail, onDataChanged, problemIdentifier, reloadDetail]);
+  }, [detail, isScreenMounted, onDataChanged, problemIdentifier, reloadDetail, runTextCloudRequest]);
 
   const handleExplain = useCallback(async () => {
     if (detail === null) {
@@ -340,25 +351,33 @@ export default function ProblemDetailScreen({
     setIsBusy(true);
     setLocalMessage('正在调用云端模型生成分步解析…');
     try {
-      const options = await buildCloudRequestOptions();
-      const result = await cloudClient.explainSolution(options, {
-        stemText: detail.stemText,
-        errorCause: detail.errorCause,
+      await runTextCloudRequest(async options => {
+        const result = await cloudClient.explainSolution(options, {
+          stemText: detail.stemText,
+          errorCause: detail.errorCause,
+        });
+        updateProblemStepByStepSolution(
+          problemIdentifier,
+          `${result.stepByStepSolution}\n关键思路：${result.keyIdea}`,
+          options.modelName,
+        );
       });
-      updateProblemStepByStepSolution(
-        problemIdentifier,
-        `${result.stepByStepSolution}\n关键思路：${result.keyIdea}`,
-        options.modelName,
-      );
+      if (!isScreenMounted()) {
+        return;
+      }
       setLocalMessage('分步解析已写入本题');
       onDataChanged();
       reloadDetail();
     } catch (error) {
-      setLocalMessage(error instanceof Error ? error.message : '云端解析失败');
+      if (isScreenMounted()) {
+        setLocalMessage(error instanceof Error ? error.message : '云端解析失败');
+      }
     } finally {
-      setIsBusy(false);
+      if (isScreenMounted()) {
+        setIsBusy(false);
+      }
     }
-  }, [detail, onDataChanged, problemIdentifier, reloadDetail]);
+  }, [detail, isScreenMounted, onDataChanged, problemIdentifier, reloadDetail, runTextCloudRequest]);
 
   const handleGenerateVariations = useCallback(async () => {
     if (detail === null) {
@@ -367,26 +386,34 @@ export default function ProblemDetailScreen({
     setIsGeneratingVariations(true);
     setLocalMessage('正在调用云端模型生成变式题…');
     try {
-      const options = await buildCloudRequestOptions();
-      const result = await cloudClient.generateVariations(options, {
-        stemText: detail.stemText,
-        answer: detail.answer,
-        analysis: detail.analysis,
-        knowledgePoints: detail.knowledgePoints,
-        count: 3,
-      });
+      const result = await runTextCloudRequest(options =>
+        cloudClient.generateVariations(options, {
+          stemText: detail.stemText,
+          answer: detail.answer,
+          analysis: detail.analysis,
+          knowledgePoints: detail.knowledgePoints,
+          count: 3,
+        }),
+      );
+      if (!isScreenMounted()) {
+        return;
+      }
       insertGeneratedVariations(problemIdentifier, result.variations);
       setLocalMessage(`已生成 ${result.variations.length} 道变式题并关联本题`);
       refreshExtra();
       onDataChanged();
     } catch (error) {
-      setLocalMessage(
-        error instanceof Error ? error.message : '生成变式题失败',
-      );
+      if (isScreenMounted()) {
+        setLocalMessage(
+          error instanceof Error ? error.message : '生成变式题失败',
+        );
+      }
     } finally {
-      setIsGeneratingVariations(false);
+      if (isScreenMounted()) {
+        setIsGeneratingVariations(false);
+      }
     }
-  }, [detail, onDataChanged, problemIdentifier, refreshExtra]);
+  }, [detail, isScreenMounted, onDataChanged, problemIdentifier, refreshExtra, runTextCloudRequest]);
 
   const handleRecordVariationAnswer = useCallback(
     (variationIdentifier: string, isCorrect: boolean | null) => {
@@ -723,7 +750,7 @@ export default function ProblemDetailScreen({
                   label="难度 1-5"
                   value={String(fields.difficulty)}
                   onChangeText={value =>
-                    updateField('difficulty', Number(value) || 0)
+                    updateField('difficulty', clampProblemLevel(value))
                   }
                   keyboardType="numeric"
                   isDarkMode={isDarkMode}
@@ -733,7 +760,7 @@ export default function ProblemDetailScreen({
                   label="掌握度 0-5"
                   value={String(fields.masteryLevel)}
                   onChangeText={value =>
-                    updateField('masteryLevel', Number(value) || 0)
+                    updateField('masteryLevel', clampProblemLevel(value))
                   }
                   keyboardType="numeric"
                   isDarkMode={isDarkMode}

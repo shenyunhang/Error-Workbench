@@ -39,6 +39,21 @@ export function openDatabaseClient(
 
   const database: DB = open({ name: databaseName });
 
+  // WAL 让「一边同步写一边翻错题列表」不再互相阻塞；NORMAL 在 WAL 下仍能保证
+  // 崩溃后数据库完整，只是断电瞬间可能丢最后一个已提交事务，对单机同步场景
+  // 是可接受的取舍。某些厂商定制的 SQLite 不允许切换日志模式，失败就沿用默认。
+  for (const pragma of [
+    'PRAGMA journal_mode = WAL',
+    'PRAGMA synchronous = NORMAL',
+    'PRAGMA busy_timeout = 5000',
+  ]) {
+    try {
+      database.executeSync(pragma, []);
+    } catch {
+      // 只读文件系统或厂商 SQLite 不支持时保持默认配置，不影响启动。
+    }
+  }
+
   // 首次打开就建表：界面子组件的 useEffect 会先于 App 的 useEffect 执行，
   // 不能把建表只放在 initializeDatabase() 里，否则冷启动时会读不存在的表。
   // 所有语句都是 IF NOT EXISTS，重复执行是幂等的。

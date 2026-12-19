@@ -1,6 +1,10 @@
 import { normalizeRecognizedSubject } from '../capture/subjectRecognition';
 import { normalizeCloudBoundingBox } from './boundingBoxNormalization';
 import {
+  describeCancelledCloudRequest,
+  describeNetworkFailure,
+} from './cloudErrorMessages';
+import {
   postCloudImageRequest,
   type CloudHttpResponse,
 } from './cloudImageUploadRequest';
@@ -207,7 +211,10 @@ async function requestChatCompletion(
     return parseJsonObject<unknown>(text);
   } catch (error) {
     if (cancelledByUser) {
-      throw new CloudRequestError('cancelled', '已取消识别，照片未发送到云端');
+      throw new CloudRequestError(
+        'cancelled',
+        describeCancelledCloudRequest(waitForImageUpload, recognitionStarted),
+      );
     }
     if (uploadTimedOut) {
       throw new CloudRequestError(
@@ -224,10 +231,7 @@ async function requestChatCompletion(
     if (error instanceof CloudRequestError) {
       throw error;
     }
-    throw new CloudRequestError(
-      'network-unavailable',
-      error instanceof Error ? error.message : '云端请求失败',
-    );
+    throw new CloudRequestError('network-unavailable', describeNetworkFailure(error));
   } finally {
     clearTimeout(timeout);
     try {

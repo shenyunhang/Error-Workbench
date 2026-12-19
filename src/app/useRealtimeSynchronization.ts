@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { getCurrentSynchronizationCursor } from '../data/database/changeLog';
 import { getDeviceIdentifier } from '../data/database/repository';
@@ -536,24 +536,48 @@ export function useRealtimeSynchronization({
     [appendEvent],
   );
 
-  return {
-    isHosting,
-    pairingCode,
-    pairingMode,
-    hostPort,
-    peerCount,
-    pairedPeers,
-    isSynchronizing,
-    lastSyncedAt,
-    automaticSynchronizationNetworkKey,
-    isOnPairedNetwork,
-    lastError,
-    services,
-    events,
-    refreshPeers,
-    restartHost,
-    clearPairings,
-    synchronizeNow: runSynchronization,
-    connectManually,
-  };
+  // 同步事件、扫描结果与下载进度都会让根组件重渲染；返回对象按字段 memo，
+  // 保证只有真正变化的字段才换引用，传给子组件的其余回调不跟着失效。
+  return useMemo(
+    () => ({
+      isHosting,
+      pairingCode,
+      pairingMode,
+      hostPort,
+      peerCount,
+      pairedPeers,
+      isSynchronizing,
+      lastSyncedAt,
+      automaticSynchronizationNetworkKey,
+      isOnPairedNetwork,
+      lastError,
+      services,
+      events,
+      refreshPeers,
+      restartHost,
+      clearPairings,
+      synchronizeNow: runSynchronization,
+      connectManually,
+    }),
+    [
+      isHosting,
+      pairingCode,
+      pairingMode,
+      hostPort,
+      peerCount,
+      pairedPeers,
+      isSynchronizing,
+      lastSyncedAt,
+      automaticSynchronizationNetworkKey,
+      isOnPairedNetwork,
+      lastError,
+      services,
+      events,
+      refreshPeers,
+      restartHost,
+      clearPairings,
+      runSynchronization,
+      connectManually,
+    ],
+  );
 }

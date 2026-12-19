@@ -8,7 +8,10 @@ import {
   testConfiguredCloudModel,
   type CloudConfigurationStatus,
 } from '../../../feature/artificial_intelligence/cloudConfiguration';
-import type { ConnectivityTestResult } from '../../../feature/artificial_intelligence/connectivityTest';
+import {
+  describeConnectivityFailureReason,
+  type ConnectivityTestResult,
+} from '../../../feature/artificial_intelligence/connectivityTest';
 import { STRUCTURE_PROBLEM_SYSTEM_PROMPT } from '../../../feature/artificial_intelligence/prompts';
 import {
   CAPTURE_TIMEOUT_SECONDS_OPTIONS,
@@ -294,7 +297,7 @@ function CloudModelConfigurationSection({
           />
           <StatusLine
             label="失败分类"
-            value={connectivityResult.reason ?? '无'}
+            value={describeConnectivityFailureReason(connectivityResult.reason)}
             isDarkMode={isDarkMode}
           />
           <StatusLine

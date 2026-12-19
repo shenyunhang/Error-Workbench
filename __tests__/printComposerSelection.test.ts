@@ -80,7 +80,9 @@ describe('题目清单可勾选', () => {
 
   test('点卡片切换勾选，全选 / 全不选可用', () => {
     expect(composerSource).toContain('toggleProblemSelection');
-    expect(composerSource).toContain('toggleProblemSelection(row.problem.detail.identifier)');
+    expect(composerSource).toContain('onPress={toggleProblemSelection}');
+    expect(composerSource).toContain('onPress={() => onPress(detail.identifier)}');
+    expect(composerSource).toContain('const problemRows = useMemo(');
     expect(composerSource).toContain('applicationStyles.selectionMark');
     expect(composerSource).toContain('label={isAllSelected ? \'全不选\' : \'全选\'}');
     expect(composerSource).toContain('handleToggleAll');

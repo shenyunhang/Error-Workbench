@@ -3,9 +3,9 @@
  * 档案划分列表页：只列学生 / 学科档案并给出新增与编辑入口。
  * 点「编辑」或「新增」都会打开独立的编辑页，不再在本页下方展开表单。
  */
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
-import { countProblems } from '../../data/database/repository';
+import { countProblemsByDimension } from '../../data/database/repository';
 import { TABLE_NAMES } from '../../data/database/schema';
 import { softDeleteDimensionProfile } from '../../feature/dimensions/dimensionRepository';
 import { resolveProfilePhotoUri } from '../../feature/dimensions/profilePhoto';
@@ -77,6 +77,16 @@ function ProfileSection({
   const palette = usePalette(isDarkMode);
   const dimensionLabel = describeDimensionLabel(dimensionKind);
   const appearanceLabel = describeAppearanceLabel(dimensionKind);
+  const problemCounts = useMemo(() => {
+    const counts = countProblemsByDimension(dimensionKind);
+    // 档案列表变化也触发一次重算，并把没有题目的档案显式补成 0。
+    for (const profile of profiles) {
+      if (!counts.has(profile.id)) {
+        counts.set(profile.id, 0);
+      }
+    }
+    return counts;
+  }, [dimensionKind, profiles]);
 
   const handleDelete = (profile: ProfileItem) => {
     Alert.alert(
@@ -168,13 +178,7 @@ function ProfileSection({
               />
               <StatusLine
                 label="题目数"
-                value={String(
-                  countProblems(
-                    dimensionKind === 'student'
-                      ? { studentId: profile.id, subjectId: null }
-                      : { studentId: null, subjectId: profile.id },
-                  ),
-                )}
+                value={String(problemCounts.get(profile.id) ?? 0)}
                 isDarkMode={isDarkMode}
               />
               <View style={applicationStyles.compactButtonRow}>

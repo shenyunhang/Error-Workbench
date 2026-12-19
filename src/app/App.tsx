@@ -33,7 +33,7 @@ import { useRealtimeSynchronization } from './useRealtimeSynchronization';
 import { useDimensions } from './DimensionContext';
 import { DimensionDrawer } from './DimensionDrawer';
 import { DimensionSummaryBar } from './DimensionSummaryBar';
-import { MessageText, usePalette } from './components';
+import { ActionButton, MessageText, usePalette } from './components';
 import { RADIUS, SPACING } from './styles';
 import AiChatScreen from './screens/AiChatScreen';
 import CaptureReviewScreen from './screens/CaptureReviewScreen';
@@ -90,8 +90,10 @@ export default function WorkbenchApp() {
   );
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [isCapturing, setIsCapturing] = useState(false);
-  const [captureElapsedSeconds, setCaptureElapsedSeconds] = useState(0);
-  /** 计时从照片拍完 / 选完之后启动；null 表示还在相机 / 相册里，不计时。 */
+  /**
+   * 计时从照片拍完 / 选完之后启动；null 表示还在相机 / 相册里，不计时。
+   * 每秒刷新已用时的状态放在录入屏内部，避免整棵树在识别等待时每秒重渲染。
+   */
   const [captureTimerStartedAt, setCaptureTimerStartedAt] = useState<number | null>(
     null,
   );
@@ -118,6 +120,8 @@ export default function WorkbenchApp() {
   );
   // 自动更新要读数据库配置与真实 versionCode，必须等启动初始化完成再开启。
   const [startupReady, setStartupReady] = useState(false);
+  /** 初始化失败时允许原地重试；initializeDatabase() 幂等，重跑不会重复迁移。 */
+  const [initializationAttempt, setInitializationAttempt] = useState(0);
 
   const isOverlayVisible = hasVisibleOverlay(navigation);
   const highlightedTab = resolveHighlightedTab(navigation);
@@ -130,6 +134,7 @@ export default function WorkbenchApp() {
   useEffect(() => {
     try {
       const initialization = initializeDatabase();
+      setInitializationError(null);
       if (initialization.reassignedLegacyProblemCount > 0) {
         setMessage(
           `已将 ${initialization.reassignedLegacyProblemCount} 道原有错题归入「默认学生」，可在档案管理页改名或调整归属`,
@@ -161,7 +166,7 @@ export default function WorkbenchApp() {
         error instanceof Error ? error.message : '本地数据库初始化失败',
       );
     }
-  }, [notifyDataChanged]);
+  }, [initializationAttempt, notifyDataChanged]);
 
   // 复习提醒读取的是原生端快照，数据一变就重写一次；提醒关闭时也会写，开启后立即生效。
   useEffect(() => {
@@ -206,20 +211,6 @@ export default function WorkbenchApp() {
     onDataChanged: notifyDataChanged,
     dataVersion: refreshVersion,
   });
-
-  // 照片就绪后每秒刷新已用时：相机 / 相册停留时间不算进识别上限。
-  useEffect(() => {
-    if (captureTimerStartedAt === null) {
-      setCaptureElapsedSeconds(0);
-      return undefined;
-    }
-    const timer = setInterval(() => {
-      setCaptureElapsedSeconds(
-        Math.floor((Date.now() - captureTimerStartedAt) / 1000),
-      );
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [captureTimerStartedAt]);
 
   /** 离开录入页或校对页等于放弃这次识别：中止云端请求，不写入任何题目。 */
   const abortCaptureWhenLeaving = useCallback((action: BackAction) => {
@@ -356,7 +347,6 @@ export default function WorkbenchApp() {
               return;
             }
             setCaptureTimeoutSeconds(Math.round(timeoutMilliseconds / 1000));
-            setCaptureElapsedSeconds(0);
             setCapturePhase('cloud');
             setCaptureTimerStartedAt(Date.now());
           },
@@ -595,9 +585,8 @@ export default function WorkbenchApp() {
             backLabel={backLabel}
             onBack={goBack}
             isCapturing={isCapturing}
-            captureElapsedSeconds={captureElapsedSeconds}
+            captureTimerStartedAt={captureTimerStartedAt}
             captureTimeoutSeconds={captureTimeoutSeconds}
-            captureTimerStarted={captureTimerStartedAt !== null}
             capturePhase={capturePhase}
             canCancelCapture={canCancelCapture}
             onCancelCapture={handleCancelCapture}
@@ -789,9 +778,23 @@ export default function WorkbenchApp() {
       ]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
       {initializationError !== null ? (
-        <MessageText isDarkMode={isDarkMode} tone="error">
-          {initializationError}
-        </MessageText>
+        <View
+          style={{
+            marginHorizontal: SPACING.large,
+            marginTop: SPACING.small,
+            gap: SPACING.tiny,
+          }}>
+          <MessageText isDarkMode={isDarkMode} tone="error">
+            {`本地数据还没准备好：${initializationError}。自动更新与提醒暂时不会启动，可以先重试一次。`}
+          </MessageText>
+          <ActionButton
+            label="重试初始化"
+            onPress={() => setInitializationAttempt(current => current + 1)}
+            tone="secondary"
+            size="small"
+            isDarkMode={isDarkMode}
+          />
+        </View>
       ) : null}
       {message !== null && shouldShowGlobalMessage(navigation) ? (
         <TouchableOpacity

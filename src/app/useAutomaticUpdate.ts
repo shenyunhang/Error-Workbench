@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, AppState } from 'react-native';
 import { getNetworkConnectionType } from '../platform/androidInstaller';
 import {
@@ -14,6 +14,7 @@ import type {
 } from '../feature/update/androidUpdater';
 import { hasVerifiedApk } from '../feature/update/androidUpdater';
 import { describePendingUpdatePrompt } from '../feature/update/pendingUpdatePrompt';
+import { shouldReportPercentProgress } from '../feature/update/progressThrottle';
 import {
   discardPendingBackgroundDownload,
   downloadUpdateInBackground,
@@ -108,6 +109,30 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
   const hasRestoredConfirmationRef = useRef(false);
   /** 同一个版本在一次会话里只问一次，避免「稍后再说」后被复用包反复弹窗。 */
   const promptedVersionRef = useRef<number | null>(null);
+  const reportedProgressRef = useRef<{ percent: number; at: number } | null>(null);
+
+  const reportProgressPercent = useCallback((percent: number) => {
+    const previous = reportedProgressRef.current;
+    const now = Date.now();
+    if (
+      !shouldReportPercentProgress(
+        percent,
+        previous === null ? null : previous.percent,
+        now,
+        previous === null ? null : previous.at,
+      )
+    ) {
+      return;
+    }
+    reportedProgressRef.current = { percent, at: now };
+    setPhase('downloading');
+    setProgressPercent(percent);
+  }, []);
+
+  const clearProgressPercent = useCallback(() => {
+    reportedProgressRef.current = null;
+    setProgressPercent(null);
+  }, []);
 
   const setCurrentRelease = useCallback((next: ReleaseInformation | null) => {
     releaseRef.current = next;
@@ -145,13 +170,12 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       readNetworkType: getNetworkConnectionType,
       download: downloadApplicationUpdate,
       onProgress: progress => {
-        setPhase('downloading');
-        setProgressPercent(toProgressPercent(progress));
+        reportProgressPercent(toProgressPercent(progress));
       },
       forced,
       startup,
     }),
-    [],
+    [reportProgressPercent],
   );
 
   const applyDownloadResult = useCallback(
@@ -203,7 +227,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
             break;
           case 'up-to-date':
             setCurrentRelease(null);
-            setProgressPercent(null);
+            clearProgressPercent();
             setPhase('idle');
             setMessage(forced ? '当前已是 GitHub 上的最新版本' : null);
             break;
@@ -220,7 +244,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
             break;
           case 'awaiting-user-action':
             setCurrentRelease(outcome.release);
-            setProgressPercent(null);
+            clearProgressPercent();
             setPhase('waiting');
             setMessage(
               describeAwaitingReason(outcome.reason, outcome.release.versionName),
@@ -239,7 +263,13 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
         busyRef.current = false;
       }
     },
-    [applyDownloadResult, buildDependencies, enabled, setCurrentRelease],
+    [
+      applyDownloadResult,
+      buildDependencies,
+      clearProgressPercent,
+      enabled,
+      setCurrentRelease,
+    ],
   );
 
   /**
@@ -267,14 +297,13 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       busyRef.current = true;
       setPhase('downloading');
       setCurrentRelease(pending.release);
-      setProgressPercent(null);
+      clearProgressPercent();
       setMessage(null);
       try {
         const result = await downloadUpdateInBackground(pending.release, {
           wifiOnly: pending.wifiOnly,
           onProgress: progress => {
-            setPhase('downloading');
-            setProgressPercent(toProgressPercent(progress));
+            reportProgressPercent(toProgressPercent(progress));
           },
         });
         applyDownloadResult(result, pending.release);
@@ -287,7 +316,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
         busyRef.current = false;
       }
     },
-    [applyDownloadResult, enabled, run, setCurrentRelease],
+    [applyDownloadResult, clearProgressPercent, enabled, reportProgressPercent, run, setCurrentRelease],
   );
 
   /**
@@ -393,9 +422,10 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     }
     busyRef.current = true;
     setPhase('downloading');
+    reportedProgressRef.current = null;
     setProgressPercent(0);
     downloadApplicationUpdate(target, progress => {
-      setProgressPercent(toProgressPercent(progress));
+      reportProgressPercent(toProgressPercent(progress));
     })
       .then(result => {
         applyDownloadResult(result, target);
@@ -407,7 +437,7 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
       .finally(() => {
         busyRef.current = false;
       });
-  }, [applyDownloadResult]);
+  }, [applyDownloadResult, reportProgressPercent]);
 
   /** 只有这个动作会调用 installApk；它会重新校验 SHA-256 并检查安装权限。 */
   const confirmInstall = useCallback(() => {
@@ -471,9 +501,9 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     setCurrentConfirmation(null);
     setCurrentRelease(null);
     setPhase('idle');
-    setProgressPercent(null);
+    clearProgressPercent();
     setMessage(`已跳过 ${target.versionName}，出现更高版本时仍会提醒`);
-  }, [setCurrentConfirmation, setCurrentRelease]);
+  }, [clearProgressPercent, setCurrentConfirmation, setCurrentRelease]);
 
   /**
    * 已校验的更新包落地就弹一次窗，不必等用户翻到设置页：冷启动从落盘记录
@@ -499,20 +529,35 @@ export function useAutomaticUpdate(enabled: boolean): AutomaticUpdateViewState {
     ]);
   }, [confirmationPrompt, confirmInstall, dismissConfirmation, skipRelease]);
 
-  return {
-    phase,
-    message,
-    release,
-    progressPercent,
-    isBusy:
-      phase === 'checking' ||
-      phase === 'downloading' ||
-      phase === 'installing',
-    pendingConfirmation,
-    checkNow,
-    downloadNow,
-    confirmInstall,
-    dismissConfirmation,
-    skipRelease,
-  };
+  const isBusy =
+    phase === 'checking' || phase === 'downloading' || phase === 'installing';
+
+  return useMemo(
+    () => ({
+      phase,
+      message,
+      release,
+      progressPercent,
+      isBusy,
+      pendingConfirmation,
+      checkNow,
+      downloadNow,
+      confirmInstall,
+      dismissConfirmation,
+      skipRelease,
+    }),
+    [
+      phase,
+      message,
+      release,
+      progressPercent,
+      isBusy,
+      pendingConfirmation,
+      checkNow,
+      downloadNow,
+      confirmInstall,
+      dismissConfirmation,
+      skipRelease,
+    ],
+  );
 }

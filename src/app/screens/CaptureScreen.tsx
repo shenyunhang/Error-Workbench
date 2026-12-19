@@ -20,6 +20,7 @@ import {
   type CapturePhase,
 } from '../captureEntry';
 import { useDimensions } from '../DimensionContext';
+import { useCaptureElapsedSeconds } from '../useCaptureElapsedSeconds';
 import {
   ActionButton,
   Banner,
@@ -38,11 +39,10 @@ interface CaptureScreenProps {
   backLabel: string;
   onBack: () => void;
   isCapturing: boolean;
-  captureElapsedSeconds: number;
+  /** 照片就绪的时间戳；null 表示还在相机 / 相册里，不计时也不显示进度。 */
+  captureTimerStartedAt: number | null;
   /** 与本次云端请求同源的识别上限（秒），由 App 在照片就绪时回传。 */
   captureTimeoutSeconds: number;
-  /** 照片拍完 / 选完才为 true；相机 / 相册阶段不显示已用时与进度。 */
-  captureTimerStarted: boolean;
   capturePhase: CapturePhase;
   canCancelCapture: boolean;
   onCancelCapture: () => void;
@@ -60,9 +60,8 @@ export default function CaptureScreen({
   backLabel,
   onBack,
   isCapturing,
-  captureElapsedSeconds,
+  captureTimerStartedAt,
   captureTimeoutSeconds,
-  captureTimerStarted,
   capturePhase,
   canCancelCapture,
   onCancelCapture,
@@ -77,6 +76,8 @@ export default function CaptureScreen({
   );
   const [scope, setScope] = useState<CaptureScope>(() => readLastCaptureScope());
   const [cloudIssue, setCloudIssue] = useState<string | null>(null);
+  const captureElapsedSeconds = useCaptureElapsedSeconds(captureTimerStartedAt);
+  const captureTimerStarted = captureTimerStartedAt !== null;
 
   useEffect(() => {
     let isMounted = true;

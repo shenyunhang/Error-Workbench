@@ -66,6 +66,7 @@ export default function ImageViewerScreen({
 }: ImageViewerScreenProps) {
   const [viewport, setViewport] = useState<Size>({ width: 0, height: 0 });
   const [imageSize, setImageSize] = useState<Size | null>(null);
+  const [imageLoadFailed, setImageLoadFailed] = useState(false);
   const [showBoundingBox, setShowBoundingBox] = useState(true);
   const [scaleLabel, setScaleLabel] = useState('100%');
 
@@ -100,11 +101,13 @@ export default function ImageViewerScreen({
       (width, height) => {
         if (isMounted) {
           setImageSize({ width, height });
+          setImageLoadFailed(false);
         }
       },
       () => {
         if (isMounted) {
           setImageSize(null);
+          setImageLoadFailed(true);
         }
       },
     );
@@ -359,6 +362,11 @@ export default function ImageViewerScreen({
           <Text style={applicationStyles.imageViewerToolbarText}>↺ 复位</Text>
         </TouchableOpacity>
       </View>
+      {imageLoadFailed ? (
+        <Text style={applicationStyles.imageViewerWarningHint}>
+          原图文件不在本机，可能还没从其它设备同步过来。同步完成后重新打开即可查看。
+        </Text>
+      ) : null}
       <Text style={applicationStyles.imageViewerHint}>双指缩放 · 拖动查看 · 双击放大或复位 · 复位可看整页</Text>
     </View>
   );

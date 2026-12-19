@@ -6,6 +6,7 @@ import {
   computeCaptureProgress,
   describeCaptureElapsed,
 } from '../src/app/captureEntry';
+import { computeCaptureElapsedSeconds } from '../src/app/useCaptureElapsedSeconds';
 
 function readSource(relativePath: string): string {
   return readFileSync(join(__dirname, '..', relativePath), 'utf8').replace(
@@ -17,6 +18,7 @@ function readSource(relativePath: string): string {
 const pipeline = readSource('src/feature/capture/capturePipeline.ts');
 const app = readSource('src/app/App.tsx');
 const screen = readSource('src/app/screens/CaptureScreen.tsx');
+const timerHook = readSource('src/app/useCaptureElapsedSeconds.ts');
 
 describe('照片就绪后才启动计时', () => {
   test('识别入口在 picker 返回之后、云端请求之前回传实际超时', () => {
@@ -37,9 +39,8 @@ describe('照片就绪后才启动计时', () => {
   test('App 计时器由启动时间驱动，不再跟着 isCapturing 从点开始按钮起算', () => {
     expect(app).toContain('useState<number | null>(');
     expect(app).toContain('captureTimerStartedAt');
-    expect(app).toContain('}, [captureTimerStartedAt]);');
     expect(app).not.toContain('}, [isCapturing]);');
-    expect(app).toContain('Date.now() - captureTimerStartedAt');
+    expect(app).not.toContain('setCaptureElapsedSeconds');
     expect(app).toContain('onImageReady: ({ timeoutMilliseconds }) => {');
     expect(app).toContain(
       'setCaptureTimeoutSeconds(Math.round(timeoutMilliseconds / 1000))',
@@ -48,7 +49,9 @@ describe('照片就绪后才启动计时', () => {
     // 云端识别与手动录入两条 finally 都清状态，异常路径不留计时残留。
     expect(app.match(/setCaptureTimerStartedAt\(null\)/g)).toHaveLength(2);
     expect(app).toContain('captureTimeoutSeconds={captureTimeoutSeconds}');
-    expect(app).toContain('captureTimerStarted={captureTimerStartedAt !== null}');
+    expect(app).toContain('captureTimerStartedAt={captureTimerStartedAt}');
+    expect(timerHook).toContain('}, [startedAt]);');
+    expect(timerHook).toContain('return () => clearInterval(timer);');
   });
 
   test('拍照 / 选图阶段仍是 camera 文案，cloud 文案只在回调里切换', () => {
@@ -65,8 +68,14 @@ describe('上限与本次云端调用同源', () => {
   test('录入页不再自己读设置快照，改由 props 拿上限与启动标记', () => {
     expect(screen).not.toContain('readCaptureTimeoutSeconds');
     expect(screen).toContain('captureTimeoutSeconds: number;');
-    expect(screen).toContain('captureTimerStarted: boolean;');
-    expect(screen).toContain('  captureTimeoutSeconds,\n  captureTimerStarted,');
+    expect(screen).toContain('captureTimerStartedAt: number | null;');
+    expect(screen).toContain('  captureTimerStartedAt,\n  captureTimeoutSeconds,');
+    expect(screen).toContain(
+      'const captureElapsedSeconds = useCaptureElapsedSeconds(captureTimerStartedAt);',
+    );
+    expect(screen).toContain(
+      'const captureTimerStarted = captureTimerStartedAt !== null;',
+    );
     expect(screen).toContain('describeCaptureElapsed(\n                  capturePhase,\n                  captureElapsedSeconds,\n                  captureTimeoutSeconds,\n                )');
     expect(screen).toContain(
       'computeCaptureProgress(\n                  captureElapsedSeconds,\n                  captureTimeoutSeconds,\n                )',
@@ -79,6 +88,14 @@ describe('上限与本次云端调用同源', () => {
     const card = screen.split('{captureTimerStarted ? (')[1];
     expect(card).toContain('<ProgressBar');
     expect(card.split(') : null}')[0]).toContain('describeCaptureElapsed(');
+  });
+
+  test('秒数由启动时间戳换算，计时未启动或时钟回拨都不出现负数', () => {
+    expect(computeCaptureElapsedSeconds(null, 10_000)).toBe(0);
+    expect(computeCaptureElapsedSeconds(1_000, 1_000)).toBe(0);
+    expect(computeCaptureElapsedSeconds(1_000, 13_900)).toBe(12);
+    expect(computeCaptureElapsedSeconds(10_000, 1_000)).toBe(0);
+    expect(computeCaptureElapsedSeconds(Number.NaN, 10_000)).toBe(0);
   });
 
   test('进度与文案仍按同一个秒数换算', () => {

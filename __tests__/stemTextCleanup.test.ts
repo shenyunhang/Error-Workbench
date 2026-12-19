@@ -86,9 +86,10 @@ describe('历史题干迁移', () => {
     expect(migration).toContain(
       'updated_at = ?, modified_by_device_id = ?,\n        version = version + 1',
     );
-    expect(migration).toContain('database.runInTransaction(statements)');
+    expect(migration).toContain('database.runInTransaction([');
+    expect(migration).toContain('...statements,');
     expect(migration).toContain(
-      'logLocalChange(TABLE_NAMES.problem, identifier)',
+      '...buildLocalChangeLogStatements(changeEntries, now),',
     );
     expect(repository).toContain(
       "from '../../feature/capture/sectionRequirement'",

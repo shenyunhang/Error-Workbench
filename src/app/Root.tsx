@@ -31,7 +31,10 @@ export default function Root() {
 
   useEffect(() => subscribeFatalErrors(setFatal), []);
 
-  if (fatal !== null) {
+  // 只有 RN 判定为 fatal 的未捕获异常才整屏替换：非致命的软异常（例如某个
+  // 模块上报后业务仍可继续）不该把用户正在看的页面换成诊断页。render 期异常
+  // 由 StartupErrorBoundary 自己兜底，不走这条分支。
+  if (fatal !== null && fatal.isFatal) {
     return (
       <FatalErrorScreen
         record={fatal}

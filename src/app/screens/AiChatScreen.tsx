@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Alert, ScrollView, Text, View } from 'react-native';
 import {
   appendAiConversationMessage,
   createAiConversation,
@@ -64,6 +64,7 @@ export default function AiChatScreen({
   const [problemStem, setProblemStem] = useState('');
   const sessionRef = useRef<StreamingChatSession | null>(null);
   const streamingTextRef = useRef('');
+  const isMountedRef = useRef(true);
 
   const loadConversations = useCallback(() => {
     setConversations(listAiConversations(problemIdentifier));
@@ -95,6 +96,7 @@ export default function AiChatScreen({
 
   useEffect(
     () => () => {
+      isMountedRef.current = false;
       sessionRef.current?.abort();
     },
     [],
@@ -115,13 +117,26 @@ export default function AiChatScreen({
 
   const handleDeleteConversation = useCallback(
     (identifier: string) => {
-      softDeleteAiConversation(identifier);
-      if (activeConversationIdentifier === identifier) {
-        setActiveConversationIdentifier(null);
-        loadMessages(null);
-      }
-      loadConversations();
-      setLocalMessage('会话已删除');
+      Alert.alert(
+        '删除这次问答？',
+        '会话里的提问与讲解会一起删掉，题目本身不受影响。',
+        [
+          { text: '取消', style: 'cancel' },
+          {
+            text: '删除',
+            style: 'destructive',
+            onPress: () => {
+              softDeleteAiConversation(identifier);
+              if (activeConversationIdentifier === identifier) {
+                setActiveConversationIdentifier(null);
+                loadMessages(null);
+              }
+              loadConversations();
+              setLocalMessage('会话已删除');
+            },
+          },
+        ],
+      );
     },
     [activeConversationIdentifier, loadConversations, loadMessages],
   );
@@ -198,6 +213,9 @@ export default function AiChatScreen({
       }
       setStreamingText('');
       streamingTextRef.current = '';
+      if (!isMountedRef.current) {
+        return;
+      }
       loadMessages(activeIdentifier);
       loadConversations();
       setLocalMessage(
@@ -206,8 +224,15 @@ export default function AiChatScreen({
           : '服务未返回分块，已降级为一次性回答',
       );
     } catch (error) {
-      setIsStreaming(false);
       sessionRef.current = null;
+      // 失败发生在会话创建之前时，用户的问题还没落库，要放回输入框让他改后重发。
+      if (activeIdentifier === null && isMountedRef.current) {
+        setQuestion(trimmedQuestion);
+      }
+      if (!isMountedRef.current) {
+        return;
+      }
+      setIsStreaming(false);
       const partialText = streamingTextRef.current.trim();
       if (activeIdentifier !== null && partialText.length > 0) {
         appendAiConversationMessage(

@@ -585,6 +585,16 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 
 **回归约束**：`errorCauseCategory`、`recallGrade`、`printDocument`、`zoomGeometry`、`reviewReminder`、`snapshotRestore`、`manualHost`、`imageEditProtocol` 八组新测试，以及更新后的 `archiveFormat`、`navigationStack`、`synchronizationInvariants`、`multipleProblemsPrompt`；当前 jest 48 个套件 519 条全部通过。
 
+### 6.16 数据层、渲染与容错加固
+
+**SQLite**：`client.ts` 在打开后执行 `PRAGMA journal_mode = WAL` / `synchronous = NORMAL` / `busy_timeout = 5000`，逐条 try/catch，厂商 SQLite 不支持时沿用默认。`schema.ts` 的 `POST_MIGRATION_STATEMENTS` 在列迁移之后补一组 `WHERE deleted_at IS NULL` 的部分索引，覆盖 `problem` 的活跃行排序、划分、掌握度、错因与题型，以及 `review_schedule`、`review_attempt`、`problem_attachment`、`ai_result`、`ai_conversation`、`ai_conversation_message`；旧库升到带新列的版本后再建索引，全部 `IF NOT EXISTS`。SCHEMA_VERSION 不变（9），同步协议与备份格式都不动。`changeLog.ts` 增加 `buildLocalChangeLogStatements()`，让批量写入把业务语句与同步日志放进同一 `runInTransaction()`。
+
+**批量查询**：`getProblemDetailsByIdentifiers()` 以 `chunkIdentifiers()` 按 400 个 id 分组，把主表、识别结果、复习排程、附件关联、父题与子题各合成一条 `IN` 查询，在内存按 id 归组后复用 `mapProblemDetail()`；`getProblemsByIdentifiers()` 只做转发，单题 `getProblemById()` 仍保留给详情页等单条路径。`countProblemsByDimension()` 用一条 `GROUP BY` 替代档案页逐档案 `COUNT(*)`。`profilePhoto.ts` 的 `resolvedPathCache` 只缓存成功解析的附件相对路径，清单缺行时不缓存 null，附件同步落地后可自动恢复。
+
+**渲染**：`useCaptureElapsedSeconds()` 把识别计时从 App 根组件下移；两个根 hook 返回值 `useMemo`；`shouldReportPercentProgress()` 给下载进度去重节流；错题库用 `debouncedQuery` 250ms 防抖，并把错因聚合拆到独立 effect；`renderItem`、header、空状态、footer 与组卷页 `problemRows` 全部缓存，卡片回调改为稳定的按 id 形式。
+
+**容错与无障碍**：`useCancellableCloudRequests()` 给三个纯文本云端动作独立 45 秒上限、卸载 abort 与 mounted 守卫；AI 对话失败回填问题文本；`Root` 按 `isFatal` 分流诊断页；`cloudErrorMessages.ts` 与 `CONNECTIVITY_FAILURE_LABELS` 收敛用户可见文案；导入备份、删除快照、删除会话、重新识别加二次确认；`EmptyState` 支持可选的「清空筛选」动作；`hitSlop` 与 `accessibilityState` 补齐触控热区与状态；查看器提示与抽屉弱化文字提亮到 WCAG AA。回归集中在 `__tests__/performanceHardening.test.ts`。
+
 ## 7. 功能清单与分期
 
 | 分期 | 功能 | 说明 | 验收标准 | 状态 |
@@ -639,6 +649,8 @@ iPadOS 不能从 GitHub Release 直接安装 IPA，必须经 App Store Connect�
 | P1 | 原图全屏查看 | 双指缩放 1～5 倍、平移、双击切换 | 缩放后边界不露底 | 已实现；真机手势待复核 |
 | P1 | 每日复习提醒 | 非精确闹钟、有到期题才通知、点通知进复习、重启 / 改时区重排 | 到点（允许数分钟延迟）收到通知 | 已实现；真机待复核 |
 | P1 | 新手引导与微交互 | 三步引导、按钮按压回弹、关键操作触觉反馈 | 首次启动出现一次，之后不再出现 | 已实现 |
+| P1 | 数据层与渲染性能加固 | 复合 / 部分索引、WAL、批量日志入事务、`IN` 分块批量详情、搜索防抖、稳定列表回调、进度节流与计时下移 | 组卷页进页不再按题逐条同步查库，录入等待不唤醒整棵树 | 已实现；真机性能待复核 |
+| P1 | 容错与无障碍补齐 | fatal 分流、初始化重试、云端动作可取消、二次确认、中文错误文案、44dp 热区与 WCAG AA 对比度 | 弱网与极端输入不整屏打断，密集控件可点可访问 | 已实现；真机手势待复核 |
 | P1 | 同步前 SQLite 自动快照 | 第一次写入对端数据前拍记录快照、保留 5 份、可回滚且回滚会同步到对端 | 同步异常可回滚 | 已实现（记录级快照，不含附件）；双设备待复核 |
 | P1 | 二维码配对、手动 IP 降级 | 发现失败时的备用路径 | 隔离网络下也能配对 | 手动 IP 已实现；二维码未实现 |
 | P2 | 手写擦除 | 云端图像编辑模型生成空白题图 | 空白题图随同步传播，组卷可选用 | 实验版已实现；效果取决于模型 |

@@ -327,13 +327,25 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 
 照片上的拖拽默认是关闭的：`PanResponder` 只在 `BoundingBoxDrawMode` 为 `add` / `redraw` 时接管 touch down，`onMoveShouldSetPanResponder` 恒为 false，非编辑态的滑动交回 `ScrollView`，不会因翻页或轻点误加新框。两个模式拖完都自动回到 `off`；框太小时只提示重试，不退出也不加题。橙框右上角的 ✕ 与候选卡底部的「删除这道题」共用 `removeEditableCandidate()`：删掉整道候选，并解除挂在被删大题下的子题关联。编辑模式下删除按钮暂时隐藏，避免与拖框冲突；按钮缩到 18dp 且中心落在框右上角角点，只占框内很小一角，不再像原来 24dp 整颗压在框内那样挡住手写答案。操作反馈统一显示在照片旁边，不再放在页面最底部。
 
+## 性能与容错
+
+本地 SQLite 在打开时设置 WAL、`synchronous = NORMAL` 与 `busy_timeout`，不支持这些 PRAGMA 的厂商 SQLite 会静默沿用默认配置。`POST_MIGRATION_STATEMENTS` 增补覆盖实际查询主导谓词的复合 / 部分索引：`problem` 按 `(is_group, updated_at)`、`(student_id, subject_id, is_group)`、`(is_group, mastery_level)`、`(is_group, error_cause_category)` 与 `(is_group, question_type)`，外加 `review_schedule`、`review_attempt`、`problem_attachment`、`ai_conversation_message` 的活跃行索引，统一带 `WHERE deleted_at IS NULL`，不给软删除墓碑维护索引项。冷启动建索引都是 `IF NOT EXISTS`，覆盖升级幂等。批量写入（历史题干清洗、批量删除、批量改归属、批量变式题、建档）把业务语句与同步日志语句放进同一事务，日志由 `buildLocalChangeLogStatements()` 生成，避免业务已提交而日志还在逐条自动提交。
+
+组卷页进页时按传入的 id 批量取详情：`getProblemDetailsByIdentifiers()` 把主表、识别结果、复习排程、附件、父题与子题各自合成一条 `IN` 查询，按 400 个 id 一组分块（`chunkIdentifiers()`，避开 SQLite 999 个绑定变量上限），再在内存里按 id 归组，共用 `mapProblemDetail()` 字段映射；以前 60 题会跑约 360 次同步查询，现在固定 6 类查询。档案划分页的「题目数」也由逐档案 `countProblems()` 改成一条 `GROUP BY` 的 `countProblemsByDimension()`。头像照片的 relative path 由 `profilePhoto.ts` 的内存缓存复用，只缓存成功解析的摘要，附件刚同步过来时不会被缓存成「没有照片」。
+
+渲染侧：识别计时的每秒刷新从 App 根组件下移到 `useCaptureElapsedSeconds()`，只让录入屏重渲染；`useRealtimeSynchronization` 与 `useAutomaticUpdate` 的返回对象按字段 `useMemo`；更新下载进度用 `shouldReportPercentProgress()` 去重并每 250ms 节流，起点与 100% 仍立即上报。错题库搜索词 250ms 防抖，输入框即时响应而 SQLite 用延迟后的关键词；错因分布聚合与搜索解耦，只跟着划分与数据版本重算；`renderItem`、`ListHeaderComponent`、`ListEmptyComponent` 与 footer 都稳定化。组卷页题目清单整段 `useMemo`，卡片改传稳定的按 id 回调，让 `React.memo` 真正生效。
+
+资源释放与容错：纯文本云端动作（错因诊断、分步解析、生成变式题）走 `useCancellableCloudRequests()`，独立于图片识别的 45 秒上限、卸载时 `abort()` 全部在途请求，并用 `isMounted()` 守卫避免卸载后写状态；AI 流式对话同样有卸载守卫，失败若发生在会话创建之前会把问题放回输入框。`Root` 只在 `isFatal` 为真时整屏替换诊断页，非致命软异常不再打断当前页面，render 期异常仍由 `StartupErrorBoundary` 兜底；启动初始化失败给出「重试初始化」按钮，`initializeDatabase()` 幂等可重跑。导入备份、删除快照、删除问答会话、重新识别都加二次确认；查看器读不到原图文件时提示「可能还没从其它设备同步过来」；网络异常与连通性失败分类统一换成可照着做的中文短句（`cloudErrorMessages.ts`、`CONNECTIVITY_FAILURE_LABELS`），不再把 `Network request failed` 或 `network-unavailable` 直接显示给用户。难度 / 掌握度输入夹在 0-5 的整数，筛不出结果时两个列表页都提供「清空筛选」。
+
+视觉与无障碍：`chip` 与紧凑按钮保持原有视觉高度，靠 `hitSlop` 把实际触控热区补到 44×44dp，左右扩展量与筛选条的 8dp / 6dp 间隙对齐；`ChoiceChip`、`CompactButton`、`GroupHeader` 暴露 `accessibilityState`，`ToggleRow` 用 `accessibilityRole="switch"`。固定深色底的查看器提示文字从 `#64748B`（4.23:1）提到 `#94A3B8`（7.86:1），抽屉弱化文字 `DRAWER_COLORS.muted` 提亮到 `#B7B2D4`，在抬升行与选中行也都过 WCAG AA 4.5:1。回归集中在 `__tests__/performanceHardening.test.ts` 与 `__tests__/designSystem.test.ts`。
+
 ## 权限与启动
 
 启动路径只读取本机 SQLite 和已安装版本信息，不申请任何权限。`INTERNET`、`ACCESS_NETWORK_STATE`、`ACCESS_WIFI_STATE`、`CHANGE_WIFI_MULTICAST_STATE` 是安装即授予的普通权限；拍照通过系统相机 Intent、选图通过系统照片选择器，不需要运行时相机授权。合并后的 Manifest 还包含依赖库声明的 `USE_BIOMETRIC` / `USE_FINGERPRINT`（`react-native-keychain`）与 `READ/WRITE_EXTERNAL_STORAGE`（`react-native-fs`）：App 不请求也不依赖它们，附件只写应用专属目录，且 Android 13 起外部存储读写权限已不再生效。`REQUEST_INSTALL_PACKAGES` 要在系统设置里开启，只影响版本更新；Android 17 起的 `ACCESS_LOCAL_NETWORK` 是运行时权限，可在同步页 / 权限中心直接申请，也可在系统设置里开启，只影响局域网同步。全部权限关闭时仍可打开 App、查看错题库、复习和导出备份。
 
 设置页「权限与系统设置」只显示「已开启 / 需要开启」两类状态、用途与引导，系统托管、无需授权与本设备不适用的条目不再列出；只有用户点击时才发起授权或跳转系统设置，从系统设置返回时自动重新检测。录入、安装、同步入口在权限不可用时给出具体引导，不阻塞本地功能。
 
-未捕获的 JS 异常不会结束进程：`index.js` 替换 RN 的 fatal handler，根组件订阅全局异常并由 ErrorBoundary 兜底，统一渲染带错误信息与调用栈的诊断页和「重试启动」按钮。
+未捕获的 JS 异常不会结束进程：`index.js` 替换 RN 的 fatal handler，根组件订阅全局异常；判定为 fatal 的异常渲染带错误信息与调用栈的诊断页和「重试启动」按钮，非致命软异常不打断当前页面，render / 生命周期异常由 ErrorBoundary 兜底。启动初始化失败时可点「重试初始化」，自动更新与复习提醒在重试成功后才开启。
 
 ## 已知边界
 
@@ -349,6 +361,8 @@ Chat Completions 里 `max_tokens` 是推理与可见输出的共享预算。推�
 - 返回键依赖 RN 的 `BackHandler`：`AndroidManifest.xml` 未启用 `android:enableOnBackInvokedCallback`，系统返回因此走 `onBackPressed` → `hardwareBackPress` 事件；若后续 targetSdk 升级后系统强制 predictive back，需另行适配 `OnBackInvokedCallback`，否则返回键可能重新变回直接退出。真机手势返回与首页二次退出的观感仍待复核。
 - `react-native-quick-crypto` 的 base64 依赖由 `src/platform/base64.ts` 纯 JS 实现替代（Metro 与 Jest 同步重定向），加密仍走 Nitro 原生模块；大附件 base64 转换会比 C++ 实现慢。
 - 数据库当前是 schema 9。schema 2 新增 `variation_attempt`、`ai_conversation`、`ai_conversation_message` 三张表；schema 3 给 `problem` 增加 `parent_problem_id` / `is_group` 两列；schema 4 新增 `student` 表并给 `problem` 增加 `subject_id` / `student_id` 两列；schema 5 给 `student` 增加 `avatar_emoji` / `avatar_color` / `photo_sha256`、给 `subject` 增加 `icon_emoji` / `icon_color`；schema 6 给 `problem` 增加 `error_cause_category`、给 `review_attempt` 增加 `recall_grade`、给 `problem_attachment` 增加 `role`（`original` / `handwriting-removed`），并新建 `index_problem_error_cause`；schema 7 给 `problem` 增加可空的 `question_type`（云端录入时打的题型标签），并新建 `index_problem_question_type`；schema 8 给 `subject` 增加可空的 `photo_sha256`，与学生已有的同名列一起承载头像照片；schema 9 删掉 `subject.grade`（学科不再有年级，学生档案的 grade 保留），新库建表不带该列，旧库靠 `TABLE_REBUILD_MIGRATIONS` 建新表、复制十列、删旧表、改名，整组在一个事务里完成。新表靠 `CREATE TABLE IF NOT EXISTS` 补齐，已存在的表靠 `openDatabaseClient()` 在冷启动时用 `PRAGMA table_info` 判断后补列或重建，依赖新列的索引在迁移之后才创建；升级安装不需要导数据，仅从 schema 3 及更早版本升级时把旧题一次性归入默认学生。同步协议要求两端 `schemaVersion` 与 `protocolVersion` 一致（当前协议 v2），schema 9 与更早版本的设备混用会被拒绝同步，请把两端都升级；照片走既有附件清单，不改协议。schema 1～8 导出的 `.ewbbackup` 仍可导入：校验和按归档内记录的版本验证，导入前由 `normalizeLegacyBackupRecords()` 补齐缺失列（schema 6 的三列补 `null`，分别按「未归类 / 二档作答 / 原图」解释；schema 7 的 `question_type` 补 `null`，按「未标注题型」解释；schema 5/6/7 的 `subject.photo_sha256` 补 `null`，按「回到 emoji 图标」解释），并从 schema ≤ 8 的 `subject` 记录副本里移除已经删掉的 `grade`，原始归档不被改写。
+- 复合索引优化的是带 `deleted_at IS NULL` 的活跃行查询；错题库关键词搜索仍用 `%关键词%` 前置通配 `LIKE`，SQLite 用不上 B-tree 索引，超大题库下搜索仍以分页 50 题与 250ms 防抖控制开销。同步载荷仍是 14 张表的 `SELECT *` 两轮全量推拉，没有按记录分页；Markdown 导出与同步合并的逐条查询尚未改成批量。
+- 纯文本云端动作固定 45 秒上限、可在离开页面时取消，与图片识别的 30 / 60 / 120 / 180 秒设置无关；特别慢的推理模型可能在这三个动作上提前超时，图片识别不受影响。
 - 历史题干清洗只认全角冒号「：」与单行结构，半角冒号、冒号前含分号或原本就有换行的题干保持原样；清洗产生的题干变更会更新记录版本并登记同步日志，随下一次同步传给已配对设备，两端都升级到同一版本后再核对结果。
 
 - 题图清晰度受源照片限制：裁切与查看器按原图像素解码只解决显示尺度的降采样，重拍或对焦不实造成的模糊无法复原；题界本身偏大或框错时，裁切窗口会包含更多无关内容，需在校对页重画题界。页边弯曲、透视拍摄下裁切区域仍是矩形，不会做透视校正。

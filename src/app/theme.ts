@@ -47,6 +47,25 @@ export const RADIUS = {
   pill: 999,
 } as const;
 
+/**
+ * chip / 紧凑按钮视觉上保持现在的高度，用 hitSlop 把实际触控热区补到
+ * 44×44dp 以上：不改变栅格间距，也不会让密集筛选条变得笨重。
+ * 左右取值与 chipRow 的 8dp、compactButtonRow 的 6dp 间隙对齐，热区不越界。
+ */
+export const CHIP_TOUCH_TARGET_HIT_SLOP = {
+  top: 7,
+  bottom: 7,
+  left: 4,
+  right: 4,
+} as const;
+
+export const COMPACT_BUTTON_TOUCH_TARGET_HIT_SLOP = {
+  top: 9,
+  bottom: 9,
+  left: 3,
+  right: 3,
+} as const;
+
 export const FONT_SIZE = {
   caption: 11,
   note: 12,
@@ -154,7 +173,8 @@ export const DRAWER_COLORS = {
   selectedSubject: '#5B48D6',
   text: '#F5F3FF',
   textSubtle: '#AFA9D0',
-  muted: '#8B85AE',
+  /** 提亮到 #B7B2D4：抬升行 7.25:1、选中行 6.16:1，都过 WCAG AA。 */
+  muted: '#B7B2D4',
   border: '#3A3563',
   accent: '#4ADE9F',
   caution: '#FBC66A',

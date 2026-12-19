@@ -1,6 +1,8 @@
 import { randomUUIDv7 } from 'react-native-quick-crypto';
 import {
+  buildLocalChangeLogStatements,
   logLocalChange,
+  type LocalChangeEntry,
   type LocalOperation,
 } from './changeLog';
 import {
@@ -385,6 +387,28 @@ export function countProblems(
   return rows[0]?.count ?? 0;
 }
 
+/**
+ * 档案划分页一次 GROUP BY 拿到每个档案的题目数，替代逐档案 countProblems()
+ * 的一次次 COUNT(*)。口径与 countProblems(selection) 一致：只数未删除的小题，
+ * 另一维视为「全部」。
+ */
+export function countProblemsByDimension(
+  dimension: 'student' | 'subject',
+): Map<string, number> {
+  const column = dimension === 'student' ? 'student_id' : 'subject_id';
+  const rows = openDatabaseClient().query<DatabaseRow>(
+    `SELECT ${column} AS dimension_id, COUNT(*) AS count
+     FROM ${TABLE_NAMES.problem}
+     WHERE deleted_at IS NULL AND is_group = 0 AND ${column} IS NOT NULL
+     GROUP BY ${column}`,
+  );
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    counts.set(String(row.dimension_id), Number(row.count ?? 0));
+  }
+  return counts;
+}
+
 export function countDueReviews(
   now: number = Date.now(),
   selection?: DimensionSelection,
@@ -586,6 +610,78 @@ export function listDueReviewProblems(
   );
 }
 
+/**
+ * 单题与批量查询共用同一份字段映射，保证两条路径返回的 ProblemDetail 完全同形。
+ * 行集合由调用方查好后传入，这里只做纯内存转换。
+ */
+function mapProblemDetail(
+  identifier: string,
+  problem: DatabaseRow,
+  result: DatabaseRow | undefined,
+  schedule: DatabaseRow | undefined,
+  attachmentRows: readonly DatabaseRow[],
+  parentRows: readonly DatabaseRow[],
+  childRows: readonly DatabaseRow[],
+): ProblemDetail {
+  const parentProblemIdentifier =
+    problem.parent_problem_id === null ||
+    problem.parent_problem_id === undefined
+      ? null
+      : String(problem.parent_problem_id);
+  return {
+    identifier,
+    stemText: String(problem.stem_text ?? ''),
+    stemLatex: String(problem.stem_latex ?? ''),
+    answer: String(problem.answer ?? ''),
+    analysis: String(problem.analysis ?? ''),
+    source: String(problem.source ?? ''),
+    difficulty: Number(problem.difficulty ?? 0),
+    masteryLevel: Number(problem.mastery_level ?? 0),
+    knowledgePoints: parseStringArray(problem.knowledge_point_ids),
+    errorCause: String(result?.error_cause ?? ''),
+    stepByStepSolution: String(result?.step_by_step_solution ?? ''),
+    modelName: String(result?.model_name ?? ''),
+    promptVersion: String(result?.prompt_version ?? ''),
+    dueAt: schedule === undefined ? null : Number(schedule.due_at),
+    repetitionCount:
+      schedule === undefined ? 0 : Number(schedule.repetition_count),
+    intervalDays: schedule === undefined ? 1 : Number(schedule.interval_days),
+    attachments: attachmentRows.map(row => ({
+      sha256: String(row.sha256),
+      relativePath:
+        row.relative_path === null ? '' : String(row.relative_path),
+      mimeType: String(row.mime_type ?? ''),
+      boundingBox:
+        row.bounding_box === null ? null : String(row.bounding_box),
+      role: parseAttachmentRole(row.role),
+      width: row.width === null || row.width === undefined ? null : Number(row.width),
+      height:
+        row.height === null || row.height === undefined ? null : Number(row.height),
+    })),
+    updatedAt: Number(problem.updated_at ?? 0),
+    parentProblemIdentifier,
+    parentGroupTitle:
+      parentRows[0] === undefined
+        ? null
+        : String(parentRows[0].stem_text ?? ''),
+    isGroup: Number(problem.is_group ?? 0) === 1,
+    childProblems: childRows.map(row => ({
+      identifier: String(row.id),
+      stemText: String(row.stem_text ?? ''),
+    })),
+    subjectId: nullableIdentifier(problem.subject_id),
+    subjectName: nullableIdentifier(problem.subject_name),
+    studentId: nullableIdentifier(problem.student_id),
+    studentName: nullableIdentifier(problem.student_name),
+    errorCauseCategory: parseErrorCauseCategory(problem.error_cause_category),
+    questionType:
+      typeof problem.question_type === 'string' &&
+      problem.question_type.length > 0
+        ? problem.question_type
+        : null,
+  };
+}
+
 export function getProblemById(identifier: string): ProblemDetail | null {
   const database = openDatabaseClient();
   const problemRows = database.query<DatabaseRow>(
@@ -643,60 +739,168 @@ export function getProblemById(identifier: string): ProblemDetail | null {
      ORDER BY updated_at ASC`,
     [identifier],
   );
-  const result = resultRows[0];
-  const schedule = scheduleRows[0];
-  return {
+  return mapProblemDetail(
     identifier,
-    stemText: String(problem.stem_text ?? ''),
-    stemLatex: String(problem.stem_latex ?? ''),
-    answer: String(problem.answer ?? ''),
-    analysis: String(problem.analysis ?? ''),
-    source: String(problem.source ?? ''),
-    difficulty: Number(problem.difficulty ?? 0),
-    masteryLevel: Number(problem.mastery_level ?? 0),
-    knowledgePoints: parseStringArray(problem.knowledge_point_ids),
-    errorCause: String(result?.error_cause ?? ''),
-    stepByStepSolution: String(result?.step_by_step_solution ?? ''),
-    modelName: String(result?.model_name ?? ''),
-    promptVersion: String(result?.prompt_version ?? ''),
-    dueAt: schedule === undefined ? null : Number(schedule.due_at),
-    repetitionCount:
-      schedule === undefined ? 0 : Number(schedule.repetition_count),
-    intervalDays: schedule === undefined ? 1 : Number(schedule.interval_days),
-    attachments: attachmentRows.map(row => ({
-      sha256: String(row.sha256),
-      relativePath:
-        row.relative_path === null ? '' : String(row.relative_path),
-      mimeType: String(row.mime_type ?? ''),
-      boundingBox:
-        row.bounding_box === null ? null : String(row.bounding_box),
-      role: parseAttachmentRole(row.role),
-      width: row.width === null || row.width === undefined ? null : Number(row.width),
-      height:
-        row.height === null || row.height === undefined ? null : Number(row.height),
-    })),
-    updatedAt: Number(problem.updated_at ?? 0),
-    parentProblemIdentifier,
-    parentGroupTitle:
-      parentRows[0] === undefined
+    problem,
+    resultRows[0],
+    scheduleRows[0],
+    attachmentRows,
+    parentRows,
+    childRows,
+  );
+}
+
+/** SQLite 的绑定变量上限通常是 999，留出余量按 400 个标识一组分批 IN 查询。 */
+export const MAXIMUM_SQL_IDENTIFIER_CHUNK_SIZE = 400;
+
+export function chunkIdentifiers<T>(
+  identifiers: readonly T[],
+  chunkSize: number = MAXIMUM_SQL_IDENTIFIER_CHUNK_SIZE,
+): T[][] {
+  if (identifiers.length === 0 || !Number.isFinite(chunkSize) || chunkSize < 1) {
+    return [];
+  }
+  const chunks: T[][] = [];
+  for (let index = 0; index < identifiers.length; index += chunkSize) {
+    chunks.push(identifiers.slice(index, index + chunkSize));
+  }
+  return chunks;
+}
+
+/**
+ * 批量取详情：组卷页一次带最多 60 个 id，逐个 getProblemById() 会跑 6 轮 × 60
+ * 次同步查询（约 360 次）。这里把每类关联数据合成一条 `IN` 查询，固定 6 轮，
+ * 再在内存里按 id 归组，字段映射仍走 mapProblemDetail()。
+ */
+export function getProblemDetailsByIdentifiers(
+  identifiers: readonly string[],
+): ProblemDetail[] {
+  const unique = Array.from(new Set(identifiers));
+  if (unique.length === 0) {
+    return [];
+  }
+  const database = openDatabaseClient();
+  const problemMap = new Map<string, DatabaseRow>();
+  const resultMap = new Map<string, DatabaseRow>();
+  const scheduleMap = new Map<string, DatabaseRow>();
+  const attachmentMap = new Map<string, DatabaseRow[]>();
+  const childMap = new Map<string, DatabaseRow[]>();
+
+  for (const chunk of chunkIdentifiers(unique)) {
+    const placeholders = chunk.map(() => '?').join(', ');
+    for (const row of database.query<DatabaseRow>(
+      `SELECT p.*, s.name AS subject_name, st.name AS student_name
+       FROM ${TABLE_NAMES.problem} p
+       LEFT JOIN ${TABLE_NAMES.subject} s
+         ON s.id = p.subject_id AND s.deleted_at IS NULL
+       LEFT JOIN ${TABLE_NAMES.student} st
+         ON st.id = p.student_id AND st.deleted_at IS NULL
+       WHERE p.deleted_at IS NULL AND p.id IN (${placeholders})`,
+      chunk,
+    )) {
+      problemMap.set(String(row.id), row);
+    }
+    for (const row of database.query<DatabaseRow>(
+      `SELECT * FROM ${TABLE_NAMES.artificialIntelligenceResult}
+       WHERE problem_id IN (${placeholders})`,
+      chunk,
+    )) {
+      const key = String(row.problem_id);
+      if (!resultMap.has(key)) {
+        resultMap.set(key, row);
+      }
+    }
+    for (const row of database.query<DatabaseRow>(
+      `SELECT * FROM ${TABLE_NAMES.reviewSchedule}
+       WHERE problem_id IN (${placeholders}) AND deleted_at IS NULL`,
+      chunk,
+    )) {
+      const key = String(row.problem_id);
+      if (!scheduleMap.has(key)) {
+        scheduleMap.set(key, row);
+      }
+    }
+    for (const row of database.query<DatabaseRow>(
+      `SELECT pa.problem_id, pa.sha256, pa.bounding_box, pa.role,
+              a.relative_path, a.mime_type, a.width, a.height
+       FROM ${TABLE_NAMES.problemAttachment} pa
+       LEFT JOIN ${TABLE_NAMES.attachment} a ON a.sha256 = pa.sha256
+       WHERE pa.problem_id IN (${placeholders}) AND pa.deleted_at IS NULL
+       ORDER BY pa.problem_id,
+                CASE WHEN pa.role IS NULL OR pa.role = 'original' THEN 0 ELSE 1 END,
+                pa.sha256`,
+      chunk,
+    )) {
+      const key = String(row.problem_id);
+      const rows = attachmentMap.get(key);
+      if (rows === undefined) {
+        attachmentMap.set(key, [row]);
+      } else {
+        rows.push(row);
+      }
+    }
+    for (const row of database.query<DatabaseRow>(
+      `SELECT id, parent_problem_id, stem_text FROM ${TABLE_NAMES.problem}
+       WHERE parent_problem_id IN (${placeholders}) AND deleted_at IS NULL
+       ORDER BY parent_problem_id, updated_at ASC`,
+      chunk,
+    )) {
+      const key = String(row.parent_problem_id);
+      const rows = childMap.get(key);
+      if (rows === undefined) {
+        childMap.set(key, [row]);
+      } else {
+        rows.push(row);
+      }
+    }
+  }
+
+  const parentIdentifiers = Array.from(
+    new Set(
+      Array.from(problemMap.values())
+        .map(problem => problem.parent_problem_id)
+        .filter(value => value !== null && value !== undefined)
+        .map(String),
+    ),
+  );
+  const parentMap = new Map<string, DatabaseRow[]>();
+  for (const chunk of chunkIdentifiers(parentIdentifiers)) {
+    const placeholders = chunk.map(() => '?').join(', ');
+    for (const row of database.query<DatabaseRow>(
+      `SELECT id, stem_text FROM ${TABLE_NAMES.problem}
+       WHERE deleted_at IS NULL AND id IN (${placeholders})`,
+      chunk,
+    )) {
+      parentMap.set(String(row.id), [row]);
+    }
+  }
+
+  const details: ProblemDetail[] = [];
+  for (const identifier of unique) {
+    const problem = problemMap.get(identifier);
+    if (problem === undefined) {
+      continue;
+    }
+    const parentProblemIdentifier =
+      problem.parent_problem_id === null ||
+      problem.parent_problem_id === undefined
         ? null
-        : String(parentRows[0].stem_text ?? ''),
-    isGroup: Number(problem.is_group ?? 0) === 1,
-    childProblems: childRows.map(row => ({
-      identifier: String(row.id),
-      stemText: String(row.stem_text ?? ''),
-    })),
-    subjectId: nullableIdentifier(problem.subject_id),
-    subjectName: nullableIdentifier(problem.subject_name),
-    studentId: nullableIdentifier(problem.student_id),
-    studentName: nullableIdentifier(problem.student_name),
-    errorCauseCategory: parseErrorCauseCategory(problem.error_cause_category),
-    questionType:
-      typeof problem.question_type === 'string' &&
-      problem.question_type.length > 0
-        ? problem.question_type
-        : null,
-  };
+        : String(problem.parent_problem_id);
+    details.push(
+      mapProblemDetail(
+        identifier,
+        problem,
+        resultMap.get(identifier),
+        scheduleMap.get(identifier),
+        attachmentMap.get(identifier) ?? [],
+        parentProblemIdentifier === null
+          ? []
+          : (parentMap.get(parentProblemIdentifier) ?? []),
+        childMap.get(identifier) ?? [],
+      ),
+    );
+  }
+  return details;
 }
 
 export type ProblemAttachmentRole = 'original' | 'handwriting-removed';
@@ -1004,7 +1208,7 @@ export function cleanLegacyStemTexts(): number {
   const now = Date.now();
   const deviceIdentifier = getDeviceIdentifier();
   const statements: DatabaseStatement[] = [];
-  const identifiers: string[] = [];
+  const changeEntries: LocalChangeEntry[] = [];
   for (const row of rows) {
     const identifier = String(row.id);
     const stemText = String(row.stem_text ?? '');
@@ -1020,16 +1224,19 @@ export function cleanLegacyStemTexts(): number {
        WHERE id = ?`,
       parameters: [cleaned, now, deviceIdentifier, identifier],
     });
-    identifiers.push(identifier);
+    changeEntries.push({
+      entityName: TABLE_NAMES.problem,
+      entityIdentifier: identifier,
+    });
   }
   if (statements.length === 0) {
     return 0;
   }
-  database.runInTransaction(statements);
-  for (const identifier of identifiers) {
-    logLocalChange(TABLE_NAMES.problem, identifier);
-  }
-  return identifiers.length;
+  database.runInTransaction([
+    ...statements,
+    ...buildLocalChangeLogStatements(changeEntries, now),
+  ]);
+  return changeEntries.length;
 }
 
 export interface ErrorCauseCountRow {
@@ -1125,16 +1332,20 @@ export function softDeleteProblems(identifiers: readonly string[]): number {
       },
     );
   }
-  openDatabaseClient().runInTransaction(statements);
+  const changeEntries: LocalChangeEntry[] = [];
   for (const identifier of unique) {
     for (const entityName of [
       TABLE_NAMES.problem,
       TABLE_NAMES.artificialIntelligenceResult,
       TABLE_NAMES.reviewSchedule,
     ]) {
-      logLocalChange(entityName, identifier, 'delete');
+      changeEntries.push({ entityName, entityIdentifier: identifier, operation: 'delete' });
     }
   }
+  openDatabaseClient().runInTransaction([
+    ...statements,
+    ...buildLocalChangeLogStatements(changeEntries, now),
+  ]);
   return unique.length;
 }
 
@@ -1170,17 +1381,21 @@ export function updateProblemsAssignment(
   }
   const now = Date.now();
   const deviceIdentifier = getDeviceIdentifier();
-  openDatabaseClient().runInTransaction(
-    unique.map(identifier => ({
+  openDatabaseClient().runInTransaction([
+    ...unique.map<DatabaseStatement>(identifier => ({
       statement: `UPDATE ${TABLE_NAMES.problem} SET ${assignments.join(', ')},
         updated_at = ?, modified_by_device_id = ?, version = version + 1
        WHERE id = ? AND deleted_at IS NULL`,
       parameters: [...values, now, deviceIdentifier, identifier],
     })),
-  );
-  for (const identifier of unique) {
-    logLocalChange(TABLE_NAMES.problem, identifier);
-  }
+    ...buildLocalChangeLogStatements(
+      unique.map(identifier => ({
+        entityName: TABLE_NAMES.problem,
+        entityIdentifier: identifier,
+      })),
+      now,
+    ),
+  ]);
   return unique.length;
 }
 
@@ -1188,27 +1403,7 @@ export function updateProblemsAssignment(
 export function getProblemsByIdentifiers(
   identifiers: readonly string[],
 ): ProblemDetail[] {
-  const unique = Array.from(new Set(identifiers));
-  if (unique.length === 0) {
-    return [];
-  }
-  const activeRows = openDatabaseClient().query<DatabaseRow>(
-    `SELECT id FROM ${TABLE_NAMES.problem}
-     WHERE deleted_at IS NULL AND id IN (${unique.map(() => '?').join(', ')})`,
-    unique,
-  );
-  const active = new Set(activeRows.map(row => String(row.id)));
-  const details: ProblemDetail[] = [];
-  for (const identifier of unique) {
-    if (!active.has(identifier)) {
-      continue;
-    }
-    const detail = getProblemById(identifier);
-    if (detail !== null) {
-      details.push(detail);
-    }
-  }
-  return details;
+  return getProblemDetailsByIdentifiers(identifiers);
 }
 
 /** 复习提醒快照：全部学生、全部学科下仍有效的小题到期时间。 */
@@ -1503,10 +1698,17 @@ export function insertGeneratedVariations(
     });
   }
 
-  openDatabaseClient().runInTransaction(statements);
-  for (const identifier of identifiers) {
-    logLocalChange(TABLE_NAMES.generatedVariation, identifier, 'insert');
-  }
+  openDatabaseClient().runInTransaction([
+    ...statements,
+    ...buildLocalChangeLogStatements(
+      identifiers.map(identifier => ({
+        entityName: TABLE_NAMES.generatedVariation,
+        entityIdentifier: identifier,
+        operation: 'insert' as const,
+      })),
+      now,
+    ),
+  ]);
   return identifiers;
 }
 
